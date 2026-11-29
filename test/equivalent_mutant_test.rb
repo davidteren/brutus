@@ -103,6 +103,35 @@ class EquivalentMutantTest < Minitest::Test
     end
   end
 
+  # #591: under redefine the path-anchor scan reads the snippet's bytes, so an
+  # invalid byte in the method's comment gives a verdict and not an error.
+  def test_a_redefine_run_kills_a_mutant_in_a_method_with_an_invalid_byte_in_a_comment
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(%w[lib test].map { |d| File.join(dir, d) })
+      File.binwrite(File.join(dir, "lib/calc.rb"), "def add(a, b)\n  # caf\xE9\n  a + b\nend\n")
+      File.write(File.join(dir, "test/calc_test.rb"),
+                 "require \"minitest/autorun\"\nrequire_relative \"../lib/calc\"\n" \
+                 "class CalcTest < Minitest::Test\n  def test_add = assert_equal(3, add(1, 2))\nend\n")
+      config = Mutineer::Config.new(sources: [File.join(dir, "lib/calc.rb")], tests: [File.join(dir, "test/calc_test.rb")],
+                                    cache_dir: File.join(dir, ".cache"), project_root: dir, strategy: "redefine")
+      agg = nil
+      capture_io { agg, = Mutineer::Runner.execute(config) }
+      assert_operator agg.results.count(&:killed?), :>=, 1
+      assert_equal 0, agg.results.count(&:error?)
+    end
+  end
+
+  # The scan matches bytes, and the original string still reaches the rewrite.
+  def test_anchor_paths_scans_bytes_and_rewrites_a_snippet_with_an_invalid_byte
+    subject = Struct.new(:file, :namespace, :name, :singleton).new(__FILE__, [], :m, false)
+    plain = "def m\n  # caf\xE9\n  1\nend\n".b.force_encoding(Encoding::UTF_8)
+    assert_same plain, Mutineer::Isolation.anchor_paths(plain, subject)
+    anchored = "def m\n  # caf\xE9\n  __FILE__\nend\n".b.force_encoding(Encoding::UTF_8)
+    rewritten = Mutineer::Isolation.anchor_paths(anchored, subject)
+    assert_includes rewritten.b, File.realpath(__FILE__).dump.b
+    refute_includes rewritten.b, "__FILE__"
+  end
+
   def test_suppress_map_warns_on_an_unknown_operator
     _, err = capture_io { Mutineer::JobPlan.suppress_map("a # mutineer:disable-line comparison because\n", "x.rb") }
     assert_match(/unknown operator "comparison because" in x.rb:1 \(did you mean "comparison"\?\) \(known: .*\bcomparison\b/, err)
