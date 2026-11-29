@@ -113,23 +113,31 @@ class EquivalentMutantTest < Minitest::Test
                  "require \"minitest/autorun\"\nrequire_relative \"../lib/calc\"\n" \
                  "class CalcTest < Minitest::Test\n  def test_add = assert_equal(3, add(1, 2))\nend\n")
       config = Mutineer::Config.new(sources: [File.join(dir, "lib/calc.rb")], tests: [File.join(dir, "test/calc_test.rb")],
-                                    cache_dir: File.join(dir, ".cache"), project_root: dir, strategy: "redefine")
+                                    cache_dir: File.join(dir, ".cache"), project_root: dir, strategy: "redefine", matrix: true)
       agg = nil
       capture_io { agg, = Mutineer::Runner.execute(config) }
-      assert_operator agg.results.count(&:killed?), :>=, 1
       assert_equal 0, agg.results.count(&:error?)
+      killed = agg.results.select(&:killed?)
+      refute_empty killed
+      # The mutant dies to the test that covers it, not to a load failure.
+      killed.each { |r| assert_equal ["CalcTest#test_add"], r.kills.killed_by.map { |k| k[1] } }
     end
   end
 
   # The scan matches bytes, and the original string still reaches the rewrite.
   def test_anchor_paths_scans_bytes_and_rewrites_a_snippet_with_an_invalid_byte
-    subject = Struct.new(:file, :namespace, :name, :singleton).new(__FILE__, [], :m, false)
+    subject = Mutineer::Subject.new(file: __FILE__, namespace: [], name: :m, singleton: false)
     plain = "def m\n  # caf\xE9\n  1\nend\n".b.force_encoding(Encoding::UTF_8)
     assert_same plain, Mutineer::Isolation.anchor_paths(plain, subject)
-    anchored = "def m\n  # caf\xE9\n  __FILE__\nend\n".b.force_encoding(Encoding::UTF_8)
-    rewritten = Mutineer::Isolation.anchor_paths(anchored, subject)
-    assert_includes rewritten.b, File.realpath(__FILE__).dump.b
-    refute_includes rewritten.b, "__FILE__"
+    file = File.expand_path(__FILE__).dump.b
+    dir = File.dirname(File.realpath(__FILE__)).dump.b
+    { "__FILE__" => file, "__dir__" => dir, 'require_relative "sib"' => dir }.each do |anchor, expected|
+      code = "def m\n  # caf\xE9\n  #{anchor}\nend\n".b.force_encoding(Encoding::UTF_8)
+      rewritten = Mutineer::Isolation.anchor_paths(code, subject).b
+      assert_includes rewritten, expected, anchor
+      assert_includes rewritten, "caf\xE9".b, anchor
+      refute_includes rewritten, anchor.b.split.first, anchor
+    end
   end
 
   def test_suppress_map_warns_on_an_unknown_operator
