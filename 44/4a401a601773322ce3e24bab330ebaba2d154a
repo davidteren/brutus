@@ -1,0 +1,20 @@
+test/equivalent_mutant_test.rb
+  s_344c7f6e3d0b6a::t_73d21b5ff9c0b4 139
+  s_344c7f6e3d0b6a::t_2d37a1e5154352 116,120-123,129,132-138,140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "444a401a601773322ce3e24bab330ebaba2d154a",
+  "prompts": {},
+  "sessions": {
+    "s_344c7f6e3d0b6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00ae750f-119b-49c5-bb98-1b440daeeb72",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
