@@ -1,0 +1,24 @@
+test/statement_lines_test.rb
+  s_344c7f6e3d0b6a::t_e89469f9306489 4-5
+  s_344c7f6e3d0b6a::t_50e6699f9a1915 8-14
+CHANGELOG.md
+  s_344c7f6e3d0b6a::t_e1705fefbeddc2 50
+lib/mutineer/statement_lines.rb
+  s_344c7f6e3d0b6a::t_81b7aec8692ca1 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "283d39d5a5c23b47237aa19b996c6d83779bd940",
+  "prompts": {},
+  "sessions": {
+    "s_344c7f6e3d0b6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00ae750f-119b-49c5-bb98-1b440daeeb72",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
