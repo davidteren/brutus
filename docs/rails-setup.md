@@ -270,7 +270,7 @@ RAILS_ENV=test mutineer run app/models/order.rb \
 
 | Setting | Behaviour |
 | --- | --- |
-| `%{files}` | Required. Expands `--test` paths into separate arguments. Paths containing spaces remain single arguments. No shell runs. |
+| `%{files}` | Required, as a word of its own: `--files=%{files}` exits 2. Expands `--test` paths into separate arguments. Paths containing spaces remain single arguments. No shell runs. |
 | Environment | Inherits variables such as `RAILS_ENV` and `DATABASE_URL`. |
 | Removed variables | Unsets `BUNDLE_*`, `GEM_*`, `RUBY*`, `RBENV_VERSION`, `ASDF_RUBY_VERSION`, and `RBENV_DIR` so Mutineer's Ruby cannot pin the suite. Then sets `RUBYLIB` to the `load_path` directories, when there are any. |
 | `PATH` | Removes version-manager version bins, such as `~/.rbenv/versions/3.4.x/bin`. Prepends rbenv/asdf shims when a pin was removed. |

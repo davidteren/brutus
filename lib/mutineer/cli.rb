@@ -3,6 +3,7 @@
 require "fileutils"
 require "optparse"
 require "open3"
+require "shellwords"
 require_relative "version"
 require_relative "config"
 require_relative "parser"
@@ -619,7 +620,9 @@ module Mutineer
       config.jobs = 1
     end
 
-    # The --test-command text must not be blank and must contain %{files}.
+    # The --test-command text must not be blank and must contain %{files} as a word of its own
+    # (only a whole word is replaced, see {ExternalBackend.build_argv}; a word such as
+    # --files=%{files} would reach the command unchanged).
     # It prints nothing when the text is valid, so a second call is safe.
     #
     # @api private
@@ -630,10 +633,27 @@ module Mutineer
         warn "mutineer: --test-command must not be empty"
         exit 2
       end
-      return if config.test_command.include?("%{files}")
+      unless config.test_command.include?("%{files}")
+        warn "mutineer: --test-command must contain %{files} (where the --test paths are substituted)"
+        exit 2
+      end
+      return unless files_in_longer_word?(config.test_command)
 
-      warn "mutineer: --test-command must contain %{files} (where the --test paths are substituted)"
+      warn "mutineer: --test-command has %{files} inside a longer word; put %{files} as a word of its own " \
+           "(for example `rspec %{files}`, not `rspec --files=%{files}`)"
       exit 2
+    end
+
+    # True when a word of the command holds %{files} but is not exactly %{files}.
+    # An unclosed quote cannot be split; the run reports that, so it counts as false here.
+    #
+    # @api private
+    # @param command [String] the --test-command text.
+    # @return [Boolean]
+    def self.files_in_longer_word?(command)
+      Shellwords.split(command).any? { |word| word != "%{files}" && word.include?("%{files}") }
+    rescue ArgumentError
+      false
     end
 
     # --daemon selects the persistent-daemon backend (boot once, fork per mutant,
