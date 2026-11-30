@@ -355,7 +355,8 @@ module Mutineer
           key.update("extraload\0#{dir}\0")
           Dir.glob("**/*", base: root).sort.each do |rel|
             path = File.join(root, rel)
-            next if File.directory?(path) || own.include?(absolute(path)) || own_path?(rel)
+            # {#own_path?} reads a name that is not UTF-8 by its converted text.
+            next if File.directory?(path) || own.include?(absolute(path)) || own_path?(WorkTree.json_name(rel))
 
             key.update("extrafile\0#{rel}\0")
             key.update(File.file?(path) && File.readable?(path) ? Digest::SHA256.file(path).hexdigest : "unreadable")

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "minitest/mock"
 require "tmpdir"
 # Pre-require so the runner's forked child does not reload the original fixture
 # over the mutated one (same R5/KTD4 rationale as runner_test.rb).
@@ -704,12 +705,13 @@ class CoverageMapTest < Minitest::Test
   def test_a_data_file_in_a_load_path_directory_is_part_of_the_cache_key
     Dir.mktmpdir("mutineer-xload") do |outside|
       dir = File.join(outside, "cache") # the cache file a run writes is left out
+      report = File.join(outside, "report.json")
       data = File.join(outside, "config", "settings.yml")
       FileUtils.mkdir_p(File.dirname(data))
       File.write(data, "mode: lenient\n")
       build = lambda do
         Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: dir,
-                                  project_root: ROOT, extra_load_paths: [outside]).build_or_load
+                                  project_root: ROOT, extra_load_paths: [outside], own_paths: [report]).build_or_load
       end
 
       assert build.().phase_a_ran
@@ -721,7 +723,19 @@ class CoverageMapTest < Minitest::Test
       File.write(File.join(outside, ".DS_Store"), "x")
       FileUtils.mkdir_p(File.join(outside, "empty"))
       File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
-      refute build.().phase_a_ran, "a dot file, an empty folder and a Mutineer file leave the key as it was"
+      File.write(report, "{}")
+      refute build.().phase_a_ran, "a dot file, an empty folder and Mutineer's own files leave the key as it was"
+    end
+  end
+
+  # #548: Linux allows a file name that is not UTF-8. The own-file check
+  # must not raise on it, and the file is still part of the key.
+  def test_a_load_path_file_name_that_is_not_utf8_is_part_of_the_cache_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      map = Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: File.join(outside, "c"),
+                                      project_root: ROOT, extra_load_paths: [outside])
+      key = ->(names) { Dir.stub(:glob, names) { map.send(:extra_load_dirs_key) } }
+      refute_equal key.([]), key.(["bad\xFF.yml"])
     end
   end
 
