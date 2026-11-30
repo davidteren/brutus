@@ -1,0 +1,27 @@
+test/load_time_test.rb
+  s_344c7f6e3d0b6a::t_ec9ce2f94820f9 139-140,151
+  s_344c7f6e3d0b6a::t_deaf1854709880 123-138,141-150,152-158
+docs/rails-setup.md
+  s_344c7f6e3d0b6a::t_1a2d3e59e75a37 73
+docs/json-schema.md
+  s_344c7f6e3d0b6a::t_1a2d3e59e75a37 354
+  s_344c7f6e3d0b6a::t_306561507e6aef 355-356
+lib/mutineer/runner.rb
+  s_344c7f6e3d0b6a::t_6c90855708c7d3 484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b620e1ee3e0b58cfba0c9d659d66a147803e1c16",
+  "prompts": {},
+  "sessions": {
+    "s_344c7f6e3d0b6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00ae750f-119b-49c5-bb98-1b440daeeb72",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
