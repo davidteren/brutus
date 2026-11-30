@@ -378,7 +378,9 @@ module Mutineer
       # The own files that the map this run compares with recorded ({#save}):
       # those of the `--coverage-from` capture, or of the cache file. That
       # run's report, written after it took its key, is then not a load_path
-      # change for this run, as {WorkTreeCheck} reads the same list. Empty
+      # change for this run, as {WorkTreeCheck} reads the same list. Only
+      # one run back: {#save} records this run's own files only, so a path
+      # that stops being Mutineer output counts again a run later. Empty
       # when the file is missing, unreadable or has no git record.
       #
       # @api private
@@ -391,18 +393,6 @@ module Mutineer
         rescue SystemCallError, JSON::ParserError
           []
         end
-      end
-
-      # The own files of the saved map that this run's key left out and that
-      # still exist. {#save} records them again, so the run after this one
-      # leaves them out too, not only the next run. Empty without load_path.
-      #
-      # @api private
-      # @return [Array<String>] project-relative paths.
-      def carried_own_rels
-        return [] if @extra_load_paths.empty?
-
-        saved_own_rels.select { |rel| File.exist?(absolute(rel)) }
       end
 
       # Digest of everything that forces a full capture except source and test

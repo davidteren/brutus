@@ -738,6 +738,8 @@ class CoverageMapTest < Minitest::Test
   # directory. That run wrote it after it took its key, and its saved own
   # list names it. A later run with no report, from the same cache or with
   # --coverage-from, leaves it out of the key too, so the map still fits.
+  # The own list is not carried further: once no run writes the file, an
+  # edit to it counts, as for any data file.
   def test_the_report_of_the_saved_run_in_a_load_path_directory_keeps_the_key
     Dir.mktmpdir("mutineer-xload") do |outside|
       report = File.join(outside, "capture-report.json")
@@ -753,7 +755,9 @@ class CoverageMapTest < Minitest::Test
       reuse = map.(cache_dir: File.join(outside, "other"), coverage_from: File.join(cache, "coverage.json"))
       assert_equal capture.send(:compute_digest, inputs_only: true), reuse.send(:compute_digest, inputs_only: true)
       refute map.(cache_dir: cache).build_or_load.phase_a_ran, "the same cache, with no --output: a hit"
-      refute map.(cache_dir: cache).build_or_load.phase_a_ran, "and the run after it: still a hit"
+      File.write(report, "{\"now\": \"test data\"}")
+      assert map.(cache_dir: cache).build_or_load.phase_a_ran,
+             "the saved own list holds this run's files only: an edit to the old report now counts"
     end
   end
 

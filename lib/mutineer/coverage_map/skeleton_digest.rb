@@ -428,7 +428,7 @@ module Mutineer
                  NARROW_LOAD_LINES => true, "run_inputs" => run_inputs_digest,
                  "sources" => sources, "skeletons" => source_skeletons,
                  "tests" => tests, "load_method_bodies" => current_load_method_bodies,
-                 "work_tree" => @work_tree&.merge("own" => own_rels | carried_own_rels, "during_run" => during_run_rels(sources.merge(tests))) }
+                 "work_tree" => @work_tree&.merge("own" => own_rels, "during_run" => during_run_rels(sources.merge(tests))) }
         data[LOAD_LINE_PAIRS] = load_line_pairs unless @boot_path
         if @boot_path
           data.merge!("inputs" => compute_digest(inputs_only: true), "sources" => sources,
