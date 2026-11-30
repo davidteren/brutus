@@ -739,6 +739,19 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # A file in a load_path directory that goes away between the listing and
+  # the read counts as unreadable: the run goes on.
+  def test_a_load_path_file_removed_before_the_read_counts_as_unreadable
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      File.write(File.join(outside, "gone.yml"), "x")
+      map = Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: File.join(outside, "c"),
+                                      project_root: ROOT, extra_load_paths: [outside])
+      removed = Digest::SHA256.stub(:file, ->(_path) { raise Errno::ENOENT }) { map.send(:extra_load_dirs_key) }
+      unreadable = File.stub(:readable?, false) { map.send(:extra_load_dirs_key) }
+      assert_equal unreadable, removed
+    end
+  end
+
   # A run without load_path keeps the digest of earlier versions.
   def test_no_load_path_directory_keeps_the_cache_key
     dir = Dir.mktmpdir("mutineer-cache")

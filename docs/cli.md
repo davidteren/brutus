@@ -243,11 +243,11 @@ path.
 
 These changes are not seen, and the map is reused ([#602](https://github.com/davidteren/mutineer/issues/602)):
 
-- a file that git ignores, such as `.env`, built assets or an ignored `Gemfile.lock` (a file under a `load_path`
-  directory counts, unless its name starts with a dot);
-- a file outside the project root that is not Ruby and not under a `load_path` directory. Every file under a
-  `load_path` directory is part of the key, as the list above says, except a name that starts with a dot and
-  Mutineer's own files;
+- a file that git ignores, such as `.env`, built assets or an ignored `Gemfile.lock`, unless the `load_path` rule
+  below counts it;
+- a file outside the project root that is not Ruby, unless the `load_path` rule below counts it. Every file under a
+  `load_path` directory is part of the key, as the list above says, except a file or folder whose name starts with
+  a dot, a file in a folder reached through a symlink, and Mutineer's own files;
 - a change that git does not report: line endings or a clean filter, a rename that changes only letter case,
   or a submodule that `git submodule deinit` empties;
 - any change to a file that is not Ruby and not under a `load_path` directory, in a project where git gives no answer;

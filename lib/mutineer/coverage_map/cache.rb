@@ -359,7 +359,12 @@ module Mutineer
             next if File.directory?(path) || own.include?(absolute(path)) || own_path?(WorkTree.json_name(rel))
 
             key.update("extrafile\0#{rel}\0")
-            key.update(File.file?(path) && File.readable?(path) ? Digest::SHA256.file(path).hexdigest : "unreadable")
+            hex = begin
+              File.file?(path) && File.readable?(path) ? Digest::SHA256.file(path).hexdigest : "unreadable"
+            rescue SystemCallError # removed or replaced between the glob and the read
+              "unreadable"
+            end
+            key.update(hex)
           end
         end
         "extraloaddirs\0#{key.hexdigest}\0"
