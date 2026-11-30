@@ -318,13 +318,17 @@ module Mutineer
       end
 
       # Adds the load_path directories (#491) to `digest`, in the written
-      # order, with the name and content of every `.rb` file under each. A
-      # directory can change which file a test loads while every file the
-      # last capture loaded stays the same: a reorder (#536), a new file that
-      # shadows one in a later directory (#544), an edit outside the project
-      # root, where loaded files are not fingerprinted (#539). Each forces a
-      # full capture. The run's sources and tests are left out: their own
-      # fingerprints decide a partial recapture (#421). Adds nothing without
+      # order, with the name and content of every file under each (#548:
+      # data such as YAML or JSON too; a name that starts with a dot is left
+      # out). A directory can change which file a test loads while every
+      # file the last capture loaded stays the same: a reorder (#536), a new
+      # file that shadows one in a later directory (#544), an edit outside
+      # the project root, where loaded files are not fingerprinted (#539).
+      # Each forces a full capture. The run's sources and tests are left
+      # out: their own fingerprints decide a partial recapture (#421).
+      # Mutineer's own files are left out too (the cache file, the report,
+      # the baseline, {WorkTreeCheck#own_path?}): a run writes them, so the
+      # next run would capture every test again. Adds nothing without
       # load_path, so those runs keep their digest. The files are read once
       # for each map, though a run computes its digests more than once.
       #
@@ -343,14 +347,15 @@ module Mutineer
       # @api private
       # @return [String]
       def extra_load_dirs_key
-        own = (@source_paths + @test_paths).to_set { |path| absolute(path) }
+        own = (@source_paths + @test_paths + [cache_path, "#{cache_path}.tmp", @coverage_from] + @own_paths)
+              .compact.to_set { |path| absolute(path) }
         key = Digest::SHA256.new
         @extra_load_paths.each do |dir|
           root = absolute(dir)
           key.update("extraload\0#{dir}\0")
-          Dir.glob("**/*.rb", base: root).sort.each do |rel|
+          Dir.glob("**/*", base: root).sort.each do |rel|
             path = File.join(root, rel)
-            next if own.include?(absolute(path))
+            next if File.directory?(path) || own.include?(absolute(path)) || own_path?(rel)
 
             key.update("extrafile\0#{rel}\0")
             key.update(File.file?(path) && File.readable?(path) ? Digest::SHA256.file(path).hexdigest : "unreadable")

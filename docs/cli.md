@@ -114,7 +114,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `timeout` | Positive integer; seconds per mutant (default 10) |
 | `capture_timeout` | Positive integer; coverage capture and clean-run seconds (default 120); `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times its files' summed capture time, rounded up |
 | `cache_dir` | Coverage cache directory (default `.mutineer`) |
-| `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). It skips an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator in its path, with a warning; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every `.rb` file under them (not the run's sources and tests), so a reorder, a new file or an edit there captures every test again. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A change to another file there, such as YAML or JSON data, captures every test again when git lists it and the directory is below the project root; a `load_path` directory outside the project root is not checked for such files. See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) ([#548](https://github.com/davidteren/mutineer/issues/548), [#602](https://github.com/davidteren/mutineer/issues/602)) |
+| `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). It skips an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator in its path, with a warning; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every file under them, such as Ruby, YAML or JSON (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548); before, only `.rb` files). It leaves out the run's sources and tests, Mutineer's own files (such as the cache file and the report), and a file or folder whose name starts with a dot. So a reorder, a new file or an edit there captures every test again, also in a directory outside the project root or a file that git ignores. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A file that a test run or a tool writes there on every run, such as a report or a log, makes every run capture every test: keep such output out of `load_path` directories. See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) |
 | `matrix` | Boolean; runs every covering test per mutant; adds report kill matrix |
 | `allow_empty` | Boolean; suppresses warnings for expected runs without mutants |
 | `shared_databases` | File only. Test database names that parallel `--daemon` workers may share; needs Rails 7.1 or later (on Rails 7.0 every parallel mutant scores `error`). Listing the primary database exits 2. If the test environment registers a pool for a listed database, every parallel mutant scores `error`. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database) |
@@ -195,7 +195,7 @@ edit, an added or removed source line, a load-time method, a change to which tes
 `--require` file, or another project file the tests load still recaptures every test (#421).
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
-that the tests load, and the Ruby files under each `load_path` directory. It also holds the test seed: the
+that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
 Minitest seed, or for RSpec the pinned seed, `SPEC_OPTS`, and the project's `.rspec` and `.rspec-local` files.
 
 A run does not reuse the saved map, in full or in part, and captures every test, when one of these changed
@@ -203,7 +203,8 @@ since the run that saved it:
 
 - a source, other than the method-body edit above (an added or edited test recaptures only that test);
 - the boot file, a `--require` file, or a Ruby file that the tests loaded;
-- a Ruby file under a `load_path` directory, or the order of those directories;
+- a file under a `load_path` directory, Ruby or not (not a file or folder whose name starts with a dot), or the
+  order of those directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));
 - the test seed;
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
   untracked file that git does not ignore. Examples are a view, a fixture, a data file and a lock file
@@ -242,12 +243,14 @@ path.
 
 These changes are not seen, and the map is reused ([#602](https://github.com/davidteren/mutineer/issues/602)):
 
-- a file that git ignores, such as `.env`, built assets or an ignored `Gemfile.lock`;
-- a file outside the project root that is not Ruby, such as a data file in a `load_path` directory outside it
-  ([#548](https://github.com/davidteren/mutineer/issues/548)). A Ruby file in a `load_path` directory is part of the key, as the list above says;
+- a file that git ignores, such as `.env`, built assets or an ignored `Gemfile.lock`, unless it is under a `load_path`
+  directory;
+- a file outside the project root that is not Ruby and not under a `load_path` directory. Every file under a
+  `load_path` directory is part of the key, as the list above says, except a name that starts with a dot and
+  Mutineer's own files;
 - a change that git does not report: line endings or a clean filter, a rename that changes only letter case,
   or a submodule that `git submodule deinit` empties;
-- any change to a file that is not Ruby, in a project where git gives no answer;
+- any change to a file that is not Ruby and not under a `load_path` directory, in a project where git gives no answer;
 - a file edited while a run captures coverage and changed back before that run saves its map
   ([#606](https://github.com/davidteren/mutineer/issues/606));
 - Mutineer's own files: `.mutineer.yml` in the project root, any file below the `.mutineer/` folder in the

@@ -696,6 +696,35 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #548: a test can read data from a load_path directory. An edit to a
+  # file there that is not Ruby (YAML, JSON) captures every test again too.
+  # The directory is outside the project root, where git does not look (#595).
+  # A name that starts with a dot, a new empty folder and Mutineer's own
+  # files are left out.
+  def test_a_data_file_in_a_load_path_directory_is_part_of_the_cache_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      dir = File.join(outside, "cache") # the cache file a run writes is left out
+      data = File.join(outside, "config", "settings.yml")
+      FileUtils.mkdir_p(File.dirname(data))
+      File.write(data, "mode: lenient\n")
+      build = lambda do
+        Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: dir,
+                                  project_root: ROOT, extra_load_paths: [outside]).build_or_load
+      end
+
+      assert build.().phase_a_ran
+      refute build.().phase_a_ran, "nothing changed: the map is reused"
+      File.write(data, "mode: strict\n")
+      assert build.().phase_a_ran, "an edit to a YAML file captures every test again"
+      File.write(File.join(outside, "rates.json"), "{}\n")
+      assert build.().phase_a_ran, "a new JSON file captures every test again"
+      File.write(File.join(outside, ".DS_Store"), "x")
+      FileUtils.mkdir_p(File.join(outside, "empty"))
+      File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
+      refute build.().phase_a_ran, "a dot file, an empty folder and a Mutineer file leave the key as it was"
+    end
+  end
+
   # A run without load_path keeps the digest of earlier versions.
   def test_no_load_path_directory_keeps_the_cache_key
     dir = Dir.mktmpdir("mutineer-cache")
