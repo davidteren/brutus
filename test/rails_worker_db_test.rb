@@ -897,6 +897,49 @@ class RailsWorkerDbTest < Minitest::Test
     assert_nil db.instance_variable_get(:@lock_connection)
   end
 
+  # A close that raises after a lost session must not hide the lock error (#587).
+  def test_a_close_error_does_not_replace_the_first_lock_error
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    conn.define_singleton_method(:close) { raise "close failed" }
+    error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+    assert_equal "could not provision app_test from app_test: the connection was lost", error.message
+  end
+
+  # A worker that cannot take the shared lock at boot closes its session and
+  # keeps the client error (#587).
+  def test_prepare_worker_closes_the_session_when_the_shared_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    db.instance_variable_set(:@lock_connection, nil)
+    error = nil
+    db.stub(:available?, true) do
+      db.stub(:current_adapter, "postgresql") do
+        db.stub(:current_config_hash, { adapter: "postgresql", database: "app_test" }) do
+          db.stub(:open_maintenance_connection, conn) { error = assert_raises(RuntimeError) { db.prepare_worker! } }
+        end
+      end
+    end
+    assert_equal "the connection was lost", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  def test_prepare_mysql_worker_closes_the_session_when_the_shared_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    conn.define_singleton_method(:query) { |sql| raise "Lost connection to MySQL server during query" if sql.include?("GET_LOCK") }
+    db.instance_variable_set(:@lock_connection, nil)
+    error = nil
+    db.stub(:current_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) { error = assert_raises(RuntimeError) { db.prepare_mysql_worker! } }
+    end
+    assert_equal "Lost connection to MySQL server during query", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
   def test_a_fork_child_forgets_mysql_lock_names_without_releasing_them
     conn = Object.new
     Mutineer::RailsWorkerDb.instance_variable_set(:@lock_connection, conn)
