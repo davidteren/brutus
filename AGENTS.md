@@ -15,6 +15,12 @@ Conventions for any agent or contributor changing this repo. (Usage docs for
   a release PR, run a release workflow, or `gem push` on your own. You may
   suggest a release. Cut it only after a maintainer agrees to that release,
   and then do only steps 1 to 4 of the release procedure in "Releasing".
+- **Repo exceptions to the shared baseline** (at the end of this file).
+  The checks in this file need local installs (`bundle install`, `npm ci`,
+  Playwright), and those are allowed. The website video
+  `docs/assets/mutineer-explainer.mp4` (4.9 MB) is the one file over the
+  1 MB cap. Keep every new file under 1 MB. The git workflow is the pull
+  request flow in "PR review gate".
 
 ## Before every commit (local gate)
 
