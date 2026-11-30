@@ -58,6 +58,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: scoped to base.sha"
     assert_includes out, "OK: stale file NOT deleted (baseline-safe)"
     assert_includes out, "OK: rejected before running"
+    assert_includes out, "OK: preflight exit sets exit-code=2" # #584
     assert_includes out, "OK: passing-run warnings"
     assert_includes out, "OK: dropped summary line"
     assert_includes out, "OK: dropped copy id on the survivor"

@@ -151,6 +151,7 @@ grep -o 'file=[^,]*' "$SCRATCH/case7/stdout.txt" | head -2
 echo; echo "== 8: extra-args smuggles --format (expects exit 2, mutineer never runs) =="
 run_step case8 EXTRA_ARGS="--format human"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran despite the conflict" || echo "  OK: rejected before running"
+grep -qx 'exit-code=2' "$SCRATCH/case8/gh-output.txt" && echo "  OK: preflight exit sets exit-code=2" || echo "  FAIL: preflight exit left exit-code empty"
 
 echo; echo "== 8b: extra-args smuggles the --out abbreviation (expects exit 2) =="
 run_step case8b EXTRA_ARGS="--out other.json"

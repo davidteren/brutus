@@ -444,6 +444,22 @@ class CliTest < Minitest::Test
     assert_includes err, "must contain %{files}"
   end
 
+  # #600: only a whole %{files} word is replaced, so a longer word would reach the command unchanged.
+  def test_test_command_with_files_inside_a_longer_word_exits_two
+    ["ruby args.rb --files=%{files}", "ruby args.rb %{files}x", "ruby args.rb '--f=%{files}'"].each do |cmd|
+      out, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--test-command", cmd)
+      assert_equal 2, status.exitstatus, cmd
+      assert_includes err, "inside a longer word", cmd
+      assert_includes err, "word of its own", cmd
+      assert_empty out, cmd
+    end
+  end
+
+  def test_test_command_with_files_as_a_quoted_word_is_not_rejected_as_a_longer_word
+    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--test-command", %(ruby args.rb "%{files}"))
+    refute_includes err, "inside a longer word"
+  end
+
   def test_test_command_with_redefine_exits_two
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb",
                               "--test-command", "rake test %{files}", "--strategy", "redefine")
