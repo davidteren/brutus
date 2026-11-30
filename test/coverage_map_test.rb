@@ -700,8 +700,8 @@ class CoverageMapTest < Minitest::Test
   # #548: a test can read data from a load_path directory. An edit to a
   # file there that is not Ruby (YAML, JSON) captures every test again too.
   # The directory is outside the project root, where git does not look (#595).
-  # A name that starts with a dot, a new empty folder and Mutineer's own
-  # files are left out.
+  # A dot file and a file in a dot folder count. A `.git` folder, a new empty
+  # folder and Mutineer's own files are left out.
   def test_a_data_file_in_a_load_path_directory_is_part_of_the_cache_key
     Dir.mktmpdir("mutineer-xload") do |outside|
       dir = File.join(outside, "cache") # the cache file a run writes is left out
@@ -720,11 +720,17 @@ class CoverageMapTest < Minitest::Test
       assert build.().phase_a_ran, "an edit to a YAML file captures every test again"
       File.write(File.join(outside, "rates.json"), "{}\n")
       assert build.().phase_a_ran, "a new JSON file captures every test again"
-      File.write(File.join(outside, ".DS_Store"), "x")
+      File.write(File.join(outside, ".env"), "MODE=strict\n")
+      assert build.().phase_a_ran, "a new dot file captures every test again"
+      FileUtils.mkdir_p(File.join(outside, ".fixtures"))
+      File.write(File.join(outside, ".fixtures", "rates.yml"), "a: 1\n")
+      assert build.().phase_a_ran, "a new file in a dot folder captures every test again"
+      FileUtils.mkdir_p(File.join(outside, ".git", "objects"))
+      File.write(File.join(outside, ".git", "index"), "x")
       FileUtils.mkdir_p(File.join(outside, "empty"))
       File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
       File.write(report, "{}")
-      refute build.().phase_a_ran, "a dot file, an empty folder and Mutineer's own files leave the key as it was"
+      refute build.().phase_a_ran, "a .git folder, an empty folder and Mutineer's own files leave the key as it was"
     end
   end
 

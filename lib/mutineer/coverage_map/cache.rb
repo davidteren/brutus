@@ -319,19 +319,21 @@ module Mutineer
 
       # Adds the load_path directories (#491) to `digest`, in the written
       # order, with the name and content of every file under each (#548:
-      # data such as YAML or JSON too; a name that starts with a dot is left
-      # out). A directory can change which file a test loads while every
-      # file the last capture loaded stays the same: a reorder (#536), a new
-      # file that shadows one in a later directory (#544), an edit outside
-      # the project root, where loaded files are not fingerprinted (#539).
+      # data such as YAML or JSON too, and a name that starts with a dot).
+      # A `.git` folder or file is left out: git rewrites it on its own. The
+      # glob does not enter a folder reached through a symlink (#602). A
+      # directory can change which file a test loads while every file the
+      # last capture loaded stays the same: a reorder (#536), a new file
+      # that shadows one in a later directory (#544), an edit outside the
+      # project root, where loaded files are not fingerprinted (#539).
       # Each forces a full capture. The run's sources and tests are left
       # out: their own fingerprints decide a partial recapture (#421).
       # Mutineer's own files are left out too (the cache file, the report,
       # the baseline, {WorkTreeCheck#own_path?}, and those of the saved map,
       # {#saved_own_rels}): a run writes them, so the next run would capture
-      # every test again. Adds nothing without
-      # load_path, so those runs keep their digest. The files are read once
-      # for each map, though a run computes its digests more than once.
+      # every test again. Adds nothing without load_path, so those runs keep
+      # their digest. The files are read once for each map, though a run
+      # computes its digests more than once.
       #
       # @api private
       # @param digest [Digest::SHA256]
@@ -354,10 +356,12 @@ module Mutineer
         @extra_load_paths.each do |dir|
           root = absolute(dir)
           key.update("extraload\0#{dir}\0")
-          Dir.glob("**/*", base: root).sort.each do |rel|
+          Dir.glob("**/*", File::FNM_DOTMATCH, base: root).sort.each do |rel|
             path = File.join(root, rel)
-            # {#own_path?} reads a name that is not UTF-8 by its converted text.
-            next if File.directory?(path) || own.include?(absolute(path)) || own_path?(WorkTree.json_name(rel))
+            # A name that is not UTF-8 is read by its converted text, as {#own_path?} does.
+            name = WorkTree.json_name(rel)
+            next if File.directory?(path) || name.split("/").include?(".git") || own.include?(absolute(path))
+            next if own_path?(name)
 
             key.update("extrafile\0#{rel}\0")
             hex = begin
