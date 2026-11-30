@@ -28,7 +28,7 @@ class ActionHarnessTest < Minitest::Test
     { "case1" => 1, "case1c" => 0, "case1d" => 0, "case1e" => 0, "case1f" => 0, "case2" => 0, "case3" => 1, "case3b" => 1, "case4" => 1,
       "case5" => 1, "case6" => 2, "case7" => 1, "case8" => 2, "case8b" => 2, "case9" => 0,
       "case10" => 1, "case11" => 2, "case11b" => 2, "case12" => 1,
-      "case13" => 2, "case14" => 2, "case14b" => 2, "case15" => 1,
+      "case13" => 2, "case5b" => 2, "case14" => 2, "case14b" => 2, "case15" => 1,
       "case16" => 2, "case17" => 2, "case17b" => 2, "case18" => 0, "case18b" => 2, "case18c" => 0,
       "case18d" => 0, "case18i" => 0, "case18e" => 0, "case18f" => 0, "case18g" => 0, "case18h" => 0,
       "case13b" => 2, "case14c" => 2 }.each do |c, code|
@@ -61,6 +61,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: preflight exit sets exit-code=2" # #584
     assert_includes out, "OK: case11 preflight sets exit-code=2"
     assert_includes out, "OK: case13 preflight sets exit-code=2"
+    assert_includes out, "OK: case18b preflight sets exit-code=2"
+    assert_includes out, "OK: case5b preflight sets exit-code=2"
     assert_includes out, "OK: passing-run warnings"
     assert_includes out, "OK: dropped summary line"
     assert_includes out, "OK: dropped copy id on the survivor"
