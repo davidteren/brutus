@@ -194,7 +194,7 @@ module Mutineer
           return "it has no source fingerprints; capture it again with this version and --rails/--boot"
         end
         return "its entries are not the shape a coverage cache saves; capture it again" unless well_formed_capture?(cached)
-        return "its tests, --require files, boot file, load paths, framework or test seed differ, or an older version made it; capture it again" unless cached["inputs"] == compute_digest(inputs_only: true)
+        return "its tests, --require files, boot file, load paths, framework, test seed or strategy (redefine or reload) differ, or an older version made it; capture it again" unless cached["inputs"] == compute_digest(inputs_only: true)
 
         fingerprints = source_fingerprints
         missing = fingerprints.keys - cached["sources"].keys

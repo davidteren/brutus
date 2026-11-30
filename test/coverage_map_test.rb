@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "minitest/mock"
 require "tmpdir"
 # Pre-require so the runner's forked child does not reload the original fixture
 # over the mutated one (same R5/KTD4 rationale as runner_test.rb).
@@ -696,6 +697,94 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #548: a test can read data from a load_path directory. An edit to a
+  # file there that is not Ruby (YAML, JSON) captures every test again too.
+  # The directory is outside the project root, where git does not look (#595).
+  # A dot file and a file in a dot folder count. A `.git` folder, a new empty
+  # folder and Mutineer's own files are left out.
+  def test_a_data_file_in_a_load_path_directory_is_part_of_the_cache_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      dir = File.join(outside, "cache") # the cache file a run writes is left out
+      report = File.join(outside, "report.json")
+      data = File.join(outside, "config", "settings.yml")
+      FileUtils.mkdir_p(File.dirname(data))
+      File.write(data, "mode: lenient\n")
+      build = lambda do
+        Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: dir,
+                                  project_root: ROOT, extra_load_paths: [outside], own_paths: [report]).build_or_load
+      end
+
+      assert build.().phase_a_ran
+      refute build.().phase_a_ran, "nothing changed: the map is reused"
+      File.write(data, "mode: strict\n")
+      assert build.().phase_a_ran, "an edit to a YAML file captures every test again"
+      File.write(File.join(outside, "rates.json"), "{}\n")
+      assert build.().phase_a_ran, "a new JSON file captures every test again"
+      File.write(File.join(outside, ".env"), "MODE=strict\n")
+      assert build.().phase_a_ran, "a new dot file captures every test again"
+      FileUtils.mkdir_p(File.join(outside, ".fixtures"))
+      File.write(File.join(outside, ".fixtures", "rates.yml"), "a: 1\n")
+      assert build.().phase_a_ran, "a new file in a dot folder captures every test again"
+      FileUtils.mkdir_p(File.join(outside, ".git", "objects"))
+      File.write(File.join(outside, ".git", "index"), "x")
+      FileUtils.mkdir_p(File.join(outside, "empty"))
+      File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
+      File.write(report, "{}")
+      refute build.().phase_a_ran, "a .git folder, an empty folder and Mutineer's own files leave the key as it was"
+    end
+  end
+
+  # #548: the report of the run that saved the map sits in a load_path
+  # directory. That run wrote it after it took its key, and its saved own
+  # list names it. A later run with no report, from the same cache or with
+  # --coverage-from, leaves it out of the key too, so the map still fits.
+  # The own list is not carried further: once no run writes the file, an
+  # edit to it counts, as for any data file.
+  def test_the_report_of_the_saved_run_in_a_load_path_directory_keeps_the_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      report = File.join(outside, "capture-report.json")
+      cache = File.join(outside, "cache")
+      map = lambda do |**kw|
+        Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], project_root: ROOT,
+                                  extra_load_paths: [outside], **kw)
+      end
+      capture = map.(cache_dir: cache, own_paths: [report]).build_or_load
+      assert capture.phase_a_ran
+      File.write(report, "{}")
+
+      reuse = map.(cache_dir: File.join(outside, "other"), coverage_from: File.join(cache, "coverage.json"))
+      assert_equal capture.send(:compute_digest, inputs_only: true), reuse.send(:compute_digest, inputs_only: true)
+      refute map.(cache_dir: cache).build_or_load.phase_a_ran, "the same cache, with no --output: a hit"
+      File.write(report, "{\"now\": \"test data\"}")
+      assert map.(cache_dir: cache).build_or_load.phase_a_ran,
+             "the saved own list holds this run's files only: an edit to the old report now counts"
+    end
+  end
+
+  # #548: Linux allows a file name that is not UTF-8. The own-file check
+  # must not raise on it, and the file is still part of the key.
+  def test_a_load_path_file_name_that_is_not_utf8_is_part_of_the_cache_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      map = Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: File.join(outside, "c"),
+                                      project_root: ROOT, extra_load_paths: [outside])
+      key = ->(names) { Dir.stub(:glob, names) { map.send(:extra_load_dirs_key) } }
+      refute_equal key.([]), key.(["bad\xFF.yml"])
+    end
+  end
+
+  # A file in a load_path directory that goes away between the listing and
+  # the read counts as unreadable: the run goes on.
+  def test_a_load_path_file_removed_before_the_read_counts_as_unreadable
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      File.write(File.join(outside, "gone.yml"), "x")
+      map = Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: File.join(outside, "c"),
+                                      project_root: ROOT, extra_load_paths: [outside])
+      removed = Digest::SHA256.stub(:file, ->(_path) { raise Errno::ENOENT }) { map.send(:extra_load_dirs_key) }
+      unreadable = File.stub(:readable?, false) { map.send(:extra_load_dirs_key) }
+      assert_equal unreadable, removed
+    end
+  end
+
   # A run without load_path keeps the digest of earlier versions.
   def test_no_load_path_directory_keeps_the_cache_key
     dir = Dir.mktmpdir("mutineer-cache")
@@ -778,7 +867,7 @@ class CoverageMapTest < Minitest::Test
     cases = {
       "an unchanged project" => [->(_root, _cache) {}, nil],
       "a changed test" => [->(root, _cache) { File.write(File.join(root, "beta_test.rb"), "\n", mode: "a") },
-                           /tests, --require files, boot file, load paths, framework or test seed differ/],
+                           /tests, --require files, boot file, load paths, framework, test seed or strategy \(redefine or reload\) differ/],
       "a changed source" => [->(root, _cache) { File.write(File.join(root, "alpha.rb"), "\n", mode: "a") },
                              /alpha\.rb changed since the capture/],
       "a source outside the capture" => [->(_root, _cache) {}, /not captured over beta\.rb/, %w[alpha.rb]],

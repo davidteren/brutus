@@ -318,15 +318,22 @@ module Mutineer
       end
 
       # Adds the load_path directories (#491) to `digest`, in the written
-      # order, with the name and content of every `.rb` file under each. A
+      # order, with the name and content of every file under each (#548:
+      # data such as YAML or JSON too, and a name that starts with a dot).
+      # A `.git` folder or file is left out: git rewrites it on its own. The
+      # glob does not enter a folder reached through a symlink (#602). A
       # directory can change which file a test loads while every file the
-      # last capture loaded stays the same: a reorder (#536), a new file that
-      # shadows one in a later directory (#544), an edit outside the project
-      # root, where loaded files are not fingerprinted (#539). Each forces a
-      # full capture. The run's sources and tests are left out: their own
-      # fingerprints decide a partial recapture (#421). Adds nothing without
-      # load_path, so those runs keep their digest. The files are read once
-      # for each map, though a run computes its digests more than once.
+      # last capture loaded stays the same: a reorder (#536), a new file
+      # that shadows one in a later directory (#544), an edit outside the
+      # project root, where loaded files are not fingerprinted (#539).
+      # Each forces a full capture. The run's sources and tests are left
+      # out: their own fingerprints decide a partial recapture (#421).
+      # Mutineer's own files are left out too (the cache file, the report,
+      # the baseline, {WorkTreeCheck#own_path?}, and those of the saved map,
+      # {#saved_own_rels}): a run writes them, so the next run would capture
+      # every test again. Adds nothing without load_path, so those runs keep
+      # their digest. The files are read once for each map, though a run
+      # computes its digests more than once.
       #
       # @api private
       # @param digest [Digest::SHA256]
@@ -343,20 +350,49 @@ module Mutineer
       # @api private
       # @return [String]
       def extra_load_dirs_key
-        own = (@source_paths + @test_paths).to_set { |path| absolute(path) }
+        own = (@source_paths + @test_paths + [cache_path, "#{cache_path}.tmp", @coverage_from] + @own_paths +
+               saved_own_rels).compact.to_set { |path| absolute(path) }
         key = Digest::SHA256.new
         @extra_load_paths.each do |dir|
           root = absolute(dir)
           key.update("extraload\0#{dir}\0")
-          Dir.glob("**/*.rb", base: root).sort.each do |rel|
+          Dir.glob("**/*", File::FNM_DOTMATCH, base: root).sort.each do |rel|
             path = File.join(root, rel)
-            next if own.include?(absolute(path))
+            # A name that is not UTF-8 is read by its converted text, as {#own_path?} does.
+            name = WorkTree.json_name(rel)
+            next if File.directory?(path) || name.split("/").include?(".git") || own.include?(absolute(path))
+            next if own_path?(name)
 
             key.update("extrafile\0#{rel}\0")
-            key.update(File.file?(path) && File.readable?(path) ? Digest::SHA256.file(path).hexdigest : "unreadable")
+            hex = begin
+              File.file?(path) && File.readable?(path) ? Digest::SHA256.file(path).hexdigest : "unreadable"
+            rescue SystemCallError # removed or replaced between the glob and the read
+              "unreadable"
+            end
+            key.update(hex)
           end
         end
         "extraloaddirs\0#{key.hexdigest}\0"
+      end
+
+      # The own files that the map this run compares with recorded ({#save}):
+      # those of the `--coverage-from` capture, or of the cache file. That
+      # run's report, written after it took its key, is then not a load_path
+      # change for this run, as {WorkTreeCheck} reads the same list. Only
+      # one run back: {#save} records this run's own files only, so a path
+      # that stops being Mutineer output counts again a run later. Empty
+      # when the file is missing, unreadable or has no git record.
+      #
+      # @api private
+      # @return [Array<String>] project-relative paths.
+      def saved_own_rels
+        @saved_own_rels ||= begin
+          data = JSON.parse(File.read(@coverage_from || cache_path, encoding: "UTF-8"))
+          own = data.is_a?(Hash) && data["work_tree"].is_a?(Hash) ? data["work_tree"]["own"] : nil
+          own.is_a?(Array) ? own.grep(String) : []
+        rescue SystemCallError, JSON::ParserError
+          []
+        end
       end
 
       # Digest of everything that forces a full capture except source and test
@@ -381,6 +417,7 @@ module Mutineer
         end
         @load_paths.sort.each { |load_path| digest.update("loadpath\0#{load_path}\0") }
         digest_extra_load_dirs(digest)
+        digest.update("preloadedowners\0") if @preloaded_owners
         digest.update("framework\0#{@framework}\0")
         digest_test_seed(digest)
         digest.hexdigest
