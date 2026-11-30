@@ -753,6 +753,7 @@ class CoverageMapTest < Minitest::Test
       reuse = map.(cache_dir: File.join(outside, "other"), coverage_from: File.join(cache, "coverage.json"))
       assert_equal capture.send(:compute_digest, inputs_only: true), reuse.send(:compute_digest, inputs_only: true)
       refute map.(cache_dir: cache).build_or_load.phase_a_ran, "the same cache, with no --output: a hit"
+      refute map.(cache_dir: cache).build_or_load.phase_a_ran, "and the run after it: still a hit"
     end
   end
 

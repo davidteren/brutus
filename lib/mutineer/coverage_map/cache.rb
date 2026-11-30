@@ -384,11 +384,25 @@ module Mutineer
       # @api private
       # @return [Array<String>] project-relative paths.
       def saved_own_rels
-        data = JSON.parse(File.read(@coverage_from || cache_path, encoding: "UTF-8"))
-        own = data.is_a?(Hash) && data["work_tree"].is_a?(Hash) ? data["work_tree"]["own"] : nil
-        own.is_a?(Array) ? own.grep(String) : []
-      rescue SystemCallError, JSON::ParserError
-        []
+        @saved_own_rels ||= begin
+          data = JSON.parse(File.read(@coverage_from || cache_path, encoding: "UTF-8"))
+          own = data.is_a?(Hash) && data["work_tree"].is_a?(Hash) ? data["work_tree"]["own"] : nil
+          own.is_a?(Array) ? own.grep(String) : []
+        rescue SystemCallError, JSON::ParserError
+          []
+        end
+      end
+
+      # The own files of the saved map that this run's key left out and that
+      # still exist. {#save} records them again, so the run after this one
+      # leaves them out too, not only the next run. Empty without load_path.
+      #
+      # @api private
+      # @return [Array<String>] project-relative paths.
+      def carried_own_rels
+        return [] if @extra_load_paths.empty?
+
+        saved_own_rels.select { |rel| File.exist?(absolute(rel)) }
       end
 
       # Digest of everything that forces a full capture except source and test
