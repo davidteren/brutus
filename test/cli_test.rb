@@ -444,6 +444,31 @@ class CliTest < Minitest::Test
     assert_includes err, "must contain %{files}"
   end
 
+  # #600: only a whole %{files} word is replaced, so a longer word would reach the command unchanged.
+  def test_test_command_with_files_inside_a_longer_word_exits_two
+    ["ruby args.rb --files=%{files}", "ruby args.rb %{files}x", "ruby args.rb '--f=%{files}'"].each do |cmd|
+      out, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--test-command", cmd)
+      assert_equal 2, status.exitstatus, cmd
+      assert_includes err, "inside a longer word", cmd
+      assert_includes err, "word of its own", cmd
+      assert_empty out, cmd
+    end
+  end
+
+  def test_test_command_with_files_as_a_quoted_word_still_runs_and_gets_the_test_path
+    with_test_expand_project do |proj|
+      log = File.join(proj, "args.txt")
+      File.write(File.join(proj, "record.rb"), "File.open(#{log.dump}, 'a') { |f| f.puts ARGV }\n")
+      command = %(#{RbConfig.ruby} record.rb "%{files}")
+
+      _, err, status = mutineer("run", "lib/calc.rb", "--test", "test", "--test-command", command, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "inside a longer word"
+      recorded = File.read(log).lines.map { |line| File.realpath(line.strip) }.uniq
+      assert_equal [File.realpath(File.join(proj, "test"))], recorded
+    end
+  end
+
   def test_test_command_with_redefine_exits_two
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb",
                               "--test-command", "rake test %{files}", "--strategy", "redefine")

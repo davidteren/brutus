@@ -46,6 +46,10 @@ All notable changes to this project are documented here. The format is based on
 
 - **A worker database setup closes its session when the first run-lock request raises (#587).**
   If a lost connection or a server restart made that request raise, the session stayed open and the client's raw error ended the setup. For PostgreSQL and MySQL, setup now closes the session and reports `could not provision <db> from <db>: <cause>`. A worker daemon whose first shared lock request raises at boot also closes its session, and the client's error still ends it unchanged. If closing the session raises too, the lock error is the one reported. No verdict was wrong before: the run stopped with an error.
+- **`--test-command` with `%{files}` inside a longer word exits 2 (#600).**
+  Mutineer replaces only a word that is exactly `%{files}`. A command such as `ruby args.rb --files=%{files}` used to start and receive the text `--files=%{files}` with no test list. It now exits 2 with `--test-command has %{files} inside a longer word`; put `%{files}` as a word of its own.
+- **The Action sets `exit-code` to `2` when a preflight check fails (#584).**
+  Before, a failure before mutineer ran (a bad `output` path, the `baseline` and `output` as the same file, `--format` or `--output` in `extra-args`, a gem older than 1.0.0 for the since scoping) left the `exit-code` output empty. The step still fails, and the output now says `2`, as documented.
 - **`--strategy redefine` no longer errors a mutant in a method whose comment has an invalid UTF-8 byte (#591).**
   Ruby loads such a file, and #538 let the run go on. Under `--strategy redefine` the check for path anchors (`__dir__`, `__FILE__`, `require_relative`) raised on the byte, so each covered mutant in that method went to `no_verdict` (errored) and not to `killed` or `survived`. The check now reads bytes, and the rewrite and the load still get the original text.
 - **`require "mutineer/reporter"` alone no longer raises `NameError` for `MutantId` (#593).**
