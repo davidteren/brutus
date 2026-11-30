@@ -886,6 +886,7 @@ class RailsWorkerDbTest < Minitest::Test
 
       sql.include?("VERSION()") ? HashRows.new([{ "version" => "8.0.36" }]) : HashRows.new([])
     end
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
     error = nil
     db.stub(:routing_config_hash, { adapter: "trilogy", database: "app_test" }) do
       db.stub(:open_mysql_connection, conn) do
@@ -901,7 +902,7 @@ class RailsWorkerDbTest < Minitest::Test
   def test_a_close_error_does_not_replace_the_first_lock_error
     conn = LockPg.new(PgLockBox.new, :first)
     conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
-    conn.define_singleton_method(:close) { raise "close failed" }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
     error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
     assert_equal "could not provision app_test from app_test: the connection was lost", error.message
   end
@@ -912,6 +913,7 @@ class RailsWorkerDbTest < Minitest::Test
     db = Mutineer::RailsWorkerDb
     conn = LockPg.new(PgLockBox.new, :first)
     conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
     db.instance_variable_set(:@lock_connection, nil)
     error = nil
     db.stub(:available?, true) do
@@ -930,6 +932,7 @@ class RailsWorkerDbTest < Minitest::Test
     db = Mutineer::RailsWorkerDb
     conn = LostSessionMysql.new
     conn.define_singleton_method(:query) { |sql| raise "Lost connection to MySQL server during query" if sql.include?("GET_LOCK") }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
     db.instance_variable_set(:@lock_connection, nil)
     error = nil
     db.stub(:current_config_hash, { adapter: "trilogy", database: "app_test" }) do
