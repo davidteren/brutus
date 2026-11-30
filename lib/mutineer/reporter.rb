@@ -3,8 +3,11 @@
 require "json"
 require "stringio"
 require "cgi"
+require_relative "mutant_id"
 require_relative "mutation"
+require_relative "parser"
 require_relative "redaction"
+require_relative "result"
 
 module Mutineer
   # Renders an AggregateResult: the summary block, mutation score, and per-file

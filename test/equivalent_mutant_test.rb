@@ -103,6 +103,43 @@ class EquivalentMutantTest < Minitest::Test
     end
   end
 
+  # #591: under redefine the path-anchor scan reads the snippet's bytes, so an
+  # invalid byte in the method's comment gives a verdict and not an error.
+  def test_a_redefine_run_kills_a_mutant_in_a_method_with_an_invalid_byte_in_a_comment
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(%w[lib test].map { |d| File.join(dir, d) })
+      File.binwrite(File.join(dir, "lib/calc.rb"), "def add(a, b)\n  # caf\xE9\n  a + b\nend\n")
+      File.write(File.join(dir, "test/calc_test.rb"),
+                 "require \"minitest/autorun\"\nrequire_relative \"../lib/calc\"\n" \
+                 "class CalcTest < Minitest::Test\n  def test_add = assert_equal(3, add(1, 2))\nend\n")
+      config = Mutineer::Config.new(sources: [File.join(dir, "lib/calc.rb")], tests: [File.join(dir, "test/calc_test.rb")],
+                                    cache_dir: File.join(dir, ".cache"), project_root: dir, strategy: "redefine", matrix: true)
+      agg = nil
+      capture_io { agg, = Mutineer::Runner.execute(config) }
+      assert_equal 0, agg.results.count(&:error?)
+      killed = agg.results.select(&:killed?)
+      refute_empty killed
+      # The mutant dies to the test that covers it, not to a load failure.
+      killed.each { |r| assert_equal ["CalcTest#test_add"], r.kills.killed_by.map { |k| k[1] } }
+    end
+  end
+
+  # The scan matches bytes, and the original string still reaches the rewrite.
+  def test_anchor_paths_scans_bytes_and_rewrites_a_snippet_with_an_invalid_byte
+    subject = Mutineer::Subject.new(file: __FILE__, namespace: [], name: :m, singleton: false)
+    plain = "def m\n  # caf\xE9\n  1\nend\n".b.force_encoding(Encoding::UTF_8)
+    assert_same plain, Mutineer::Isolation.anchor_paths(plain, subject)
+    file = File.expand_path(__FILE__).dump.b
+    dir = File.dirname(File.realpath(__FILE__)).dump.b
+    { "__FILE__" => file, "__dir__" => dir, 'require_relative "sib"' => dir }.each do |anchor, expected|
+      code = "def m\n  # caf\xE9\n  #{anchor}\nend\n".b.force_encoding(Encoding::UTF_8)
+      rewritten = Mutineer::Isolation.anchor_paths(code, subject).b
+      assert_includes rewritten, expected, anchor
+      assert_includes rewritten, "caf\xE9".b, anchor
+      refute_includes rewritten, anchor.b.split.first, anchor
+    end
+  end
+
   def test_suppress_map_warns_on_an_unknown_operator
     _, err = capture_io { Mutineer::JobPlan.suppress_map("a # mutineer:disable-line comparison because\n", "x.rb") }
     assert_match(/unknown operator "comparison because" in x.rb:1 \(did you mean "comparison"\?\) \(known: .*\bcomparison\b/, err)
