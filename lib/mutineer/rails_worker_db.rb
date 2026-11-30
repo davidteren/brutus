@@ -363,7 +363,13 @@ module Mutineer
       hash = current_config_hash
       base = source_database_name!(hash)
       conn = open_maintenance_connection(hash, base)
-      unless try_lock(conn, base, shared: true)
+      begin
+        locked = try_lock(conn, base, shared: true)
+      rescue StandardError
+        close_quietly(conn)
+        raise
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -1002,7 +1008,13 @@ module Mutineer
       hash = current_config_hash
       base = source_database_name!(hash)
       conn = open_maintenance_connection(hash, base)
-      unless try_lock(conn, base, shared: false)
+      begin
+        locked = try_lock(conn, base, shared: false)
+      rescue StandardError => e
+        close_quietly(conn) # The first lock request raised, as on a lost session (#587).
+        raise provision_wrapped?(e) ? e : provision_failure(base, base, e.message)
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -1319,7 +1331,13 @@ module Mutineer
         conn.close
         raise "could not provision #{base}: #{refusal}"
       end
-      unless try_mysql_lock(conn, base, shared: false)
+      begin
+        locked = try_mysql_lock(conn, base, shared: false)
+      rescue StandardError => e
+        close_quietly(conn) # The first lock request raised, as on a lost session (#587).
+        raise provision_wrapped?(e) ? e : provision_failure(base, base, e.message)
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -1412,7 +1430,13 @@ module Mutineer
       hash = current_config_hash
       base = hash[:database].to_s
       conn = open_mysql_connection(hash, base)
-      unless try_mysql_lock(conn, base, shared: true)
+      begin
+        locked = try_mysql_lock(conn, base, shared: true)
+      rescue StandardError
+        close_quietly(conn)
+        raise
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -2110,6 +2134,17 @@ module Mutineer
       raise ArgumentError, "database name contains a null" if name.include?("\0")
 
       "`#{name.to_s.gsub('`', '``')}`"
+    end
+
+    # Close a session after a failure without letting a close error replace
+    # the failure the caller is about to report.
+    #
+    # @param conn [#close]
+    # @return [void]
+    def self.close_quietly(conn)
+      conn.close
+    rescue StandardError
+      nil # The session is already lost. The caller reports the first error.
     end
 
     # True when `error` is already a provision failure this module raised.

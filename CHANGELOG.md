@@ -44,6 +44,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A worker database setup closes its session when the first run-lock request raises (#587).**
+  If a lost connection or a server restart made that request raise, the session stayed open and the client's raw error ended the setup. For PostgreSQL and MySQL, setup now closes the session and reports `could not provision <db> from <db>: <cause>`. A worker daemon whose first shared lock request raises at boot also closes its session, and the client's error still ends it unchanged. If closing the session raises too, the lock error is the one reported. No verdict was wrong before: the run stopped with an error.
 - **`--test-command` with `%{files}` inside a longer word exits 2 (#600).**
   Mutineer replaces only a word that is exactly `%{files}`. A command such as `ruby args.rb --files=%{files}` used to start and receive the text `--files=%{files}` with no test list. It now exits 2 with `--test-command has %{files} inside a longer word`; put `%{files}` as a word of its own.
 - **The Action sets `exit-code` to `2` when a preflight check fails (#584).**
