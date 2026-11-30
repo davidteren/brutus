@@ -109,7 +109,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `ignore` | Mutant ID or list, or mappings with an `id` and optional `reason`, to suppress |
 | `baseline` | Prior JSON report path |
 | `fail_fast` | Boolean; stops scheduling after first survivor |
-| `test_command` | External Ruby test command containing `%{files}`; see [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34) |
+| `test_command` | External Ruby test command containing `%{files}` as a word of its own; see [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34) |
 | `daemon` | Boolean; persistent app daemon with separate worker databases |
 | `timeout` | Positive integer; seconds per mutant (default 10) |
 | `capture_timeout` | Positive integer; coverage capture and clean-run seconds (default 120); `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times its files' summed capture time, rounded up |
