@@ -175,6 +175,7 @@ cp "$SCRATCH/report.json" .mutineer/baseline.json
 ln -s baseline.json .mutineer/link.json
 before=$(cksum .mutineer/baseline.json)
 run_step case11 STUB_EXIT=1 OUTPUT=".mutineer/link.json" BASELINE="$(pwd)/.mutineer/baseline.json"
+grep -qx 'exit-code=2' "$SCRATCH/case11/gh-output.txt" && echo "  OK: case11 preflight sets exit-code=2" || echo "  FAIL: case11 left exit-code empty"
 after=$(cksum .mutineer/baseline.json)
 [ "$before" = "$after" ] && echo "  OK: same-file baseline kept" || echo "  FAIL: baseline was replaced"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran despite the same file" || echo "  OK: same file rejected before running"
@@ -205,6 +206,7 @@ baseline: .mutineer/baseline.json
 YAML
 before=$(cksum .mutineer/baseline.json)
 run_step case13 STUB_EXIT=1 OUTPUT=".mutineer/baseline.json"
+grep -qx 'exit-code=2' "$SCRATCH/case13/gh-output.txt" && echo "  OK: case13 preflight sets exit-code=2" || echo "  FAIL: case13 left exit-code empty"
 after=$(cksum .mutineer/baseline.json)
 [ "$before" = "$after" ] && echo "  OK: yml baseline kept" || echo "  FAIL: yml baseline was replaced"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran on a yml baseline" || echo "  OK: yml baseline rejected before running"
