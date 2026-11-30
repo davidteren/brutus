@@ -1,0 +1,21 @@
+test/fixtures/action_harness.sh
+  s_344c7f6e3d0b6a::t_dedfccd92774fa 178,209
+test/action_harness_test.rb
+  s_344c7f6e3d0b6a::t_dedfccd92774fa 62-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1433a604022dde67f932b6ccf6ebf8e8504433e7",
+  "prompts": {},
+  "sessions": {
+    "s_344c7f6e3d0b6a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00ae750f-119b-49c5-bb98-1b440daeeb72",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
