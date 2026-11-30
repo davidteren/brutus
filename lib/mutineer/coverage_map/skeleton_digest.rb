@@ -247,6 +247,7 @@ module Mutineer
         end
         @load_paths.sort.each { |lp| d.update("loadpath\0#{lp}\0") }
         digest_extra_load_dirs(d)
+        d.update("preloadedowners\0") if @preloaded_owners
         d.update("framework\0#{@framework}\0")
         digest_test_seed(d)
         d.hexdigest

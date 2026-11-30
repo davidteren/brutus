@@ -327,8 +327,9 @@ module Mutineer
       # Each forces a full capture. The run's sources and tests are left
       # out: their own fingerprints decide a partial recapture (#421).
       # Mutineer's own files are left out too (the cache file, the report,
-      # the baseline, {WorkTreeCheck#own_path?}): a run writes them, so the
-      # next run would capture every test again. Adds nothing without
+      # the baseline, {WorkTreeCheck#own_path?}, and those of the saved map,
+      # {#saved_own_rels}): a run writes them, so the next run would capture
+      # every test again. Adds nothing without
       # load_path, so those runs keep their digest. The files are read once
       # for each map, though a run computes its digests more than once.
       #
@@ -347,8 +348,8 @@ module Mutineer
       # @api private
       # @return [String]
       def extra_load_dirs_key
-        own = (@source_paths + @test_paths + [cache_path, "#{cache_path}.tmp", @coverage_from] + @own_paths)
-              .compact.to_set { |path| absolute(path) }
+        own = (@source_paths + @test_paths + [cache_path, "#{cache_path}.tmp", @coverage_from] + @own_paths +
+               saved_own_rels).compact.to_set { |path| absolute(path) }
         key = Digest::SHA256.new
         @extra_load_paths.each do |dir|
           root = absolute(dir)
@@ -368,6 +369,22 @@ module Mutineer
           end
         end
         "extraloaddirs\0#{key.hexdigest}\0"
+      end
+
+      # The own files that the map this run compares with recorded ({#save}):
+      # those of the `--coverage-from` capture, or of the cache file. That
+      # run's report, written after it took its key, is then not a load_path
+      # change for this run, as {WorkTreeCheck} reads the same list. Empty
+      # when the file is missing, unreadable or has no git record.
+      #
+      # @api private
+      # @return [Array<String>] project-relative paths.
+      def saved_own_rels
+        data = JSON.parse(File.read(@coverage_from || cache_path, encoding: "UTF-8"))
+        own = data.is_a?(Hash) && data["work_tree"].is_a?(Hash) ? data["work_tree"]["own"] : nil
+        own.is_a?(Array) ? own.grep(String) : []
+      rescue SystemCallError, JSON::ParserError
+        []
       end
 
       # Digest of everything that forces a full capture except source and test
@@ -392,6 +409,7 @@ module Mutineer
         end
         @load_paths.sort.each { |load_path| digest.update("loadpath\0#{load_path}\0") }
         digest_extra_load_dirs(digest)
+        digest.update("preloadedowners\0") if @preloaded_owners
         digest.update("framework\0#{@framework}\0")
         digest_test_seed(digest)
         digest.hexdigest

@@ -206,6 +206,8 @@ since the run that saved it:
 - a file under a `load_path` directory, Ruby or not (not a file or folder whose name starts with a dot), or the
   order of those directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));
 - the test seed;
+- the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
+  capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
   untracked file that git does not ignore. Examples are a view, a fixture, a data file and a lock file
   (1.11.0, [#595](https://github.com/davidteren/mutineer/issues/595)).
@@ -228,7 +230,7 @@ capture uses `[mutineer] --coverage-from: ` for the no-git line, which says `cap
 | `git could not list the changed files (run git status in the project to see why; the check needs git 2.24 or later); capturing every test.` | A git command failed, or git is older than 2.24, which this check needs. | Run `git status` in the project. |
 | `the saved map records no git commit, and the project has one now; capturing every test.` | The map was saved before the first commit, or where git gave no answer. | Nothing. The next run reuses the new map. |
 | `git gives no commit for this project (it has no commit yet, or git failed), so the changed files cannot be listed; capturing every test.` | The repository has no commit yet. | Make the first commit. Until then every run captures every test. |
-| `git gives no answer for this project (no repository, git is not installed, or git ignores or refuses the folder), so an edit to a view, a fixture or a lock file is not seen; after such an edit, delete .mutineer/coverage.json (https://github.com/davidteren/mutineer/issues/602).` | The map is reused, but only the other checks ran. This line prints on each run that reuses a map. | After an edit to a file that is not Ruby and not under a `load_path` directory, delete `coverage.json` in the cache directory once. |
+| `git gives no answer for this project (no repository, git is not installed, or git ignores or refuses the folder), so an edit to a view, a fixture or a lock file is not seen; after such an edit, delete .mutineer/coverage.json (https://github.com/davidteren/mutineer/issues/602).` | The map is reused, but only the other checks ran. This line prints on each run that reuses a map. | After an edit to a file that is not Ruby, delete `coverage.json` in the cache directory once. A file under a `load_path` directory needs no such step, except a file or folder whose name starts with a dot and a file in a folder reached through a symlink. |
 
 A map saved by a Mutineer older than 1.11.0 holds no git record. The first run after the upgrade captures
 every test once, with no line. A changed Ruby file that the tests loaded also captures every test with no line.

@@ -179,7 +179,12 @@ module Mutineer
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
-                   extra_load_paths: [], own_paths: [], work_tree: nil)
+                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false)
+      # True when the parent loaded every source's class before the capture
+      # (redefine with a boot file, Runner.preload_owners). Those class bodies
+      # then run in no test, so the map differs from one without the preload;
+      # part of the cache key (#596).
+      @preloaded_owners = preloaded_owners
       # Files of this run that no test reads: the report and the baseline (#595).
       @own_paths = Array(own_paths).compact.map { |path| FsPath.read(path) }
       # The work-tree record of this run (#595), taken before the app booted.

@@ -135,25 +135,40 @@ class LoadTimeTest < Minitest::Test
     assert_equal full.select { |row| row.first == only }, with_only
   end
 
-  # Runs the #493 fixture (two sources, lazy boot) under redefine in a child
-  # ruby. Returns [[subject, operator, offset, replacement, status], ...] and
-  # the saved map.
-  def run_language_map(only:)
-    Dir.mktmpdir("mutineer-load-time") do |cache|
-      script = <<~RUBY
-        require "mutineer"
-        require "json"
-        config = Mutineer::Config.new(sources: ["lib/language_record.rb", "lib/language_product.rb"],
-                                      tests: ["test/language_product_test.rb"], boot: "language_lazy_boot.rb",
-                                      strategy: "redefine", only: #{only.inspect},
-                                      project_root: #{ROOT.inspect}, cache_dir: #{cache.inspect}, jobs: 1)
-        agg = Mutineer::Runner.execute(config).first
-        $stdout.puts JSON.generate(agg.results.map { |r| m = r.mutation; [r.subject.qualified_name, m.operator, m.start_offset, m.replacement, r.status] })
-      RUBY
-      out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", script, chdir: ROOT)
-      assert status.success?, "run failed: #{err}"
-      [JSON.parse(out.lines.last), JSON.parse(File.read(File.join(cache, "coverage.json")))["map"]]
+  # #596: redefine loads every source class before the capture, and reload
+  # does not, so their maps differ. A reload run must not reuse the map of a
+  # redefine run in the same cache, or a line that only the lazily loaded
+  # class body runs has no test, and its mutant falsely scores no_coverage.
+  def test_reload_does_not_reuse_the_map_of_a_redefine_run
+    Dir.mktmpdir("mutineer-load-time-shared") do |shared|
+      run_language_map(only: "LanguageRecord.language_field", cache: shared)
+      reused_rows, reused_map = run_language_map(only: nil, strategy: "reload", cache: shared)
+      fresh_rows, fresh_map = run_language_map(only: nil, strategy: "reload")
+      assert_includes fresh_map.keys, "lib/language_product.rb:6", "reload maps the lazily loaded class body"
+      assert_equal fresh_map, reused_map
+      assert_equal fresh_rows, reused_rows
     end
+  end
+
+  # Runs the #493 fixture (two sources, lazy boot) in a child ruby. Returns
+  # [[subject, operator, offset, replacement, status], ...] and the saved map.
+  # A given cache directory is kept, so a later run can reuse its map.
+  def run_language_map(only:, strategy: "redefine", cache: nil)
+    return Dir.mktmpdir("mutineer-load-time") { |dir| run_language_map(only: only, strategy: strategy, cache: dir) } unless cache
+
+    script = <<~RUBY
+      require "mutineer"
+      require "json"
+      config = Mutineer::Config.new(sources: ["lib/language_record.rb", "lib/language_product.rb"],
+                                    tests: ["test/language_product_test.rb"], boot: "language_lazy_boot.rb",
+                                    strategy: #{strategy.inspect}, only: #{only.inspect},
+                                    project_root: #{ROOT.inspect}, cache_dir: #{cache.inspect}, jobs: 1)
+      agg = Mutineer::Runner.execute(config).first
+      $stdout.puts JSON.generate(agg.results.map { |r| m = r.mutation; [r.subject.qualified_name, m.operator, m.start_offset, m.replacement, r.status] })
+    RUBY
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", script, chdir: ROOT)
+    assert status.success?, "run failed: #{err}"
+    [JSON.parse(out.lines.last), JSON.parse(File.read(File.join(cache, "coverage.json")))["map"]]
   end
 
   def statuses_by_subject(results)
