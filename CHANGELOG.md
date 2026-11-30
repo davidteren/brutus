@@ -45,7 +45,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **A worker database setup closes its session when the first run-lock request raises (#587).**
-  If a lost connection or a server restart made that request raise, the session stayed open and the client's raw error ended the setup. It now closes the session and reports `could not provision <db> from <db>: <cause>`, for PostgreSQL and MySQL. A worker daemon whose first shared lock request raises at boot also closes its session. No verdict was wrong before: the run stopped with an error.
+  If a lost connection or a server restart made that request raise, the session stayed open and the client's raw error ended the setup. For PostgreSQL and MySQL, setup now closes the session and reports `could not provision <db> from <db>: <cause>`. A worker daemon whose first shared lock request raises at boot also closes its session, and the client's error still ends it unchanged. If closing the session raises too, the lock error is the one reported. No verdict was wrong before: the run stopped with an error.
 - **`--strategy redefine` no longer errors a mutant in a method whose comment has an invalid UTF-8 byte (#591).**
   Ruby loads such a file, and #538 let the run go on. Under `--strategy redefine` the check for path anchors (`__dir__`, `__FILE__`, `require_relative`) raised on the byte, so each covered mutant in that method went to `no_verdict` (errored) and not to `killed` or `survived`. The check now reads bytes, and the rewrite and the load still get the original text.
 - **`require "mutineer/reporter"` alone no longer raises `NameError` for `MutantId` (#593).**
