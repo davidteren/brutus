@@ -168,6 +168,26 @@ class DaemonBackendContractTest < Minitest::Test
     assert_empty Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:shared_databases]
   end
 
+  # #595: the report and the baseline reach the daemon's coverage map, so its
+  # cache does not count them as changed project files. Both resolve against
+  # the working directory, as Reporter and Baseline read them.
+  def test_boot_config_sends_the_report_and_the_baseline_as_own_paths
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+    assert_equal [], Mutineer::DaemonBackend.boot_config(config, [])[:own_paths]
+
+    config.output = "out/report.json"
+    config.baseline = "/abs/baseline.json"
+    assert_equal [File.expand_path("out/report.json"), "/abs/baseline.json"],
+                 Mutineer::DaemonBackend.boot_config(config, [])[:own_paths]
+
+    # A name that is not UTF-8 is left out, so the boot line is written and no
+    # converted copy (report-?.json) can match another file.
+    config.output = (+"/abs/report-\xFF.json").force_encoding(Encoding::UTF_8)
+    boot = Mutineer::DaemonBackend.boot_config(config, [])
+    assert_equal ["/abs/baseline.json"], boot[:own_paths]
+    JSON.generate(boot)
+  end
+
   # The daemon's database report, as RailsWorkerDb.database_names gives it.
   TWO_DATABASES = { "names" => %w[primary cable], "primary" => "primary" }.freeze
 
@@ -342,7 +362,11 @@ class DaemonBackendContractTest < Minitest::Test
       boots = []
       narrowed_flags = []
       real_prepare = Mutineer::DaemonBackend.method(:prepare_run)
-      keep_a = ->(jobs, ignored, *_rest, **_kw) { [jobs.select { |s,| s.file.end_with?("a.rb") }, ignored, jobs.size] }
+      seen_extras = nil
+      keep_a = lambda { |jobs, ignored, *_rest, extras:, **_kw|
+        seen_extras = extras
+        [jobs.select { |s,| s.file.end_with?("a.rb") }, ignored, jobs.size]
+      }
       _out, err = capture_io do
         Mutineer::JobPlan.stub(:scope_since, keep_a) do
           Mutineer::DaemonClient.stub(:new, lambda { |boot:, **|
@@ -365,10 +389,12 @@ class DaemonBackendContractTest < Minitest::Test
         assert_equal tests.map { |t| File.join(root, t) }, boots.first[:tests]
         refute_includes err, "--since: running"
         assert_equal [false], narrowed_flags
+        assert_equal false, seen_extras[:tests_narrowed], "the JSON report gets tests_narrowed false (#552)"
       else
         assert_equal [File.join(root, "test/a_test.rb")], boots.first[:tests]
         assert_includes err, "running 1 of 2 test files"
         assert_equal [true], narrowed_flags, "the map build is told the list was narrowed"
+        assert_equal true, seen_extras[:tests_narrowed], "the JSON report gets tests_narrowed true (#552)"
       end
     end
   end
@@ -565,10 +591,31 @@ class DaemonBackendContractTest < Minitest::Test
     assert_includes code, "(base = ::Mutineer::ReloadGuards.kept_superclass(::Module.nesting.first, :Quad) {"
   end
 
-  # #503: the payload keeps a superclass constant the file assigns, as in process.
+  # #503, #528: the payload keeps a builder constant the file assigns, and runs
+  # its block again on the live class, as in process.
   def test_the_payload_keeps_a_superclass_constant_the_file_assigns
     code = payload_code("const_superclass.rb", "Row#three?")
-    assert_includes code, "BaseRow = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :BaseRow) {"
+    assert_includes code, "BaseRow = ::Mutineer::ReloadGuards.reopened_constant(::Module.nesting.first, :BaseRow, " \
+                          "-> { Struct.new(:v) }) do"
+  end
+
+  # #529: the daemon reloads like the in-process child, so a def in the value
+  # of a constant `||=` is unplaceable there too, and never reaches the daemon.
+  def test_a_def_in_an_or_constant_is_unplaceable_without_a_request
+    path = File.expand_path("fixtures/or_constant.rb", __dir__)
+    source = File.binread(path)
+    subject = Mutineer::Project.discover([path], only: "OrCell#one?").first
+    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
+    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+    client = Object.new
+    def client.start = self
+    def client.quit = nil
+    def client.request(**) = raise("an unplaceable mutant must not reach the daemon")
+    results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+      Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+    end
+    assert_equal %i[unplaceable], results.map(&:status)
+    assert results.first.subject.not_reloaded, "the cause is the #529 mark"
   end
 
   # #187: the daemon's map ships the lines that ran at boot, and a survivor on
@@ -669,7 +716,7 @@ class DaemonBackendContractTest < Minitest::Test
         err = with_env(load_env) do
           assert_raises(Mutineer::SmokeCheckError) { Mutineer::DaemonBackend.send(:coverage_map_from_client, cov, config) }
         end
-        assert_includes err.message, "does not pass RUBYLIB to the app", kind
+        assert_includes err.message, "does not pass your RUBYLIB to the app", kind
         refute_includes err.message, "test/support", kind
       end
 
@@ -678,7 +725,7 @@ class DaemonBackendContractTest < Minitest::Test
       _out, warned = capture_io do
         with_env(load_env) { Mutineer::DaemonBackend.send(:coverage_map_from_client, cov, config) }
       end
-      assert_match(/cannot load such file -- helpers \(the daemon does not pass RUBYLIB/, warned)
+      assert_match(/cannot load such file -- helpers \(the daemon does not pass your RUBYLIB/, warned)
 
       # A boot failure wraps the LoadError after its own class name.
       _out, warned = capture_io do
@@ -687,7 +734,7 @@ class DaemonBackendContractTest < Minitest::Test
                                        "Mutineer::DaemonBootError: boot failed: LoadError: cannot load such file -- x")
         end
       end
-      assert_includes warned, "does not pass RUBYLIB to the app"
+      assert_includes warned, "does not pass your RUBYLIB to the app"
     end
   end
 

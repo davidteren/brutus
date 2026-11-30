@@ -102,8 +102,8 @@ module Mutineer
                              not with --test-command)
         --load-path DIR, -I DIR  Put DIR on $LOAD_PATH before the boot file, the sources
                              and the tests (repeat for more; relative to the project
-                             root; replaces load_path: in .mutineer.yml; not with
-                             --test-command)
+                             root; replaces load_path: in .mutineer.yml;
+                             --test-command gets them in RUBYLIB)
         --coverage-from FILE Reuse the coverage.json of a --rails/--boot capture over
                              these sources or more; runs alone only the tests that
                              cover these sources
@@ -284,7 +284,29 @@ module Mutineer
         end
         # A directory source expands to its **/*.rb files; a file inside the
         # project becomes its root-relative path (#104). Test inference (when --test is omitted) happens in validate!.
-        config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root)
+        # A test folder below a typed folder, and a file of an explicit --test
+        # list, is not a source (#554).
+        left_out = []
+        config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root, left_out: left_out)
+        in_test_folders = left_out.size
+        if config.explicit?(:tests)
+          # Real paths, so a symlink or another spelling of a test file still matches.
+          abs = lambda do |path|
+            full = File.expand_path(path, config.project_root)
+            File.exist?(full) ? File.realpath(full) : full
+          end
+          tests = config.tests.to_set(&abs)
+          typed = argv[1..].to_set(&abs)
+          dropped, config.sources = config.sources.partition { |s| tests.include?(abs.call(s)) && !typed.include?(abs.call(s)) }
+          left_out.concat(dropped)
+        end
+        unless left_out.empty?
+          noun = left_out.size == 1 ? "file" : "files"
+          # Typing a folder keeps a test folder's files, not a --test list file.
+          hint = in_test_folders.positive? ? "; type a test folder to keep its files" : ""
+          warn "[mutineer] folder sources: left out #{left_out.size} #{noun}, such as #{left_out.first} " \
+               "(a file in a test or spec folder beside app or lib, or in the --test list, is not a source#{hint})"
+        end
         # Direct writes from the app, a fork, or a subprocess inherit these
         # pipes (#341). Dotenv files are merged with any URLs the caller
         # already set, and that list is restored when start returns.
@@ -590,7 +612,7 @@ module Mutineer
              "(surgical redefine needs a shared VM; the subprocess has its own)"
         exit 2
       end
-      warn_unused_settings(config, "--test-command", %i[timeout capture_timeout cache_dir extra_load_paths])
+      warn_unused_settings(config, "--test-command", %i[timeout capture_timeout cache_dir])
       return unless config.jobs > 1
 
       warn "[mutineer] --test-command runs serially (no per-worker DB isolation yet); forcing --jobs 1."
@@ -651,8 +673,7 @@ module Mutineer
       timeout: "in-process runs only",
       capture_timeout: "in-process and --daemon coverage capture",
       cache_dir: "the in-process and --daemon coverage cache",
-      coverage_from: "in-process --rails/--boot runs",
-      extra_load_paths: "in-process and --daemon runs"
+      coverage_from: "in-process --rails/--boot runs"
     }.freeze
 
     # Warns when `--coverage-from` is set on a run that captures no coverage.
@@ -791,9 +812,10 @@ module Mutineer
     # Validate path existence up front so a typo is a clean usage error (exit 2),
     # not an Errno::ENOENT backtrace from deep in the run. Flag checks run first
     # so a bad flag still reports the flag, not the missing file. A `load_path`
-    # entry must be a directory (#491). --test-command skips that check: it
-    # does not use the directories and only warns. Config.parse has already
-    # checked the value's shape in every mode.
+    # entry must be a directory (#491). Under --test-command an entry must
+    # also have no path separator, as it goes in RUBYLIB; there an entry that
+    # fails either check only warns and is skipped, until 2.0 (#535).
+    # Config.parse has already checked the value's shape in every mode.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
@@ -805,7 +827,16 @@ module Mutineer
         warn "mutineer: no such file: #{missing.join(', ')}"
         exit 2
       end
-      return if config.test_command
+      if config.test_command
+        _usable, skipped = ExternalBackend.split_load_dirs(config)
+        unless skipped.empty?
+          warn "[mutineer] --test-command skips these load_path entries: #{skipped.join(', ')} " \
+               "(#{config.origin(:extra_load_paths)}). Each must be a directory with no \"#{File::PATH_SEPARATOR}\" " \
+               "in its path: fix a mistyped path, and pass -I inside the test command for a path RUBYLIB cannot hold. " \
+               "Mutineer 2.0 exits 2 here."
+        end
+        return
+      end
 
       not_dirs = JobPlan.extra_load_dirs(config).reject { |dir| File.directory?(dir) }
       return if not_dirs.empty?
@@ -1121,7 +1152,8 @@ module Mutineer
                       declined: extras.fetch(:declined, {}), subjects: extras.fetch(:subjects, 0),
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
                       copies: extras.fetch(:copies, {}), timing: timing,
-                      callback_growth: growth_rows, verbose: config.verbose)
+                      callback_growth: growth_rows, verbose: config.verbose,
+                      tests_narrowed: extras.fetch(:tests_narrowed, false))
       warn_empty_run(config, extras, unpaired) if aggregate.total.zero?
       # nil: the run could not create its log, and a stderr line said so.
       warn_callback_growth(growth_rows || [])
@@ -1424,7 +1456,7 @@ module Mutineer
       per_operator = Hash.new(0)
       valid.each do |subject, mutation, _id|
         source = source_map[subject.file]
-        line = source.byteslice(0, mutation.start_offset).count("\n") + 1
+        line = Parser.line_at(source, mutation.start_offset)
         per_operator[mutation.operator] += 1
         original = source.byteslice(mutation.start_offset...mutation.end_offset)
         puts "[#{mutation.operator}] #{subject.qualified_name}  " \

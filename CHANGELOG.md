@@ -6,6 +6,126 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **`--test-command` gets the `load_path` directories in `RUBYLIB` (#535).**
+  `load_path:` in `.mutineer.yml` and `--load-path DIR` (`-I DIR`) now apply to a `--test-command` run.
+  Mutineer sets `RUBYLIB` for the command to those directories, for the clean run and every mutant run.
+  It still clears the tool's and your own `RUBYOPT` and `RUBYLIB`, as before (#100).
+  1.10.0 ignored the setting there and printed `... has no effect with --test-command`; that warning is gone.
+  If you use `load_path` for `--daemon` runs and also run `--test-command`, the command now gets those directories too.
+  An entry that `--test-command` cannot use (not a directory, or a path with the path separator in it) is skipped with a warning, and the run goes on. Mutineer 2.0 exits 2 there (#581).
+  When the clean run cannot load a file, the smoke error now names the file first, then the generic hint. With a `load_path`, or a `RUBYLIB` or `RUBYOPT -I` of yours, it also names the likely cause: a wrapper that unsets `RUBYLIB`, or a `RUBYLIB` or `RUBYOPT -I` of yours that the command does not get. A Ruby started in a container, or a wrapper that unsets `RUBYLIB`, does not get the directories (#580).
+
+- **The JSON report marks a run that `since_paired_tests` narrowed (#552).**
+  `summary.tests_narrowed` is `true` when `since_paired_tests` gave the run fewer test files than pairing found.
+  A saved report can now tell a narrowed `--since` run from a full one, so a tool does not compare its score with a full run's.
+  It is `false` in every other run, also when the setting is on and has no effect, and for `--test-command`. The dry-run document does not have it.
+  `schema_version` is now `1.12`.
+
+### Changed
+
+- **A failed coverage capture names its error without `--verbose` (#537).**
+  In-process `--rails` or `--boot`, and `--daemon`, print `coverage skipped for <file>: fork capture failed: <Class>: <first message line>`.
+  Before, the line said only `fork capture produced no result (re-run with --verbose for the error)`.
+  Under `--daemon`, the load note for a dropped `RUBYOPT` or `RUBYLIB` now shows in the first run.
+  The note now says `does not pass your RUBYLIB` (or `RUBYOPT`) and `pass -I DIR to mutineer`, so it is not read as the `-I` of a test command.
+  A capture child that exits with no result says `child wrote no result (exit status N)`.
+  `--verbose` adds the full message and the first backtrace frame. Verdicts and the coverage cache do not change.
+- **The docs name a `min` / `max` comparator limit (#501).**
+  `docs/equivalent-skips.md` now says that a `min` or `max` statement with no block is skipped even when its `<=>` has a side effect, which a test could see. No behaviour change.
+- **The docs now say what the coverage cache key holds (#548).**
+  `docs/cli.md` lists the key inputs and the files the cache does not see. Since #595, a changed data file that git lists below the project root captures every test again (see Fixed). A data file that git ignores, or one outside the project root, such as in a `load_path` directory outside it, is still not seen: after an edit to such a file that changes which source lines a test reaches, delete `coverage.json` in the cache directory once (#602).
+- **The coverage cache check of #595 changes these cases.**
+  A cache saved by an earlier version holds no git record, so the first run after the upgrade captures every test once, with no line.
+  A run in a project where git gives no answer (no repository, git not installed, a folder git ignores) prints one line on each run that reuses a map, with what it cannot see and the remedy (#602).
+  A file that a test or a tool changes on every run, and that git does not ignore, stops every reuse until it is added to `.gitignore` (#603). The same holds for an untracked nested repository, a changed submodule and a repository with no commit. A clone that lacks the commit of the saved map captures every test once at each new commit: a shallow clone in CI, or a `pull_request` run, which checks out a new merge commit on each push, so a restored `.mutineer/` cache is not reused there.
+  `--coverage-from` refuses a capture from an earlier version (exit 2, `it records no git state`), and refuses every capture while the project holds a path that cannot be fingerprinted.
+
+### Fixed
+
+- **`--strategy redefine` no longer errors a mutant in a method whose comment has an invalid UTF-8 byte (#591).**
+  Ruby loads such a file, and #538 let the run go on. Under `--strategy redefine` the check for path anchors (`__dir__`, `__FILE__`, `require_relative`) raised on the byte, so each covered mutant in that method went to `no_verdict` (errored) and not to `killed` or `survived`. The check now reads bytes, and the rewrite and the load still get the original text.
+- **`require "mutineer/reporter"` alone no longer raises `NameError` for `MutantId` (#593).**
+  `reporter.rb` used `MutantId`, `AggregateResult` and `Parser` without requiring them. `require "mutineer"` hid this, because it loads `job_plan` first. `statement_lines.rb` had the same gap for `Prism` and now requires `prism`.
+- **The coverage cache no longer reuses a map after an edit to a view, a fixture, a lock file or another file that is not Ruby (#595).**
+  The cache checked the sources, the tests and the Ruby files the tests load. An edit to any other project file kept the old map, in full or in a partial recapture. A test could then reach other source lines than the map says, so a mutant could run without a test that covers it and score `survived` or `no_coverage`, with no message.
+  Each run now records the git commit and a fingerprint of every file that differs from it, before the app loads, and the saved map keeps that record. When a file changed that no other cache check covers, the run captures every test and prints `[mutineer] coverage cache: <path> changed since the saved map, and Mutineer cannot tell which tests it affects; capturing every test.` `--verbose` lists every path. Under `--coverage-from` the run exits 2 with that reason.
+  Git lists the files: a tracked file that differs, an untracked file that git does not ignore, and a file with git's assume-unchanged or skip-worktree flag. Mutineer's own files do not count, such as the root `.mutineer.yml`, the `.mutineer/` folder, the report and the baseline (`docs/cli.md` lists them all). A file of that list outside the root `.mutineer/` folder whose path is not UTF-8 is the exception: it cannot be fingerprinted. Not seen: a file git ignores, a file outside the project root that is not Ruby, and any such file in a project with no git (#602), and a file edited during a run and changed back before the save (#606). `docs/cli.md` lists each line and what to do.
+- **A source or a test edited while the coverage capture runs is captured again by the next run (#604).**
+  The cache takes the fingerprints of the sources and the tests when it saves the map, after the tests ran, and of each loaded Ruby file when the test that loads it is captured. An edit to one of them after that point, during the capture or the clean check, was saved as current, so the next run reused a map built from the old text, with no message.
+  The saved map now lists each source and test that changed between the start of the run (before the app boots) and the save, and the work-tree record of #595, taken before the run, catches a loaded Ruby file that the cache saved as it is now. In both cases the next run captures every test and prints `[mutineer] coverage cache: <path> changed while the last run was in progress; capturing every test.` A body edit between two runs still recaptures only the tests of that source.
+- **A folder source no longer reads a test folder below it as sources (#554).**
+  With `--test`, `mutineer run packs --test packs/catalog/test --format json` loaded the pack test file as a source and scored it.
+  Its mutants were `no_coverage`, and Minitest output followed the JSON report on stdout, so the report did not parse.
+  The same happened for any folder with a test folder below it, such as `gems` or the project root `.`, and for a test beside its source in the `--test` list.
+  Now, in `mutineer run`, a folder source leaves out a `test` or `spec` folder that sits beside an `app` or `lib` folder, and each file of an explicit `--test` list that was not typed as a source.
+  Stderr prints one line: `[mutineer] folder sources: left out N files, such as <path> (...)`. To keep the files of such a test folder, type that folder too. A file of the `--test` list that a folder source yields is always left out.
+  Without `--test`, `summary.unpaired_sources` and `summary.unpaired_mutants` fall, because those test files are no longer listed as unpaired sources.
+  A run whose folder sources held only such files now exits 2 with `run requires at least one source file`; before, it exited 0 with a wrong report.
+  An `ignore:` entry for a mutant of such a test file now shows as unmatched; delete it.
+  With `--test`, the test-file guard now also refuses a typed `test_*.rb` file inside such a test folder, such as `packs/catalog/test/models/test_item.rb`.
+  A test in another place, such as `tests/` or a test folder inside `lib/`, is still read as a source, and so is a file of a `--test` folder under `--test-command`. A folder outside the project root, such as `../other/lib`, is not filtered (#599).
+
+- **Reload no longer scores a method `survived` when a second load skips its definition (#529).**
+  A constant set with `||=` (`Cell ||= Struct.new(:x) do ... end`), or defined under `unless defined?(Cell)` or `if !defined?(Cell)`, does not run again when `--strategy reload` or `--daemon` loads the mutant file.
+  A mutant in a method there was never loaded and scored `survived`.
+  Such a method is now `unplaceable` under reload, counted in `summary.unplaceable`. `--strategy redefine` and `--test-command` run it.
+  The guard rule applies only when the guarded code writes the tested constant or opens that class or module. Names match by their last part.
+  After the upgrade, `survived` can fall and `unplaceable` can rise for such a file, so a score and a `--threshold` result can change.
+  The shapes are in 0 of 47,030 Ruby files of 744 gems and in 0 of 482 files of the Fizzy sample app and Mutineer's `lib/`.
+  Still open: other guards, such as `return if defined?(Cell)` at the top of a file (#573).
+- **Reload no longer adds the condition of a conditional `skip_callback` a second time (#543).**
+  A class body that skips a callback from a concern or a parent with `if:` or `unless:`, such as `skip_callback :save, :before, :stamp, if: :quiet?` or `skip_before_action :check, only: :index`, ran that skip again on each mutant load.
+  The callback then carried the condition twice, so the condition ran twice, and a test that counts its calls failed for every mutant of the file.
+  The reload now drops a conditional skip when the class and its subclasses still have the callback they had before the load. Checked with ActiveSupport 7.2, 8.0 and 8.1.
+  When a file runs such a skip through its own method while it loads, each method of that file that makes a skip, or that gives the skip its filter or condition, is now `unplaceable` under reload, because the dropped call would not carry its mutant. `--strategy redefine` runs it.
+  After the upgrade, `killed` can fall and `survived` can rise for such a file, so a score, a `--threshold` result and a `--baseline` new-survivor list can change.
+  The gem corpus has 26 skip calls in 47,030 files, 2 with a literal condition. Fizzy has 8, 1 with `only:`. No method of Fizzy or Mutineer gets the new mark.
+  Still open: a subclass in the same file that adds the callback again before the skip, and a skip made through `send` (#578).
+- **Reload keeps the class of every constant that a literal class builder sets, such as `Point = Struct.new(:x) do ... end` (#528).**
+  `--strategy reload` and `--daemon` built a new class on each mutant load. A subclass or an instance in another file kept the old class, so a mutant in the block survived falsely, and a test that compared classes failed for every mutant.
+  Now the reload keeps the class that the constant already has, for `Struct.new`, `Data.define` and `Class.new` with literal arguments.
+  A block with no parameter, made of method definitions on the class or `self` (not `def Other.m`, and not a hook such as `method_added` or `inherited`), constant assignments that read nothing of the class and build no new object, `attr_reader`, `attr_writer`, `attr_accessor`, visibility calls and nested `class` or `module` statements, runs again on that class, so its methods get real verdicts. This includes the methods that 1.10.0 marked `unplaceable` for a superclass constant (#503).
+  A block with any other statement, such as `alias_method`, `include` or `delegate`, does not run again, and its methods are `unplaceable` under reload (#576). `--strategy redefine` runs them.
+  A constant is not kept when the file assigns it twice, or may change it in a way that is not safe to repeat. That holds when the file names it anywhere other than in `Point.new`, `Point[...]`, `Point::NAME`, `Class.new(Point)`, a superclass, or a `class Point` statement whose body the block rule above accepts. So `Point.freeze`, `Alias = Point`, or a `class Point` or `class Point::Inner` statement with `alias_method` stop the reload from keeping it, and so does, anywhere in the file, a call such as `x.class_eval`, `x.alias_method`, `x.define_method`, `x.include`, `x.prepend` or `x.extend`, a `send` with a computed method name, an `eval`, `instance_eval`, `class_eval` or `module_eval` with a string, or a `class << expr` statement with an unsafe body whose expression is not a constant or `self`, because a kept class would get that change a second time and an `alias_method` chain would make the method call itself. Reload then builds that class again on each load, as before #528.
+  When a class statement of the same file inherits from such a constant, which 1.10.0 kept (#503), each mutant of the file that loads now scores `error` with "superclass mismatch" (#527, #575). In the gem corpus, 16 files have this shape, in two gems (RuboCop's `variable_force/branch.rb` calls `Base.classes`).
+  After the upgrade, `survived`, `killed` and `unplaceable` can each rise or fall for such a file, so a score, a `--threshold` result and a `--baseline` new-survivor list can change.
+  858 such constants are kept in 47,030 Ruby files of 744 gems, and 303 of their 330 blocks run again. Reload does not keep 399 other such constants, which the same files may change.
+  When another file changed a kept class (a method it defined or aliased, such as `class Point` with `alias_method` and a new `def y`, a visibility it set, or a method it removed), a second run of the block would undo that change, so that mutant scores `error` instead of a false kill (#585). A `method(:alias_method)` call with a receiver, or a `method` call with a computed name, stops the reload from keeping the file's constants, as `send` does.
+  Still open: a builder with an argument that is not a literal, such as `Class.new(Base)`, and `Module.new` (#575).
+- **Reload leaves a superclass as written when it can name a stale class (#533).**
+  A superclass call that reads a variable, a constant that the same file builds again, or a method that the same file defines (also through `send(:name)` or `method(:name)`, or a `send` or `method` call with a computed name in a file that defines a method), such as `class Row < Class.new(base)` or `class Point < point_base`, kept the old parent while the file built a new class. A mutant in that class survived falsely.
+  Such a superclass now keeps its text. When the call builds a new class, every mutant of the file that loads scores `error` with "superclass mismatch" (#527). An errored mutant is in `no_verdict`, so a `--threshold` gate that passed on false survivors can now fail.
+  What to do: run that file with `--strategy redefine`, or assign the class to a constant with a literal builder (`Fields = Struct.new(:v)`), which reload keeps (#528).
+  A constant that holds only literals, such as `FIELDS = %i[a b].freeze`, does not count. A local variable does count, also when it holds only literals. A method call counts by name, with any receiver, except the `Struct.new`, `Data.define` or `Class.new` call itself.
+  The rule matches 0 of 2,064 call superclasses in 47,030 Ruby files of 744 gems.
+  Still open: a superclass that reaches a rebuilt class through another file or a registry (#574).
+- **A UTF-8 source with an invalid byte in a comment no longer stops the run (#538).**
+  `JobPlan.suppress_map` matched the `mutineer:disable-line` marker against the raw comment text and raised `invalid byte sequence in UTF-8`, so `mutineer run` exited 2 for a file that Ruby loads.
+  It now matches the marker on the comment's bytes, and the line counts of the run and the report read bytes.
+  A marker with an invalid byte after it, before a `--` reason or the end of the comment, is ignored, with a warning, so it cannot silence an operator the user did not name.
+- **A hand-edited run cache with a bad timing is a cache miss, not a backtrace (#546).**
+  A `coverage.json` in the cache directory with a string, infinite or negative timing raised in test ordering.
+  The run now captures again instead. `--coverage-from` also rejects a negative timing.
+  A failed test file with a timing far below the fastest one no longer raises `Math::DomainError` in test ordering either.
+- **A JSON entry for a source path that is not valid UTF-8 carries a `diff_base64` that applies (#532, partly).**
+  `diff` prints such a path as `\xNN`, so no patch named the real file. `diff_base64` now names it by its own bytes, and `git apply --unidiff-zero` finds it. With a credential configured, such an entry has no `diff_base64`, because the path bytes cannot be checked for it (#540).
+  A file with a `working-tree-encoding` Git attribute and an invalid byte on a changed line still has no patch that applies. The same holds for such a file whose path is not valid UTF-8. Those limits stay open in #532.
+- **The PostgreSQL run lock is never free while a run moves it from exclusive to shared (#556).**
+  A `--rails --daemon` run on PostgreSQL takes the exclusive run lock, copies its worker databases, and then shares the lock.
+  Before this fix it released the exclusive lock first and asked for the shared lock second.
+  For that moment no session held the lock.
+  A second run on the same test database could take it there and copy its own worker databases over the first run's. Both runs could then score mutants against the same databases, with no message.
+  The run now takes the shared lock on the same session before it releases the exclusive one.
+  A second run that asks in that moment now stops with `another Mutineer run is using <base>`.
+  A run on its own does not change.
+  MySQL keeps a guard lock across that step, so it did not have this window.
+  On SQLite a probe found no free moment on macOS and Linux, but the kernel does not promise one. Other systems are not checked (#416).
+  The other run lock limits are unchanged (#416).
+- **MySQL worker database setup now reports the first error and closes the session when the session is lost during the copy (#571).**
+  The cleanup released the lock names with no guard, so a release that raised skipped the close and replaced the first error.
+
 ## [1.10.0] - 2026-11-24
 
 ### Added
