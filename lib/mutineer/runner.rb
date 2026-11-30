@@ -481,7 +481,7 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.preload_owners(config)
-      Project.discover(config.sources, only: config.only).each do |subject|
+      Project.discover(config.sources).each do |subject|
         next if subject.owner_unknown
 
         Isolation.nesting_keywords(subject.lexical_namespace)

@@ -351,8 +351,9 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   (`validate { ... } if strict`) or of `&.`. The fourth is a `def` that reload places from a concern's `included` or
   `prepended` block. The other kinds are a mutant whose tests are the tests of another line of its statement
   (#254, #289), and a block in a one-line or endless `def` (#389).
-- An in-process `redefine` run with a boot file loads the class of each method in the sources before the mutants. A
-  class that only calls the macro and defines no method still loads after the mutant. When the macro and
+- An in-process `redefine` run with a boot file loads the class of each method in the sources before the mutants,
+  also with `--only` (1.11.0, #596). A class that only calls the macro and defines no method still loads after
+  the mutant. When the macro and
   the class that calls it are both sources, a mutant that only the stored block runs is `ran_at_load` there.
   `--daemon` with lazy loading can kill it (#507).
 
