@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_ccb709a25e3755 196
+docs/rails-setup.md
+  s_86a462b1b4a1b2::t_0ef6584a17946e 255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f1deb025d4f13d17173f58060643ac4810b5b96",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
