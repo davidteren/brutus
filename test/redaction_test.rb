@@ -188,12 +188,13 @@ class RedactionTest < Minitest::Test
   # (`You have already activated uri ...`, #611). Load it the same way and
   # compare with a Ruby started without it.
   def test_the_command_copier_activates_no_gem
-    copier = File.expand_path("../lib/mutineer/command_redact.rb", __dir__)
+    rubyopt = Mutineer::ExternalBackend.command_rubyopt
+    refute_empty rubyopt
     probe = "print Gem.loaded_specs.keys.sort.join(',')"
     # Without the test's own Bundler, which has already activated gems.
     clean = ENV.keys.grep(/\A(BUNDLE|RUBYOPT\z|RUBYLIB\z)/).to_h { |key| [key, nil] }
     plain, plain_status = Open3.capture2e(clean, RbConfig.ruby, "-e", probe)
-    loaded, status = Open3.capture2e(clean.merge("RUBYOPT" => "-r#{copier}"), RbConfig.ruby, "-e", probe)
+    loaded, status = Open3.capture2e(clean.merge("RUBYOPT" => rubyopt), RbConfig.ruby, "-e", probe)
 
     assert_predicate plain_status, :success?, plain
     assert_predicate status, :success?, loaded
