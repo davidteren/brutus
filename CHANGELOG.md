@@ -82,25 +82,25 @@ All notable changes to this project are documented here. The format is based on
   a `<file>-mutineer.lock` beside it, and a second run that uses one of them
   stops with `another Mutineer run is using <file>`. The breaking part: on a
   SQLite primary, a SQLite connection that is not a plain file in
-  `config/database.yml` (an inline `establish_connection` hash, or a `file:`
-  name, the primary included) stops the run before any mutant if the app
-  registers it at boot, on any Rails version. If a test opens it later and it
-  is still registered when the tests end, each mutant whose tests open it
-  scores `error`, also with one worker. A connection in memory (`:memory:`) is
-  private to each process and is not refused; on Rails 7.0 a memory URI
-  (`file::memory:`) is refused, because Rails 7.0 may open it as a plain file.
-  A SQLite file config with a custom config class (no `_database=`) also stops
-  the run, naming the config. Before, such a pool stayed on a base file every
-  worker shares. The way out: declare the file in `config/database.yml` and
-  connect with `establish_connection(:name)`; for a `file:` primary, use a
-  plain path. On a PostgreSQL or MySQL primary nothing in this entry applies:
-  each worker copies the primary only, and the rules of #337 cover such a
-  connection. Fizzy, the reference Rails 8 app, has no inline or `file:`
-  SQLite connection, so the refusal is expected to be rare. Limits (#626): the
-  run also refuses an inline SQLite connection that one worker could run
-  safely; the lock also covers a file in `shared_databases`, so two runs that
-  share only that file cannot run together; on Rails 7.0 a second SQLite file
-  still means one worker.
+  `config/database.yml` (an inline `establish_connection` hash on a file, or a
+  `file:` name for a file, the primary included) stops the run before any
+  mutant if the app registers it at boot, on any Rails version. If a test
+  opens it later and it is still registered when the tests end, each mutant
+  whose tests open it scores `error`, also with one worker. A connection in
+  memory (`:memory:`) is private to each process and is not refused; on Rails
+  7.0 a memory URI (`file::memory:`) is refused, because Rails 7.0 may open it
+  as a plain file. A SQLite file config with a custom config class (no
+  `_database=`) also stops the run, naming the config. Before, such a pool
+  stayed on a base file every worker shares. The way out: declare the file in
+  `config/database.yml` and connect with `establish_connection(:name)`; for a
+  `file:` primary, use a plain path. On a PostgreSQL or MySQL primary nothing
+  in this entry applies: each worker copies the primary only, and the rules of
+  #337 cover such a connection. Fizzy, the reference Rails 8 app, has no
+  inline or `file:` SQLite connection, so the refusal is expected to be rare.
+  Limits (#626): the run also refuses an inline SQLite connection that one
+  worker could run safely; the lock also covers a file in `shared_databases`,
+  so two runs that share only that file cannot run together; on Rails 7.0 a
+  second SQLite file still means one worker.
 - **`ran_at_load` mutants count in the unrun share (#286).** When
   `unplaceable`, skipped, `ran_at_load` and unpaired mutants together are
   more than 1 and more than 10% of the mutants the run tried to score, stderr

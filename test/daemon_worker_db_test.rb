@@ -75,8 +75,10 @@ class DaemonWorkerDbTest < Minitest::Test
   # test would fail and its mutant would read as a false kill. The base files
   # are removed first, so each copy starts from the extra database's schema file.
   def test_each_worker_copies_the_second_database
-    ENV["MUTINEER_SECOND_DB"] = "1"
-    ENV["MUTINEER_EXTRA_POOL"] = "1"
+    with_env("MUTINEER_SECOND_DB" => "1", "MUTINEER_EXTRA_POOL" => "1") { each_worker_copies_the_second_database }
+  end
+
+  def each_worker_copies_the_second_database
     Dir.glob(File.join(APP, "storage", "extra*.sqlite3*")).each { |path| File.delete(path) }
     note = File.join(APP, "test/models/extra_note_test.rb")
     with_client do |client|
@@ -88,9 +90,6 @@ class DaemonWorkerDbTest < Minitest::Test
         assert File.exist?(File.join(APP, "storage", "extra-#{w}.sqlite3")), "worker #{w} has its own extra file"
       end
     end
-  ensure
-    ENV.delete("MUTINEER_SECOND_DB")
-    ENV.delete("MUTINEER_EXTRA_POOL")
   end
 
   # #222: a seeded worker keeps the copied rows when the base schema is current,
@@ -489,6 +488,10 @@ class DaemonWorkerDbTest < Minitest::Test
   end
 
   def assert_late_inline_pool_error(uri: false)
+    # On a PostgreSQL or MySQL primary no worker copies a SQLite file, so this
+    # check does not run there (#332, KTD6); the #337 checks cover a parallel run.
+    skip "SQLite primary only" if %w[postgres mysql].include?(ENV["DB"])
+
     Dir.mktmpdir do |dir|
       test = File.join(dir, "late_inline_test.rb")
       database = File.join(dir, "inline.sqlite3")

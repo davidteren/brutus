@@ -152,10 +152,10 @@ class DaemonCoverageTest < Minitest::Test
   # A valid cached map cannot hide a routing failure from a newly registered
   # boot pool. The configuration cause must survive before clean tests run.
   def test_boot_inline_pool_reports_its_routing_error_with_a_cached_map
+    previous = ENV.delete("MUTINEER_BOOT_INLINE_DB")
     # The SQLite pool check runs on a SQLite primary only (#332, KTD6).
     skip "SQLite primary only" if %w[postgres mysql].include?(ENV["DB"])
 
-    previous = ENV.delete("MUTINEER_BOOT_INLINE_DB")
     Dir.mktmpdir("mutineer-boot-inline") do |dir|
       setup = File.join(dir, "inline_setup.rb")
       File.write(setup, <<~RUBY)

@@ -214,6 +214,16 @@ class DaemonBackendContractTest < Minitest::Test
 
   # On SQLite each worker copies every file database, so nothing is left to
   # share. A database the daemon did not copy still forces one worker.
+  # A report from an older daemon has no "copied": only the primary counts
+  # as copied, so a second database still forces one worker.
+  def test_a_report_without_copied_treats_only_the_primary_as_copied
+    legacy = { "names" => %w[primary cable], "primary" => "primary" }
+    count = nil
+    _out, err = capture_io { count = worker_count_for(legacy, [], 4) }
+    assert_equal 1, count
+    assert_includes err, "each worker copies only primary; this app also has cable."
+  end
+
   def test_copied_databases_need_no_shared_databases
     sqlite = { "names" => %w[primary cable], "primary" => "primary", "copied" => %w[primary cable] }
     mixed  = { "names" => %w[primary cable queue], "primary" => "primary", "copied" => %w[primary cable] }

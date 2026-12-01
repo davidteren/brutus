@@ -86,7 +86,7 @@ In the Status column, `supported` means parallel runs work and `serial only` run
 | 3.4 or later | SQLite in memory | RSpec | not supported | serial only |
 | 3.4 or later | more than one database, all SQLite files | Minitest | supported with `--daemon` on Rails 7.1 or later | supported |
 | 3.4 or later | more than one database, with an extra one that no worker copies (a Postgres or MySQL primary, a database that is not a SQLite file, or Rails 7.0) outside `shared_databases` | Minitest | one worker | serial only |
-| 3.4 or later | more than one database, the extra ones in `shared_databases` | Minitest | supported with `--daemon` on Rails 7.1 or later | supported, unless the test environment registers a pool for a shared database |
+| 3.4 or later | more than one database, the extra ones in `shared_databases` (`.mutineer.yml` only) | Minitest | supported with `--daemon` on Rails 7.1 or later | supported, unless the test environment registers a pool for a shared database |
 | 3.4 or later | more than one database | RSpec | not supported | serial only |
 
 This matrix is for a Rails app on Ruby 3.4 or later. A plain Ruby project
@@ -104,8 +104,8 @@ job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `fil
   run in parallel. CI tests that row on SQLite. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database).
   A connection that is not in `config/database.yml` (an inline `establish_connection`), or a second class on the
   primary database, also gives one worker when the app registers it at boot. When a test first opens it in a
-  parallel run, the mutants whose tests open it score `error`. On a SQLite primary, an inline or `file:` SQLite
-  connection stops the run instead when registered at boot, and scores `error` when a test opens it and it is still registered when the tests end, also with
+  parallel run, the mutants whose tests open it score `error`. On a SQLite primary, an inline SQLite connection to a
+  file, or a disk `file:` name, stops the run instead when registered at boot, and scores `error` when a test opens it and it is still registered when the tests end, also with
   one worker; a second class on the primary follows the worker copy on Rails 7.1 or later.
 - Postgres worker databases are copied once at the start; MySQL 8 worker databases are created then and the rows copied.
 - A test that commits rows outside a transaction leaves them in that worker's
