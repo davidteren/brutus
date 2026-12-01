@@ -45,9 +45,12 @@ class WorkerSlotTest < ActiveSupport::TestCase
     end
   end
 
+  # The base database, from the environment that config/database.yml reads.
+  # In a worker, ActiveRecord::Base.configurations names the worker's copy
+  # for the primary (#621), so the name cannot come from there.
   def base_database(conn)
-    database = ActiveRecord::Base.configurations.configs_for(env_name: "test", name: "primary")&.database ||
-               ActiveRecord::Base.configurations.configs_for(env_name: "test").first.database
-    conn.adapter_name.match?(/sqlite/i) ? Rails.root.join(database).to_s : database
+    return Rails.root.join("storage/test.sqlite3").to_s if conn.adapter_name.match?(/sqlite/i)
+
+    ENV.fetch(conn.adapter_name.match?(/postg/i) ? "PGDATABASE" : "MYSQL_DATABASE", "mutineer_rails_test")
   end
 end

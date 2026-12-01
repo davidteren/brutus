@@ -1108,7 +1108,7 @@ class RailsWorkerDbTest < Minitest::Test
       db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
       assert_equal ["ActiveRecord::Base (storage/test.sqlite3)"], db.touched_outside_databases
 
-      assert db.primary_moved?, "the primary class is off its copy (#621)"
+      assert db.primary_moved?, "the primary class is off its copy"
       db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
       refute db.primary_moved?, "a primary class still on its own database has not moved"
       db.stub(:primary_db_config, -> { raise "no connection" }) do
@@ -1122,7 +1122,7 @@ class RailsWorkerDbTest < Minitest::Test
   end
 
   # A used replica pool of the primary class is an outside use, but it does
-  # not move ActiveRecord::Base, so the error names no #621 cause.
+  # not move ActiveRecord::Base, so the error names no moved-primary cause.
   def test_a_used_primary_replica_is_outside_but_does_not_move_the_primary
     with_fake_pools do |fake, db|
       fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
@@ -1131,6 +1131,89 @@ class RailsWorkerDbTest < Minitest::Test
       assert_equal ["ActiveRecord::Base (storage/test_replica.sqlite3)"], db.touched_outside_databases
       refute db.primary_moved?
     end
+  end
+
+  # #621: the fork changes the declared config in place and connects from
+  # that object, so a later connects_to in the primary class keeps the pool.
+  def test_connect_changes_the_declared_config_in_place
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal 2, calls.size
+      assert_equal :remove, calls.first
+      assert_same primary, calls.last, "the pool is built from the declared object, not from a new hash"
+      assert_equal "storage/test-1.sqlite3", primary.database
+      assert_equal %w[storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.drop(1).map(&:database)
+    end
+  end
+
+  # Only the config that ActiveRecord::Base uses follows. A second config
+  # and a replica of the same database keep the base name.
+  def test_connect_changes_no_other_config_of_the_primary_database
+    with_fake_pools do |fake, db|
+      twin = fake.pool("primary_twin", "storage/test.sqlite3", "TwinRecord", connected: false).db_config
+      replica = fake.pool("primary_replica", "storage/test.sqlite3", "ActiveRecord::Base", connected: false).db_config
+      connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal "storage/test-1.sqlite3", fake.configs.first.database
+      assert_equal "storage/test.sqlite3", twin.database
+      assert_equal "storage/test.sqlite3", replica.database
+    end
+  end
+
+  # The pool can hold a copy of the declared config, with another name, as
+  # in the first MySQL daemon after the schema load. The declared config is
+  # found by its database.
+  def test_connect_finds_the_declared_config_by_its_database
+    with_fake_pools do |fake, db|
+      fake.configs.first.name = "main"
+      copy = fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      calls = connect_worker(db, "storage/test-1.sqlite3", pool_config: copy)
+
+      assert_same fake.configs.first, calls.last
+      assert_equal "storage/test-1.sqlite3", fake.configs.first.database
+    end
+  end
+
+  # A primary from an inline hash has no declared config: connect from the hash, as before.
+  def test_connect_uses_the_hash_when_no_config_declares_the_primary
+    with_fake_pools do |fake, db|
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      calls = connect_worker(db, "storage/other-1.sqlite3", pool_config: inline)
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/other-1.sqlite3" }], calls
+      assert_equal %w[storage/test.sqlite3 storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.map(&:database)
+    end
+  end
+
+  # An app's own config class cannot be renamed (the Rails base class raises), so it keeps the hash route.
+  def test_connect_uses_the_hash_for_a_config_class_that_is_not_a_hash_config
+    with_fake_pools do |fake, db|
+      custom = Struct.new(:name, :database, :adapter) do
+        def replica? = false
+        def configuration_hash = {}
+      end.new("primary", "storage/test.sqlite3", "sqlite3")
+      fake.configs[0] = custom
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", custom.database
+    end
+  end
+
+  # Runs connect(1) on the fake ActiveRecord::Base and returns its calls:
+  # :remove for remove_connection, then the argument of establish_connection.
+  # Between the two there is no pool, so connection_db_config raises, as in Rails.
+  def connect_worker(db, database, pool_config: nil)
+    calls = []
+    base = ActiveRecord::Base
+    current = pool_config || base.connection_db_config
+    base.define_singleton_method(:connection_db_config) { calls == [:remove] ? raise("no connection pool") : current }
+    base.define_singleton_method(:remove_connection) { calls << :remove }
+    base.define_singleton_method(:establish_connection) { |config| calls << config }
+    db.stub(:worker_db_config, { adapter: "sqlite3", database: database }) { db.connect(1) }
+    calls
   end
 
   # Only the pools of ActiveRecord::Base on a declared database are routed.
@@ -1288,6 +1371,10 @@ class RailsWorkerDbTest < Minitest::Test
     config = Struct.new(:name, :database, :adapter, :host) do
       def replica? = name.end_with?("_replica")
       def configuration_hash = { adapter: adapter, database: database, host: host }.compact
+
+      def _database=(value)
+        self.database = value
+      end
     end
     rails70 = Gem::Version.new(version) < Gem::Version.new("7.1")
     owner = rails70 ? Struct.new(:connection_specification_name) : Struct.new(:connection_name)
@@ -1313,6 +1400,7 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:configurations) { configs }
     base.define_singleton_method(:connection_db_config) { fake.configs.first }
     active_record = Module.new.tap { |m| m.const_set(:Base, base) }
+    active_record.const_set(:DatabaseConfigurations, Module.new.tap { |m| m.const_set(:HashConfig, config) })
     active_record.define_singleton_method(:version) { Gem::Version.new(version) }
     Object.const_set(:ActiveRecord, active_record)
     yield fake, db

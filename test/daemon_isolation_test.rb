@@ -19,8 +19,10 @@ class DaemonIsolationTest < Minitest::Test
   SLOT = File.join(APP, "app/models/worker_slot.rb")
   SLOT_TEST = File.join(APP, "test/models/worker_slot_test.rb")
   INLINE_TEST = File.join(APP, "test/models/inline_use_test.rb")
+  APP_RECORD = File.join(APP, "app/models/application_record.rb")
+  APP_RECORD_TEST = File.join(APP, "test/models/application_record_test.rb")
   SLOT1 = File.join(APP, "storage", "test-1.sqlite3")
-  ENV_KEYS = %w[MUTINEER_INLINE_POOL MUTINEER_EAGER_LOAD MUTINEER_TOPOLOGY MUTINEER_SLOT_LOG].freeze
+  ENV_KEYS = %w[MUTINEER_INLINE_POOL MUTINEER_EAGER_LOAD MUTINEER_TOPOLOGY MUTINEER_SLOT_LOG MUTINEER_CONNECTS_TO].freeze
   # The layouts with a server database (DB=postgres or DB=mysql).
   LAYOUTS = %w[sqlite+server server+sqlite server+server server+sqlite+sqlite].freeze
 
@@ -46,6 +48,44 @@ class DaemonIsolationTest < Minitest::Test
     assert_equal 2, by_daemon.size, "both worker daemons ran mutants"
     assert by_daemon.values.all? { |names| names.size == 1 }, "each worker uses one database: #{by_daemon}"
     assert_equal worker_databases.sort, by_daemon.values.flatten.sort, "the two workers use slot 0 and slot 1"
+  end
+
+  # #621: a connects_to in the primary class, first loaded by a test, keeps
+  # each fork on its worker database, with one worker and with two.
+  def test_a_lazy_connects_to_in_the_primary_class_keeps_each_worker_database
+    ENV.delete("MUTINEER_EAGER_LOAD")
+    (sqlite_primary? ? %w[writing replica] : %w[writing]).each do |kind|
+      ENV["MUTINEER_CONNECTS_TO"] = kind
+      serial_logged, serial = with_slot_log { run_app(1) }
+      logged, parallel = with_slot_log { run_app(2) }
+
+      assert_equal 0, parallel.errored_count, kind
+      assert_equal 0, parallel.killed_count, "#{kind}: a kill means two workers shared a database"
+      assert_equal statuses(serial), statuses(parallel), kind
+      assert_equal [[worker_databases.first]], by_worker(serial_logged).values,
+                   "#{kind}: one worker uses slot 0, not the base database"
+      by_daemon = by_worker(logged)
+      assert_equal 2, by_daemon.size, "#{kind}: both worker daemons ran mutants"
+      assert by_daemon.values.all? { |names| names.size == 1 }, "#{kind}: each worker uses one database: #{by_daemon}"
+      assert_equal worker_databases.sort, by_daemon.values.flatten.sort, "#{kind}: the two workers use slot 0 and slot 1"
+    end
+  end
+
+  # #621: a mutant of the file that holds the connects_to reloads the class
+  # body in the fork, after the route. A parallel fork scores error when a
+  # used pool is not on its own database, so 0 errors proves the route held.
+  def test_a_mutant_of_the_file_with_the_connects_to_gets_a_verdict_in_parallel
+    ENV["MUTINEER_CONNECTS_TO"] = "writing"
+    [nil, "1"].each do |eager|
+      eager ? ENV["MUTINEER_EAGER_LOAD"] = eager : ENV.delete("MUTINEER_EAGER_LOAD")
+      serial = run_app(1, sources: [APP_RECORD], tests: [APP_RECORD_TEST])
+      parallel = run_app(2, sources: [APP_RECORD], tests: [APP_RECORD_TEST])
+
+      assert_operator parallel.results.size, :>=, 2, "one mutant runs one worker, and one worker runs no check"
+      assert_equal 0, parallel.errored_count, "eager load #{eager.inspect}"
+      assert_equal parallel.results.size, parallel.killed_count
+      assert_equal statuses(serial), statuses(parallel)
+    end
   end
 
   # AE1: a pool from an inline hash, registered when the app has booted,
@@ -170,9 +210,9 @@ class DaemonIsolationTest < Minitest::Test
     end
   end
 
-  def run_app(jobs, tests: [SLOT_TEST], shared_databases: [], quiet: true)
+  def run_app(jobs, sources: [SLOT], tests: [SLOT_TEST], shared_databases: [], quiet: true)
     config = Mutineer::Config.new(
-      sources: [SLOT], tests: tests, project_root: APP, boot: "config/environment",
+      sources: sources, tests: tests, project_root: APP, boot: "config/environment",
       rails: true, daemon: true, strategy: "reload", framework: "minitest", jobs: jobs,
       shared_databases: shared_databases
     )
