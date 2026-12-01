@@ -1,0 +1,23 @@
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_17a877bb018647 192-197
+lib/mutineer/project.rb
+  s_86a462b1b4a1b2::t_583bc41c1f7759 67-78
+test/project_test.rb
+  s_86a462b1b4a1b2::t_aac0da1c0058af 1923-1927
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d10a6cfa45d4bd1ff6e1ce2d4e5d39afa8d2fd6",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
