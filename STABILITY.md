@@ -174,7 +174,7 @@ Where it prints no warning, the item says documented only.
   In 1.x each worker copies only the primary, so an app with a second SQLite database runs one worker.
   In 2.0, on Rails 7.1 or later, each worker copies every SQLite file database in `config/database.yml`, and the run lock covers each one (#332).
   On a SQLite primary, on any Rails version, an inline or `file:` SQLite connection registered at boot then stops the run before any mutant.
-  The same connection first opened in a test scores that mutant `error`, also with one worker. A connection in memory is not refused.
+  The same connection first opened in a test, and still registered when its tests end, scores that mutant `error`, also with one worker. A connection in memory is not refused.
   On a PostgreSQL or MySQL primary nothing changes here. Limits: #626.
 
 ## Release rhythm

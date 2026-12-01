@@ -966,43 +966,55 @@ class RailsWorkerDbTest < Minitest::Test
     Object.const_set(:ActiveRecord, active_record)
     db = Mutineer::RailsWorkerDb
 
-    db.stub(:test_configs, [routed.db_config, shared.db_config]) do
-      File.stub(:identical?, ->(a, b) { a == b }) do
-        db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
-        assert_equal [1, 0], [routed.trips, shared.trips]
+    db.stub(:current_adapter, "sqlite3") do
+      db.stub(:test_configs, [routed.db_config, shared.db_config]) do
+        File.stub(:identical?, ->(a, b) { a == b }) do
+          db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
+          assert_equal [1, 0], [routed.trips, shared.trips]
 
-        # A connection opened before the rewrite is still on the base file.
-        routed.opened = "/app/test.sqlite3"
-        error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
-        assert_includes error.message, "primary is connected to /app/test.sqlite3, not its worker file /app/test-0.sqlite3"
+          # A connection opened before the rewrite is still on the base file.
+          routed.opened = "/app/test.sqlite3"
+          error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+          assert_includes error.message, "primary is connected to /app/test.sqlite3, not its worker file /app/test-0.sqlite3"
 
-        routed.opened = "/app/test-0.sqlite3"
-        pools << inline
-        error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
-        assert_includes error.message, 'InlineRecord uses an inline SQLite database "/tmp/inline.sqlite3"'
-
-        %w[7.1.5.1 7.2.3].each do |release|
-          version = Gem::Version.new(release)
+          routed.opened = "/app/test-0.sqlite3"
+          pools << inline
           error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
           assert_includes error.message, 'InlineRecord uses an inline SQLite database "/tmp/inline.sqlite3"'
-        end
 
-        [routed.db_config.database, shared.db_config.database].each do |database|
-          inline.db_config = SqliteConfig.new("inline", database, "sqlite3")
+          %w[7.1.5.1 7.2.3].each do |release|
+            version = Gem::Version.new(release)
+            error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+            assert_includes error.message, 'InlineRecord uses an inline SQLite database "/tmp/inline.sqlite3"'
+          end
+
+          [routed.db_config.database, shared.db_config.database].each do |database|
+            inline.db_config = SqliteConfig.new("inline", database, "sqlite3")
+            error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+            assert_includes error.message, "InlineRecord uses an inline SQLite database #{database.inspect}"
+          end
+
+          pools.replace([routed, shared, pool.new(SqliteConfig.new("inline", "file:/tmp/inline.sqlite3", "sqlite3"), 0, nil, "UriRecord")])
           error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
-          assert_includes error.message, "InlineRecord uses an inline SQLite database #{database.inspect}"
-        end
+          assert_includes error.message, "UriRecord uses a SQLite file: URI"
 
-        pools.replace([routed, shared, pool.new(SqliteConfig.new("inline", "file:/tmp/inline.sqlite3", "sqlite3"), 0, nil, "UriRecord")])
-        error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
-        assert_includes error.message, "UriRecord uses a SQLite file: URI"
-
-        # A database in memory is private to each process: never refused.
-        memory = [":memory:", "file::memory:", "file:x?mode=memory", ""].map do |name|
-          pool.new(SqliteConfig.new("primary", name, "sqlite3"), 0, nil, "MemRecord")
+          # A database in memory is private to each process: never refused.
+          memory = [":memory:", "file::memory:", "file:x?mode=memory", ""].map do |name|
+            pool.new(SqliteConfig.new("primary", name, "sqlite3"), 0, nil, "MemRecord")
+          end
+          pools.replace([routed, shared, *memory])
+          db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
         end
-        pools.replace([routed, shared, *memory])
-        db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
+      end
+
+      # A declared `file:` config (the primary, say) is changed in the
+      # YAML, not replaced with establish_connection(:name).
+      declared_uri = SqliteConfig.new("primary", "file:/app/test.sqlite3", "sqlite3")
+      pools.replace([pool.new(declared_uri, 0)])
+      db.stub(:test_configs, [declared_uri]) do
+        error = assert_raises(RuntimeError) { db.verify_routing!([], []) }
+        assert_includes error.message, "ActiveRecord::Base uses a SQLite file: URI"
+        assert_includes error.message, "Change its database: value in config/database.yml to a plain file path."
       end
     end
   ensure
@@ -2065,6 +2077,41 @@ class RailsWorkerDbTest < Minitest::Test
       with_sqlite_provision(primary, configs: configs, copies_every: false) { Mutineer::RailsWorkerDb.provision(2) }
       assert File.exist?("#{base}-mutineer.lock")
       refute File.exist?("#{extra}-mutineer.lock")
+    end
+  end
+
+  # A missing base file has no rows to copy: the worker starts empty, so
+  # the stale worker file and its WAL and SHM files go. An existing base is
+  # copied instead, and the base is never touched.
+  def test_seed_worker_file_deletes_a_stale_copy_when_the_base_is_missing
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "extra.sqlite3")
+      worker = File.join(dir, "extra-0.sqlite3")
+      ["", "-wal", "-shm"].each { |suffix| File.write("#{worker}#{suffix}", "stale") }
+      File.write(File.join(dir, "keep.sqlite3"), "other")
+      db = Mutineer::RailsWorkerDb
+      db.stub(:seed_from, ->(*) { flunk "nothing to copy" }) { db.seed_worker_file(base, worker) }
+      ["", "-wal", "-shm"].each { |suffix| refute File.exist?("#{worker}#{suffix}"), suffix }
+      assert File.exist?(File.join(dir, "keep.sqlite3"))
+      refute File.exist?(base)
+
+      File.write(base, "rows")
+      copied = nil
+      db.stub(:seed_from, ->(from, to) { copied = [from, to] }) { db.seed_worker_file(base, worker) }
+      assert_equal [base, worker], copied
+    end
+  end
+
+  # A SQLite file in a folder that does not exist yet: Rails would create
+  # the folder on first connect, so the lock creates it too.
+  def test_sqlite_lock_of_a_file_in_a_missing_folder_creates_the_folder
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      extra = File.join(dir, "later", "extra.sqlite3")
+      primary = SqliteConfig.new("primary", base, "sqlite3")
+      configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
+      with_sqlite_provision(primary, configs: configs) { Mutineer::RailsWorkerDb.provision(2) }
+      assert File.exist?("#{extra}-mutineer.lock")
     end
   end
 

@@ -105,7 +105,7 @@ job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `fil
   A connection that is not in `config/database.yml` (an inline `establish_connection`), or a second class on the
   primary database, also gives one worker when the app registers it at boot. When a test first opens it in a
   parallel run, the mutants whose tests open it score `error`. On a SQLite primary, an inline or `file:` SQLite
-  connection stops the run instead when registered at boot, and scores `error` when a test opens it, also with
+  connection stops the run instead when registered at boot, and scores `error` when a test opens it and it is still registered when the tests end, also with
   one worker; a second class on the primary follows the worker copy on Rails 7.1 or later.
 - Postgres worker databases are copied once at the start; MySQL 8 worker databases are created then and the rows copied.
 - A test that commits rows outside a transaction leaves them in that worker's

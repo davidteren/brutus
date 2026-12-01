@@ -62,7 +62,7 @@ class DaemonIsolationTest < Minitest::Test
 
     assert_equal 1, err.scan("Mutineer runs one worker").size, err
     assert_includes err, "InlineRecord ("
-    refute File.exist?(SLOT1), "a second worker must not start" if sqlite_primary?
+    refute File.exist?(SLOT1), "a second worker must not start"
     assert_equal statuses(serial), statuses(parallel)
   end
 
@@ -75,10 +75,10 @@ class DaemonIsolationTest < Minitest::Test
     assert_each_errors(parallel, sqlite_primary? ? "config/database.yml" : "--jobs 1")
   end
 
-  # AE2: with one worker there is no other worker, so no check and no error.
+  # AE2: with one worker there is no other worker, so no #337 check and no error.
   # On a SQLite primary the routing check of #332 still runs (C9), so each
   # mutant scores error at one worker too.
-  def test_an_inline_pool_opened_in_a_test_is_fine_with_one_worker
+  def test_an_inline_pool_opened_in_a_test_with_one_worker
     ENV["MUTINEER_INLINE_POOL"] = "lazy"
     serial = run_app(1, tests: [INLINE_TEST])
     return assert_each_errors(serial, "config/database.yml") if sqlite_primary?
