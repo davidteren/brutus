@@ -1221,6 +1221,9 @@ class RailsWorkerDbTest < Minitest::Test
       # memory URI may open a shared file: it stays refused there.
       memory_uri = fake.pool("mem", "file::memory:", "MemRecord", connected: false, declared: false).db_config
       assert db.refused_sqlite_pool?(memory_uri)
+      fake.pools.replace([fake.pools.first, fake.pool("mem", "file::memory:", "MemRecord", connected: false, declared: false)])
+      error = assert_raises(RuntimeError) { db.verify_routing!([], [File.expand_path("storage/test.sqlite3")]) }
+      assert_includes error.message, 'Use database: ":memory:"'
       refute db.refused_sqlite_pool?(fake.pool("mem2", ":memory:", "MemRecord", connected: false, declared: false).db_config)
     end
   end

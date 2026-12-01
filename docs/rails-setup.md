@@ -251,7 +251,7 @@ A database with `database_tasks: false` counts too. A replica does not.
 | A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. |
 | Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. |
 | `connects_to` in `ApplicationRecord` (the primary class), first loaded in a test of a parallel run | It points `ActiveRecord::Base` back at the base database, so each mutant scores `error`. Turn on eager load to run in parallel (#621). |
-| An inline SQLite connection in memory (`database: ":memory:"`) | Private to each process. Not counted. A `:memory:` config in `config/database.yml` counts as a second database that no worker copies, so the run uses one worker. |
+| An inline SQLite connection in memory (`database: ":memory:"`) | Private to each process. Not counted. On Rails 7.0 with a SQLite primary, a memory URI (`file::memory:`) is refused like any `file:` name. A `:memory:` config in `config/database.yml` counts as a second database that no worker copies, so the run uses one worker. |
 | A database reached without Active Record | Not seen (#616). |
 
 A named config in `config/database.yml` does not give a parallel run by itself, unless it is a SQLite file on a SQLite primary with Rails 7.1 or later, which each worker copies.
