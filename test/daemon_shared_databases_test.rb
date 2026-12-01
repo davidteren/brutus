@@ -171,17 +171,17 @@ class DaemonSharedDatabasesTest < Minitest::Test
     end
   end
 
-  # Only ActiveRecord::Base off its copy (a connects_to a test loaded, #621)
-  # gets the eager-load hint: eager load makes another class run one worker.
-  def test_the_eager_load_hint_names_only_the_primary_class_case
+  # Only ActiveRecord::Base off its copy (a connects_to that ran in the fork,
+  # #621) gets the connects_to hint: another class has another cause.
+  def test_the_connects_to_hint_names_only_the_primary_class_case
     daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
     daemon.instance_variable_set(:@parallel, true)
     FakeWorkerDb.watch_sql
     FakeWorkerDb.outside = ["ActiveRecord::Base (storage/test.sqlite3)"]
-    assert_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "eager load"
+    assert_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
 
     FakeWorkerDb.outside = ["InlineRecord (storage/inline.sqlite3)"]
-    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "eager load"
+    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
   end
 
   def test_a_used_shared_database_raises_so_the_mutant_scores_error

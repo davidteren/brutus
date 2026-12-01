@@ -342,7 +342,8 @@ module Mutineer
         primary = used.any? { |label| label.start_with?("ActiveRecord::Base ") }
         raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
               "The result of this mutant is not reliable, so it scores error. Run with --jobs 1" \
-              "#{". If a test loads a class that calls connects_to, eager load in the test environment avoids this (#621)" if primary}. " \
+              "#{". A connects_to that runs in the fork (a class a test loads, or a mutated file) points " \
+                 "ActiveRecord::Base back at the base database, see #621" if primary}. " \
               "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
       end
 

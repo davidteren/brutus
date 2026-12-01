@@ -74,7 +74,7 @@ It is a file key with no flag.
 Parallel workers with it need Rails 7.1 or later.
 On Rails 7.0, every parallel mutant scores `error`.
 Listing the primary database exits 2.
-From 2.0, a parallel worker also scores a mutant `error` when its tests used any other database through Active Record than the worker's copy (#337).
+From 2.0, a parallel worker also scores a mutant `error` when its tests used any other database through Active Record than the worker's copy (#337). A SQLite database in memory is private to each process and does not count.
 
 `tests` is new in 1.9.0. An older version warns that the key is unknown and ignores it.
 
