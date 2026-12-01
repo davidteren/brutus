@@ -1,0 +1,37 @@
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_5f20cfc9b4b019 81-84,87-100
+README.md
+  s_86a462b1b4a1b2::t_ef7062464de9db 108
+STABILITY.md
+  s_86a462b1b4a1b2::t_b9fe0146bfd909 177
+docs/rails-setup.md
+  s_86a462b1b4a1b2::t_2d937f1c880926 249
+docs/rails.html
+  s_86a462b1b4a1b2::t_522b4050c04b9a 160
+docs/rails.md
+  s_86a462b1b4a1b2::t_3e42e8daf321fb 185
+lib/mutineer/rails_worker_db.rb
+  s_86a462b1b4a1b2::t_ecd6a2305e5f4c 4,302-304,366,371-372,459-461,703-712,731,871-879
+test/daemon_coverage_test.rb
+  s_86a462b1b4a1b2::t_79dd8f1552fcca 155-157
+test/daemon_isolation_test.rb
+  s_86a462b1b4a1b2::t_c541847dfe3622 65,78,81
+test/rails_worker_db_test.rb
+  s_86a462b1b4a1b2::t_d49aa02e0e006f 969-976,978,980-981,983,985-995,997-1006,1008-1017,2083-2117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46dacadeeaa03e5d0b3b5d4403ea96ee85c5ec4a",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
