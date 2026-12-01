@@ -1896,6 +1896,38 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # #614, test the rule: a builder write inside a lambda or a block that is
+  # not a builder's may run after the load, so reload does not keep it. A
+  # write at load, also in a class body or a builder's own block, is kept.
+  AFTER_LOAD_WRITES = {
+    "P = Struct.new(:x)\n" => false,
+    "class A\n  P = Struct.new(:x)\nend\n" => false,
+    "Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend\n" => false,
+    "Q = Class.new do\n  P = Data.define(:x)\nend\n" => false,
+    "if ENV[\"X\"]\n  P = Struct.new(:x)\nend\n" => false,
+    "F = -> { P = Struct.new(:x) }\n" => true,
+    "F = -> { P = Struct.new(:x) { def v = x } }\n" => true,
+    "F = ->(a) { A::P = Struct.new(:x) }\n" => true,
+    "F = lambda { P = Struct.new(:x) }\n" => true,
+    "F = proc do\n  P = Struct.new(:x)\nend\n" => true,
+    "[1].each { P = Struct.new(:x) }\n" => true,
+    "define_method(:m) { P = Struct.new(:x) }\n" => true,
+    "F = -> { Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend }\n" => true,
+    "F = -> { class A\n  P = Struct.new(:x)\nend }\n" => true,
+    "Struct.new(:y).tap { P = Struct.new(:x) }\n" => true,
+    "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true
+  }.freeze
+
+  def test_reload_does_not_keep_a_builder_constant_written_after_the_load
+    AFTER_LOAD_WRITES.each do |text, after_load|
+      program = Mutineer::Parser.parse_string(text).value
+      names = Mutineer::Project.unkept_constant_names(program)
+      assert_equal after_load, names.include?(:P), text
+      kept = Mutineer::JobPlan.keep_live_superclasses(text).match?(/ReloadGuards\.\w+\([^()]*, :P[,)]/)
+      assert_equal !after_load, kept, text
+    end
+  end
+
   # #528, P1 of the pre-PR review: the reload text reads the kept constants
   # from the original text. A mutant that removes the only `Point.members`
   # call inside a def must not make the reload keep a class whose block does
