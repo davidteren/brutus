@@ -162,7 +162,9 @@ module Mutineer
           since_extras[:callback_growth] = callback_growth(growth_log, checks_growth, config.project_root)
           return [AggregateResult.new(since_ignored), since_source_map, since_extras]
         end
-        config = JobPlan.narrow_tests_for_since(config, since_jobs)
+        narrowed = JobPlan.narrow_tests_for_since(config, since_jobs)
+        since_extras[:tests_narrowed] = !narrowed.equal?(config)
+        config = narrowed
         since_scope = [since_jobs, since_ignored, since_source_map, since_extras]
       end
 
@@ -172,6 +174,10 @@ module Mutineer
 
       # #495: phase seconds for the report; nil for a phase the run skips.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
+      # Before the boot and before any source loads: a file that changes from
+      # here on is a changed file for the next run's coverage cache (#595).
+      # Taken before boot_started, so its git time is not boot time.
+      work_tree = WorkTree.record(config.project_root)
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       # The load_path directories go on $LOAD_PATH before the boot file, the
       # sources and the require: files load (#491). One splat keeps the
@@ -250,6 +256,8 @@ module Mutineer
           require_paths: config.require_paths, # loaded above; here only for the cache digest
           verbose: config.verbose,
           coverage_from: config.coverage_from && File.expand_path(config.coverage_from, config.project_root),
+          own_paths: JobPlan.own_paths(config), work_tree: work_tree,
+          preloaded_owners: config.strategy == "redefine", # see preload_owners above (#596)
           capture_timeout: config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT
         ).build_via_fork(after_fork: (config.rails ? -> { reconnect_active_record } : nil))
         # Nothing reads Coverage once the map is built (cache hit or not), so
@@ -269,6 +277,7 @@ module Mutineer
           load_paths: config.load_paths + rel_roots + config.extra_load_paths, framework: config.framework,
           extra_load_paths: config.extra_load_paths, # cache key only (#536, #539, #544)
           require_paths: config.require_paths, verbose: config.verbose,
+          own_paths: JobPlan.own_paths(config), work_tree: work_tree,
           capture_timeout: config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT
         ).build_or_load
       end
@@ -380,7 +389,13 @@ module Mutineer
         # 3x the clean run, floor 30s, ceiling 300s: a heuristic. The floor covers
         # a fast suite; the ceiling bounds a hung mutant (infinite loop) so a
         # handful cannot stall a serial run for ~45min on a slow suite.
-        smoke_elapsed, check_summary, random_order, clean_summaries = ExternalBackend.smoke_check!(config.test_command, abs_tests)
+        # #535: the usable `load_path` directories reach the command in RUBYLIB.
+        extra_load_dirs, = ExternalBackend.split_load_dirs(config)
+        smoke_elapsed, check_summary, random_order, clean_summaries = ExternalBackend.smoke_check!(
+          config.test_command, abs_tests,
+          extra_load_dirs: extra_load_dirs,
+          load_note: DaemonClient.load_env_note(who: "--test-command", to: "the command")
+        )
         # #495: each command boots the app itself, and nothing captures coverage.
         timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: smoke_elapsed, mutants_seconds: nil }
         timeout = [[smoke_elapsed * 3, 30].max, 300].min.ceil
@@ -416,7 +431,7 @@ module Mutineer
           jobs.each do |subject, mutation, id|
             r = run_external(subject, mutation, config.test_command, abs_tests,
                              timeout: timeout, verbose: config.verbose, check_summary: check_summary,
-                             clean_summaries: clean_summaries)
+                             clean_summaries: clean_summaries, extra_load_dirs: extra_load_dirs)
             results << r.with(subject: subject, mutation: mutation, id: id)
             progress.tick
             break if config.fail_fast && r.survived? # stop at the first survivor
@@ -440,8 +455,10 @@ module Mutineer
     #
     # @param check_summary [Boolean, :line] passed to {ExternalBackend.run}.
     # @param clean_summaries [Integer] passed to {ExternalBackend.run}.
+    # @param extra_load_dirs [Array<String>] passed to {ExternalBackend.run}.
     # @return [Mutineer::Result] verdict for this mutant.
-    def self.run_external(subject, mutation, command, abs_tests, timeout:, verbose:, check_summary:, clean_summaries: 0)
+    def self.run_external(subject, mutation, command, abs_tests, timeout:, verbose:, check_summary:, clean_summaries: 0,
+                          extra_load_dirs: [])
       source  = Parser.read(subject.file)
       mutated = mutation.apply(source)
       return Result.skipped if Parser.invalid?(mutated)
@@ -449,7 +466,7 @@ module Mutineer
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       result = FileSwap.with(subject.file, mutated) do
         ExternalBackend.run(command, abs_tests, timeout: timeout, verbose: verbose, check_summary: check_summary,
-                            clean_summaries: clean_summaries)
+                            clean_summaries: clean_summaries, extra_load_dirs: extra_load_dirs)
       end
       result.with(seconds: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
     end
@@ -465,7 +482,7 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.preload_owners(config)
-      Project.discover(config.sources, only: config.only).each do |subject|
+      Project.discover(config.sources).each do |subject|
         next if subject.owner_unknown
 
         Isolation.nesting_keywords(subject.lexical_namespace)
