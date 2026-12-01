@@ -492,6 +492,17 @@ module Mutineer
       end.uniq
     end
 
+    # True when `ActiveRecord::Base` is no longer on the database
+    # {after_fork} routed it to: a `connects_to` ran in this fork (#621). A
+    # replica pool of the primary class does not move it.
+    #
+    # @return [Boolean]
+    def self.primary_moved?
+      return false unless available? && @own_database
+
+      database_key(primary_db_config) != @own_database
+    end
+
     # True for a SQLite database that each process opens on its own: in
     # memory, a blank name, or a URI that opens no file. No two workers can
     # share it, so the checks of #337 skip it.

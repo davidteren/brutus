@@ -338,8 +338,8 @@ module Mutineer
         used = @worker_db.touched_outside_databases
         return if used.empty?
 
-        # ActiveRecord::Base off its copy is a `connects_to` a test loaded (#621).
-        primary = used.any? { |label| label.start_with?("ActiveRecord::Base ") }
+        # The primary class no longer on its copy: a `connects_to` ran in the fork (#621).
+        primary = @worker_db.primary_moved?
         raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
               "The result of this mutant is not reliable, so it scores error. Run with --jobs 1" \
               "#{". A connects_to that runs in the fork (a class a test loads, or a mutated file) points " \
