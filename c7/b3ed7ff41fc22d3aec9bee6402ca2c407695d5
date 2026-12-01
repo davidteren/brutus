@@ -1,0 +1,43 @@
+.expectation-fit/decisions/daemon-and-worker-databases.md
+  s_86a462b1b4a1b2::t_f3f88ac76667ba 6
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_d70de239afa2b9 85-103
+README.md
+  s_86a462b1b4a1b2::t_148bb59a5d1212 89,107-108
+STABILITY.md
+  s_86a462b1b4a1b2::t_6f09d655dd3ffe 174-177
+docs/cli.md
+  s_86a462b1b4a1b2::t_7709f03f483774 120
+docs/getting-started.md
+  s_86a462b1b4a1b2::t_30bec8647fed79 132
+docs/rails-setup.md
+  s_86a462b1b4a1b2::t_c07ed18e9eec5c 144,166,249
+docs/rails.html
+  s_86a462b1b4a1b2::t_a3c2706493704c 160
+docs/rails.md
+  s_86a462b1b4a1b2::t_f47b4792a169b9 183,185-186
+lib/mutineer/daemon_server.rb
+  s_86a462b1b4a1b2::t_b122c22046284d 48
+test/daemon_backend_contract_test.rb
+  s_86a462b1b4a1b2::t_705a921d95906a 217-226
+test/daemon_coverage_test.rb
+  s_86a462b1b4a1b2::t_bf3bcb05a9fe77 155
+test/daemon_worker_db_test.rb
+  s_86a462b1b4a1b2::t_43a263186ed911 78-81,491-494
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7b3ed7ff41fc22d3aec9bee6402ca2c407695d5",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
