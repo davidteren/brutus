@@ -1,0 +1,25 @@
+STABILITY.md
+  s_86a462b1b4a1b2::t_e5d3b6bbbc887e 77,169
+lib/mutineer/daemon_backend.rb
+  s_86a462b1b4a1b2::t_4d242c3eb45bbd 281
+test/daemon_backend_contract_test.rb
+  s_86a462b1b4a1b2::t_45430d88d26e06 210
+test/rails_worker_db_test.rb
+  s_86a462b1b4a1b2::t_0ddd091a40b550 770-781
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40e37b744c8b37704a01fcea7ed7bee49abcd1f9",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
