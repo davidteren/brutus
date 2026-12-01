@@ -252,13 +252,13 @@ A database with `database_tasks: false` counts too. A replica does not.
 | A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. On PostgreSQL and MySQL a class that uses the primary's config with `connects_to` and is loaded at boot still gives one worker (#629). |
 | Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. A class that uses the primary's own config entry with `connects_to` reads the worker copy instead. |
 | `connects_to` in `ApplicationRecord` (the primary class) that names the config entry `ActiveRecord::Base` already uses (by default the first one under `test:` in `config/database.yml`) | Each worker keeps its own copy, also when a test loads the class first, and for a mutant of that file. |
-| `connects_to` in `ApplicationRecord` that names another config entry than that one (on PostgreSQL and MySQL, also another entry on the same database), first loaded in a test of a parallel run | The mutant scores `error`, and the cause says that `ActiveRecord::Base` left its worker database. Turn on eager load (#627). |
+| `connects_to` in `ApplicationRecord` that names another config entry than that one (on PostgreSQL and MySQL, also another entry on the same database), first loaded in a test of a parallel run | The mutant scores `error`, and the cause says that `ActiveRecord::Base` left its worker database. Turn on eager load. For a mutant of that file, eager load does not help: run with `--jobs 1` (#627). |
 | An inline SQLite connection in memory (`database: ":memory:"`) | Private to each process. Not counted. On Rails 7.0 with a SQLite primary, a memory URI (`file::memory:`) is refused like any `file:` name. A `:memory:` config in `config/database.yml` counts as a second database that no worker copies, so the run uses one worker. |
 | A database reached without Active Record | Not seen (#616). |
 
 In a worker, the entry of the primary database in `ActiveRecord::Base.configurations` names the worker's copy, as it does under Rails' own parallel tests.
 A second class that uses the same config with `connects_to` reads the copy too.
-If your code needs the name of the base database, read it from the environment, not from `configurations`.
+If your code needs the name of the base database, read it from where `config/database.yml` reads it (an environment variable or the literal name), not from `configurations`.
 On PostgreSQL and MySQL, an app that registers its own database config class (not a hash or URL config) gets `error` for a `connects_to` in `ApplicationRecord` that runs in a parallel worker (#627).
 
 A named config in `config/database.yml` does not give a parallel run by itself, unless it is a SQLite file on a SQLite primary with Rails 7.1 or later, which each worker copies.

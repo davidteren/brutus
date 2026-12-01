@@ -178,7 +178,8 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **A `connects_to` in `ApplicationRecord` no longer moves a `--rails --daemon`
-  fork off its worker database (#621).** A fork connected
+  fork off its worker database on PostgreSQL and MySQL (#621).** On a SQLite
+  primary, #332 (also unreleased) already did this. A fork connected
   `ActiveRecord::Base` to its worker copy from a new config. A `connects_to`
   in the primary class that ran later, because a test loaded the class
   first or the mutant was in that file, then connected the base test
@@ -187,11 +188,13 @@ All notable changes to this project are documented here. The format is based on
   mutant scored `error`. A fork now points the primary's own database config
   at the worker copy, as Rails does for its parallel tests, so a later
   `connects_to` keeps the copy.
-  In a worker, `ActiveRecord::Base.configurations` now names the copy for
-  the primary. Read the name of the base database from the environment.
+  In a PostgreSQL or MySQL worker, `ActiveRecord::Base.configurations` now
+  names the copy for the primary, as it already did on SQLite. Read the name
+  of the base database from where `config/database.yml` reads it.
   Limits: a `connects_to` in `ApplicationRecord` that names another database
   than the one `ActiveRecord::Base` uses when the app has booted still scores
-  `error` in a parallel run until eager load is on (#627); a replica of the
+  `error` in a parallel run until eager load is on, and a mutant of that
+  file scores `error` until `--jobs 1` (#627); a replica of the
   primary read outside a transaction still scores `error` on PostgreSQL and
   MySQL (#628); a second class on the primary's config, loaded at boot,
   still gives one worker on PostgreSQL and MySQL (#629).
