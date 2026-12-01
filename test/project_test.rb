@@ -1919,6 +1919,7 @@ class ProjectTest < Minitest::Test
     "(P = Struct.new(:x); raise if again?) rescue retry\n" => true,
     "begin\n  P = Struct.new(:x)\nend rescue retry\n" => true,
     "for i in [P = Struct.new(:x)]\nend\n" => false,
+    "while (P = Struct.new(:x)).nil?\nend\n" => true,
     "begin\n  y\nrescue StandardError\n  retry if again?\nelse\n  P = Struct.new(:x)\nend\n" => false,
     "begin\n  y\nrescue StandardError\n  retry if again?\nensure\n  P = Struct.new(:x)\nend\n" => false,
     "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    y\n  rescue StandardError\n    retry\n  end\nend\n" => false,
