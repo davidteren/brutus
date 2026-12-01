@@ -1,0 +1,19 @@
+test/redaction_test.rb
+  s_327e023c9c0635::t_a545f0b4c1494e 188-189,192,194-196,198-200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9dd2ad5dab658c8fe163e82cc89421e7927fe8dc",
+  "prompts": {},
+  "sessions": {
+    "s_327e023c9c0635": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8ae4e50-23e8-4b31-b47c-564b9b026887",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
