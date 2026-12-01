@@ -212,8 +212,6 @@ class DaemonBackendContractTest < Minitest::Test
     assert_includes err, "SQLite file databases on Rails 7.1 or later"
   end
 
-  # On SQLite each worker copies every file database, so nothing is left to
-  # share. A database the daemon did not copy still forces one worker.
   # A report from an older daemon has no "copied": only the primary counts
   # as copied, so a second database still forces one worker.
   def test_a_report_without_copied_treats_only_the_primary_as_copied
@@ -224,6 +222,8 @@ class DaemonBackendContractTest < Minitest::Test
     assert_includes err, "each worker copies only primary; this app also has cable."
   end
 
+  # On SQLite each worker copies every file database, so nothing is left to
+  # share. A database the daemon did not copy still forces one worker.
   def test_copied_databases_need_no_shared_databases
     sqlite = { "names" => %w[primary cable], "primary" => "primary", "copied" => %w[primary cable] }
     mixed  = { "names" => %w[primary cable queue], "primary" => "primary", "copied" => %w[primary cable] }
