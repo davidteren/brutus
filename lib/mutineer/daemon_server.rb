@@ -342,7 +342,7 @@ module Mutineer
         primary = used.any? { |label| label.start_with?("ActiveRecord::Base ") }
         raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
               "The result of this mutant is not reliable, so it scores error. Run with --jobs 1" \
-              "#{", or turn on eager load in the test environment to run in parallel (#621)" if primary}. " \
+              "#{". If a test loads a class that calls connects_to, eager load in the test environment avoids this (#621)" if primary}. " \
               "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
       end
 

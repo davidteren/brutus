@@ -420,7 +420,8 @@ module Mutineer
     # copy (#337): a pool of another class whose database is the primary's
     # (a second class on the primary config), or is no declared test
     # database (an inline `establish_connection` hash or URL). The label is
-    # `<class> (<database>)`: never a URL, a host or a password. A pool of
+    # `<class> (<database>)`, with the config's database value; the tool
+    # hides a password in it before it prints the label. A pool of
     # `ActiveRecord::Base` in another role is not listed: a replica of the
     # primary is not used in a transactional test, and
     # {touched_outside_databases} scores a fork that used one.

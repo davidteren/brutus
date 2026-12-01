@@ -256,6 +256,17 @@ class DaemonBackendContractTest < Minitest::Test
     assert_empty err, "one worker asked for: nothing to warn about"
   end
 
+  # A label holds the config's database value. A URL in it keeps its password
+  # out of the warning.
+  def test_the_unrouted_warning_hides_a_password
+    unrouted = { "names" => %w[primary], "primary" => "primary",
+                 "unrouted" => ["InlineRecord (postgres://app:s3cr3t-pass@db.example/inline)"] }
+    _out, err = capture_io { worker_count_for(unrouted, [], 4) }
+
+    refute_includes err, "s3cr3t-pass"
+    assert_includes err, "InlineRecord ("
+  end
+
   # The rule order: a listed primary still stops the run, and the unrouted
   # warning comes before the uncopied-database one. A report from an older
   # daemon with no "unrouted" key counts as none.
