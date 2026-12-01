@@ -1,0 +1,23 @@
+README.md
+  s_86a462b1b4a1b2::t_48f890d3e96aa2 101-103
+lib/mutineer/rails_worker_db.rb
+  s_86a462b1b4a1b2::t_b5db40432280c9 497-499,506-507
+test/rails_worker_db_test.rb
+  s_86a462b1b4a1b2::t_657a67323a2340 758-760
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e7f5f6e51f0e12bb015cd09552faaafd9911dc2",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
