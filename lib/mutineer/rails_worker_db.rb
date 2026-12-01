@@ -703,7 +703,24 @@ module Mutineer
     # @return [void]
     # @raise [RuntimeError] when a SQLite pool cannot be isolated.
     def self.verify_configured_pools!
+      check_rewritable!(test_configs.select { |config| sqlite_file_config?(config) })
       verify_routing!([], declared_sqlite_files)
+    end
+
+    # Stop when a SQLite file config cannot be pointed at a worker copy:
+    # {route_sqlite_configs} rewrites each one with `_database=`, which
+    # Rails' HashConfig (and UrlConfig) has, but another config class may not.
+    # A loud stop before any mutant, never a config left on the shared file.
+    #
+    # @param configs [Array<ActiveRecord::DatabaseConfigurations::DatabaseConfig>]
+    # @return [void]
+    # @raise [RuntimeError] naming the config and its class.
+    def self.check_rewritable!(configs)
+      config = configs.find { |c| !c.respond_to?(:_database=) }
+      return unless config
+
+      raise "#{config.name} uses the database config class #{config.class}, which Mutineer cannot point at a " \
+            "worker copy. Use a plain hash or URL entry in config/database.yml."
     end
 
     # Absolute paths of the plain SQLite file configs of the test environment:
@@ -737,6 +754,7 @@ module Mutineer
     # @raise [RuntimeError] when a worker file aliases a base file or another worker file.
     def self.route_sqlite_configs(worker, seed:, shared:, primary: nil, copy_all: true)
       configs = test_configs.select { |c| sqlite_file_config?(c) }
+      check_rewritable!(configs)
       groups = configs.group_by { |config| database_file_identity(sqlite_file(config)) }
       primary_key = database_file_identity(primary) if primary
       routed = {}

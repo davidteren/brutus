@@ -2092,6 +2092,24 @@ class RailsWorkerDbTest < Minitest::Test
   # A missing base file has no rows to copy: the worker starts empty, so
   # the stale worker file and its WAL and SHM files go. An existing base is
   # copied instead, and the base is never touched.
+  # A SQLite file config that has no `_database=` (a custom config class)
+  # cannot follow a worker copy: the run stops before any copy or mutant,
+  # and the message names the config and its class.
+  def test_a_config_class_without_database_writer_stops_the_routing
+    custom = Struct.new(:name, :database, :adapter).new("archive", "/app/archive.sqlite3", "sqlite3")
+    primary = SqliteConfig.new("primary", "/app/test.sqlite3", "sqlite3")
+    db = Mutineer::RailsWorkerDb
+    db.stub(:test_configs, [primary, custom]) do
+      db.stub(:seed_worker_file, ->(*) { flunk "no copy before the check" }) do
+        [-> { db.verify_configured_pools! }, -> { db.route_sqlite_configs(0, seed: true, shared: [], primary: "/app/test.sqlite3") }].each do |call|
+          error = assert_raises(RuntimeError) { call.call }
+          assert_includes error.message, "archive uses the database config class"
+        end
+      end
+    end
+    assert_equal "/app/test.sqlite3", primary.database, "no config was rewritten"
+  end
+
   def test_seed_worker_file_deletes_a_stale_copy_when_the_base_is_missing
     Dir.mktmpdir do |dir|
       base = File.join(dir, "extra.sqlite3")
