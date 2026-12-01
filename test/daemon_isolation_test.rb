@@ -8,9 +8,11 @@ require "mutineer/runner"
 require "open3"
 require "tmpdir"
 
-# The database isolation contract for parallel daemon workers (#337), proven
-# on the fixture app. Runs on SQLite here, and on PostgreSQL and MySQL in the
-# CI jobs that set DB. The source is app/models/worker_slot.rb, whose every
+# The database isolation contract for parallel daemon workers (#337), on the
+# fixture app's layouts: worker identity and row isolation, an inline pool at
+# boot and in a test, and a second database on a server. Active Record pools
+# only: a raw driver connection is not covered (#616). Runs on SQLite here, and
+# on PostgreSQL and MySQL in the CI jobs that set DB. The source is app/models/worker_slot.rb, whose every
 # mutant is equivalent: a kill there means two workers shared a database.
 class DaemonIsolationTest < Minitest::Test
   APP = File.expand_path("fixtures/rails_app", __dir__)
@@ -33,15 +35,17 @@ class DaemonIsolationTest < Minitest::Test
   # AE4: at --jobs 2 each worker uses its own database, no fork sees a row
   # of the other worker, and each mutant id has the status of --jobs 1.
   def test_each_worker_uses_its_own_database
-    serial = run_app(1)
+    serial_logged, serial = with_slot_log { run_app(1) }
     logged, parallel = with_slot_log { run_app(2) }
 
     assert_equal statuses(serial), statuses(parallel)
     assert_equal 0, parallel.errored_count
     assert_equal 0, parallel.killed_count, "a kill means two workers shared a database"
-    assert_equal worker_databases.sort, logged.uniq.sort, "the mutant forks of each worker log its own slot"
-    serial_logged, = with_slot_log { run_app(1) }
-    assert_equal [worker_databases.first], serial_logged.uniq
+    assert_equal [[worker_databases.first]], by_worker(serial_logged).values
+    by_daemon = by_worker(logged)
+    assert_equal 2, by_daemon.size, "both worker daemons ran mutants"
+    assert by_daemon.values.all? { |names| names.size == 1 }, "each worker uses one database: #{by_daemon}"
+    assert_equal worker_databases.sort, by_daemon.values.flatten.sort, "the two workers use slot 0 and slot 1"
   end
 
   # AE1: a pool from an inline hash, registered when the app has booted,
@@ -112,7 +116,7 @@ class DaemonIsolationTest < Minitest::Test
       end
 
       assert_equal 1, err.scan("Mutineer runs one worker").size, "#{layout}: #{err}"
-      assert_equal [worker_databases.first], logged.uniq, layout
+      assert_equal [[worker_databases.first]], by_worker(logged).values, layout
       assert_equal statuses(serial), statuses(parallel), layout
     end
   end
@@ -134,7 +138,7 @@ class DaemonIsolationTest < Minitest::Test
 
       refute_includes err, "Mutineer runs one worker", layout
       assert_equal 0, parallel.errored_count, layout
-      assert_equal worker_databases.sort, logged.uniq.sort, layout
+      assert_equal worker_databases.sort, by_worker(logged).values.flatten.sort, layout
       assert_equal statuses(serial), statuses(parallel), layout
     end
   end
@@ -165,6 +169,11 @@ class DaemonIsolationTest < Minitest::Test
     ensure
       ENV.delete("MUTINEER_SLOT_LOG")
     end
+  end
+
+  # The databases each worker daemon's mutant forks logged, by daemon pid.
+  def by_worker(lines)
+    lines.map { |line| line.split(" ", 2) }.group_by(&:first).transform_values { |pairs| pairs.map(&:last).uniq }
   end
 
   def statuses(aggregate)

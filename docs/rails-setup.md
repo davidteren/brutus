@@ -256,6 +256,7 @@ One worker shares nothing, so it skips the check.
 
 A parallel worker also checks, after each mutant, every connection pool its tests used.
 The mutant scores `error` when a used pool is on any database other than the worker's own copy.
+A pool counts as used when it ran SQL during the tests, or is still connected after them, even when no test opened it.
 That covers an inline `establish_connection` hash or URL, a second class connected to the primary, and a replica of the primary read outside a transaction.
 The cause reads `a test used a database that parallel workers share: <class> (<database>)`, and it names `--jobs 1` as the way out.
 It shows in the JSON report under `no_verdict` and on stderr.
@@ -265,6 +266,7 @@ A class other than `ApplicationRecord` loaded when the app boots gives one worke
 The same class, first loaded by a test, gives `error` for each parallel mutant.
 Rails 7.1 and later generate `config.eager_load = ENV["CI"].present?` for the test environment, so the outcome can differ between CI and your machine.
 
+PostgreSQL with MySQL in one app is not tested in CI (#619).
 These checks need `--rails`. A `--daemon --boot` run without `--rails` routes no database and runs no check (#625).
 With one worker, Mutineer runs no database check.
 `ActiveRecord::Base` then uses the worker copy, but such a connection still reads the base test database (#617).

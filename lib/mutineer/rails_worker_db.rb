@@ -453,15 +453,18 @@ module Mutineer
     end
 
     # What a config connects to: the adapter and the database, with a plain
-    # SQLite file as its absolute path. Compared by value, because
-    # `establish_connection` with a hash gives the pool a new config object.
-    # shortcut: the host and the port are not compared, #617.
+    # SQLite file as its absolute path, and a server database with its
+    # endpoint (host, port, socket), so one name on another server is another
+    # database. Compared by value, because `establish_connection` with a hash
+    # gives the pool a new config object.
     #
     # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
-    # @return [Array(String, String)]
+    # @return [Array<String>]
     def self.database_key(config)
-      database = sqlite_file_config?(config) ? sqlite_file(config) : config.database.to_s
-      [config.adapter.to_s, database]
+      return [config.adapter.to_s, sqlite_file(config)] if sqlite_file_config?(config)
+
+      hash = config.configuration_hash
+      [config.adapter.to_s, *%i[host port socket].map { |key| hash[key].to_s }, config.database.to_s]
     end
 
     # Labels of the pools this fork used that are not on its own worker

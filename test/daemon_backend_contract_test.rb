@@ -250,7 +250,7 @@ class DaemonBackendContractTest < Minitest::Test
     assert_equal 1, err.scan("Mutineer runs one worker").size
     assert_includes err, "a worker cannot point at its own copy: InlineRecord (x)."
     assert_includes err, "Pass --jobs 1 to stop this message."
-    assert_includes err, "list it in shared_databases to run in parallel."
+    assert_includes err, "list it in shared_databases (Rails 7.1 or later) to run in parallel."
 
     _out, err = capture_io { assert_equal 1, worker_count_for(unrouted, [], 1) }
     assert_empty err, "one worker asked for: nothing to warn about"

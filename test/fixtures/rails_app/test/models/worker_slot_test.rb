@@ -6,7 +6,7 @@ require "test_helper"
 # the name of the database it runs on and commits the row (no transaction),
 # so a later fork of another worker on the same database fails, and the
 # WorkerSlot mutant it ran reads as killed. With MUTINEER_SLOT_LOG set, a
-# mutant fork also logs that name, one file per process.
+# mutant fork also logs its worker daemon's pid and that name, one file per process.
 class WorkerSlotTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
 
@@ -16,7 +16,8 @@ class WorkerSlotTest < ActiveSupport::TestCase
     # A coverage fork (Coverage running: the map build and the clean check)
     # also routes to slot 0, so only a mutant fork logs its database.
     if (dir = ENV["MUTINEER_SLOT_LOG"]) && !(defined?(Coverage) && Coverage.running?)
-      File.open(File.join(dir, "slot-#{Process.pid}"), "a") { |f| f.puts(name) }
+      # The parent is the worker daemon, so the test can map each worker to its database.
+      File.open(File.join(dir, "slot-#{Process.pid}"), "a") { |f| f.puts("#{Process.ppid} #{name}") }
     end
     conn.execute("CREATE TABLE IF NOT EXISTS worker_marks (tag VARCHAR(255))")
     # The base database's own rows come into a SQLite copy: the clean check

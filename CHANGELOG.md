@@ -42,7 +42,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- **Breaking: a parallel `--daemon` worker gives no verdict when its tests
+- **Breaking: a parallel `--rails --daemon` worker gives no verdict when its tests
   used a database outside its own copy (#337).** Each worker copies only the
   primary database. A connection that is not in `config/database.yml` (an
   inline `establish_connection` hash or URL), or a second class connected to
@@ -57,8 +57,7 @@ All notable changes to this project are documented here. The format is based on
   `shared_databases` did since #385; the clean check still runs it. One app
   can meet either rule: a class loaded at boot (for example with eager load,
   which Rails turns on when `CI` is set) gives one worker, and the same
-  class loaded lazily gives `error`. Neither the fixture app nor Fizzy has
-  such a pool, so we expect few apps to see a change. The way out is
+  class loaded lazily gives `error`. The way out is
   `--jobs 1`. With `--threshold`, an affected run can exit 1 where 1.x
   exited 0. Limits: a database reached without Active Record is not seen
   (#616); one worker runs no check (#617); a second PostgreSQL or MySQL
@@ -66,7 +65,8 @@ All notable changes to this project are documented here. The format is based on
   and Rails 8 are not run in CI (#619); a `connects_to` in `ApplicationRecord`
   that a test loads first points `ActiveRecord::Base` back at the base
   database, so each parallel mutant scores `error` until eager load is on
-  (#621).
+  (#621); a `--daemon --boot` run without `--rails` routes no database and
+  runs no check (#625).
 - **`ran_at_load` mutants count in the unrun share (#286).** When
   `unplaceable`, skipped, `ran_at_load` and unpaired mutants together are
   more than 1 and more than 10% of the mutants the run tried to score, stderr

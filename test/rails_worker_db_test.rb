@@ -808,7 +808,9 @@ class RailsWorkerDbTest < Minitest::Test
   end
 
   # Rails 7.0 lists every pool for a nil role and names the class in
-  # connection_specification_name. Without both, every 7.0 app gets one worker.
+  # connection_specification_name. Without the nil role the inventory lists no
+  # pool, so an unrouted pool goes unseen and the run stays parallel. Without
+  # connection_specification_name the lookup raises, so every 7.0 app gets one worker.
   def test_unrouted_pools_on_rails_70
     with_fake_pools(version: "7.0.8") do |fake, db|
       assert_empty db.unrouted_pools
@@ -845,6 +847,9 @@ class RailsWorkerDbTest < Minitest::Test
       pg = fake.pool("c", "app_test", "C", connected: false, adapter: "postgresql").db_config
       my = fake.pool("d", "app_test", "D", connected: false, adapter: "mysql2").db_config
       refute_equal db.database_key(pg), db.database_key(my)
+
+      other_host = fake.pool("e", "app_test", "E", connected: false, adapter: "postgresql", host: "db2").db_config
+      refute_equal db.database_key(pg), db.database_key(other_host), "one name on another server is another database"
     end
   end
 
@@ -853,8 +858,9 @@ class RailsWorkerDbTest < Minitest::Test
   # `declared: false` has no config in config/database.yml.
   def with_fake_pools(version: "7.2.3")
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
-    config = Struct.new(:name, :database, :adapter) do
+    config = Struct.new(:name, :database, :adapter, :host) do
       def replica? = name.end_with?("_replica")
+      def configuration_hash = { host: host }.compact
     end
     rails70 = Gem::Version.new(version) < Gem::Version.new("7.1")
     owner = rails70 ? Struct.new(:connection_specification_name) : Struct.new(:connection_name)
@@ -862,8 +868,8 @@ class RailsWorkerDbTest < Minitest::Test
       def connected? = connected
     end
     fake = Struct.new(:pools, :configs).new([], [])
-    fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true, adapter: "sqlite3"|
-      db_config = config.new(name, database, adapter)
+    fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true, adapter: "sqlite3", host: nil|
+      db_config = config.new(name, database, adapter, host)
       configs << db_config if declared && configs.none? { |c| c.name == name }
       pool_struct.new(db_config, owner.new(klass), connected)
     end
