@@ -171,6 +171,9 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
+        # A preflight failure is a usage error: the documented exit-code
+        # output is 2 there, not empty (#584). The step itself still fails.
+        usage_exit() { echo "exit-code=2" >> "$GITHUB_OUTPUT"; exit 2; }
 
         # Default --since to the PR base when unset — on pull_request events ONLY.
         # GITHUB_BASE_REF is also set on pull_request_target, but checkout there
@@ -270,7 +273,7 @@ runs:
           SAFE_OUT="${SAFE_OUT//$'\n'/%0A}"
           if [ -d "$OUTPUT" ]; then
             echo "::error::mutineer: output '$SAFE_OUT' is a directory; pass a file path."
-            exit 2
+            usage_exit
           fi
           # #340 / CLI #270: when `output`'s parent is the cache directory and
           # that dir does not exist yet (fresh checkout), create it here. The
@@ -343,13 +346,13 @@ runs:
             if ruby -e 'exit(File.absolute_path(ARGV[0]) == File.expand_path(ARGV[1]))' -- "$out_dir" "$cache_dir"; then
               if ! ruby -rfileutils -e 'FileUtils.mkdir_p(ARGV[0])' -- "$out_dir" 2>/dev/null; then
                 echo "::error::mutineer: cannot write output '$SAFE_OUT': could not create cache directory."
-                exit 2
+                usage_exit
               fi
             fi
           fi
           if [ ! -d "$out_dir" ] || [ ! -w "$out_dir" ]; then
             echo "::error::mutineer: cannot write output '$SAFE_OUT': no such directory or not writable."
-            exit 2
+            usage_exit
           fi
         fi
 
@@ -432,7 +435,7 @@ runs:
             SAFE_SAME="${SAFE_SAME//$'\r'/%0D}"
             SAFE_SAME="${SAFE_SAME//$'\n'/%0A}"
             echo "::error::mutineer: output and baseline are the same file ('$SAFE_SAME'). That pair used to be allowed, and a failing run would replace the baseline. Write the report to a separate path. Copy that file onto the baseline in a later step, and only when this step exits 0. Refresh the baseline with the CLI, and keep that file only when the run exits 0."
-            exit 2
+            usage_exit
           fi
         fi
 
@@ -468,7 +471,7 @@ runs:
           case "${extra_arg%%=*}" in
             --f | --fo | --for | --form | --forma | --format | --o | --ou | --out | --outp | --outpu | --output)
               echo "::error::mutineer: extra-args must not carry --format/--output (or an abbreviation); use the 'format' and 'output' inputs (the step summary, annotations, and report output depend on them)."
-              exit 2 ;;
+              usage_exit ;;
           esac
         done
 
@@ -485,7 +488,7 @@ runs:
           # included) and ruby is always present where this action runs.
           if ! ruby -e 'exit(Gem::Version.correct?(ARGV[0]) && Gem::Version.new(ARGV[0]) >= Gem::Version.new("1.0.0") ? 0 : 1)' "$gem_ver" 2>/dev/null; then
             echo "::error::mutineer: resolved mutineer $safe_ver, but the action's PR scoping (auto since / since: none) needs >= 1.0.0; upgrade the Gemfile pin, or pass an explicit 'since:' ref."
-            exit 2
+            usage_exit
           fi
         fi
 
@@ -500,7 +503,7 @@ runs:
           safe_ver="${gem_ver//%/%25}"; safe_ver="${safe_ver//$'\r'/%0D}"; safe_ver="${safe_ver//$'\n'/%0A}"
           if ! ruby -e 'exit(Gem::Version.correct?(ARGV[0]) && Gem::Version.new(ARGV[0]) >= Gem::Version.new("2.0.0.A") ? 0 : 1)' "$gem_ver" 2>/dev/null; then
             echo "::error::mutineer: resolved mutineer $safe_ver, but a baseline with a format other than json needs >= 2.0.0. An older gem passes an incomplete baseline run, and only the json report shows it. Upgrade the Gemfile pin or the version input, or set format: json."
-            exit 2
+            usage_exit
           fi
         fi
 

@@ -147,6 +147,10 @@ run_step case4 GITHUB_EVENT_NAME=pull_request_target GITHUB_BASE_REF=main
 echo; echo "== 5: since=none on a PR (expects --no-since, NO --since) =="
 run_step case5 GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none
 
+echo; echo "== 5b: since: none with a gem older than 1.0.0 (expects exit 2, mutineer never runs) =="
+run_step case5b GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none STUB_VERSION=0.9.0
+grep -qx 'exit-code=2' "$SCRATCH/case5b/gh-output.txt" && echo "  OK: case5b preflight sets exit-code=2" || echo "  FAIL: case5b left exit-code empty"
+
 echo; echo "== 6: caller output pre-exists (stale) + run dies before writing =="
 mkdir -p "$SCRATCH/case6" && cp "$SCRATCH/report.json" "$SCRATCH/case6/stale-out.json"
 run_step case6 STUB_EXIT=2 STUB_WRITE=0 OUTPUT="$SCRATCH/case6/stale-out.json"
@@ -165,6 +169,7 @@ grep -o 'file=[^,]*' "$SCRATCH/case7/stdout.txt" | head -2
 echo; echo "== 8: extra-args smuggles --format (expects exit 2, mutineer never runs) =="
 run_step case8 EXTRA_ARGS="--format human"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran despite the conflict" || echo "  OK: rejected before running"
+grep -qx 'exit-code=2' "$SCRATCH/case8/gh-output.txt" && echo "  OK: preflight exit sets exit-code=2" || echo "  FAIL: preflight exit left exit-code empty"
 
 echo; echo "== 8b: extra-args smuggles the --out abbreviation (expects exit 2) =="
 run_step case8b EXTRA_ARGS="--out other.json"
@@ -188,6 +193,7 @@ cp "$SCRATCH/report.json" .mutineer/baseline.json
 ln -s baseline.json .mutineer/link.json
 before=$(cksum .mutineer/baseline.json)
 run_step case11 STUB_EXIT=1 OUTPUT=".mutineer/link.json" BASELINE="$(pwd)/.mutineer/baseline.json"
+grep -qx 'exit-code=2' "$SCRATCH/case11/gh-output.txt" && echo "  OK: case11 preflight sets exit-code=2" || echo "  FAIL: case11 left exit-code empty"
 after=$(cksum .mutineer/baseline.json)
 [ "$before" = "$after" ] && echo "  OK: same-file baseline kept" || echo "  FAIL: baseline was replaced"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran despite the same file" || echo "  OK: same file rejected before running"
@@ -218,6 +224,7 @@ baseline: .mutineer/baseline.json
 YAML
 before=$(cksum .mutineer/baseline.json)
 run_step case13 STUB_EXIT=1 OUTPUT=".mutineer/baseline.json"
+grep -qx 'exit-code=2' "$SCRATCH/case13/gh-output.txt" && echo "  OK: case13 preflight sets exit-code=2" || echo "  FAIL: case13 left exit-code empty"
 after=$(cksum .mutineer/baseline.json)
 [ "$before" = "$after" ] && echo "  OK: yml baseline kept" || echo "  FAIL: yml baseline was replaced"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran on a yml baseline" || echo "  OK: yml baseline rejected before running"
@@ -286,6 +293,7 @@ echo; echo "== 18b: output under other missing dir still exits 2 (#340) =="
 run_step case18b STUB_EXIT=0 OUTPUT="reports/pr.json"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran for a non-cache missing parent" || echo "  OK: non-cache missing parent rejected"
 grep -q 'cannot write output' "$SCRATCH/case18b/stdout.txt" && echo "  OK: missing-dir error" || echo "  FAIL: missing-dir error absent"
+grep -qx 'exit-code=2' "$SCRATCH/case18b/gh-output.txt" && echo "  OK: case18b preflight sets exit-code=2" || echo "  FAIL: case18b left exit-code empty"
 
 echo; echo "== 18c: output under missing custom cache-dir from yml (#340) =="
 printf 'cache_dir: mcache\n' > .mutineer.yml
@@ -527,6 +535,7 @@ echo; echo "== 26: html format, baseline input, gem 1.0.0 (expects exit 2 before
 run_step case26 FORMAT=html BASELINE="$SCRATCH/base26.json"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case26 ran an old gem" || echo "  OK: case26 old gem refused before running"
 grep -q 'needs >= 2.0.0' "$SCRATCH/case26/stdout.txt" && echo "  OK: case26 names 2.0.0" || echo "  FAIL: case26 floor message missing"
+grep -qx 'exit-code=2' "$SCRATCH/case26/gh-output.txt" && echo "  OK: case26 preflight sets exit-code=2" || echo "  FAIL: case26 left exit-code empty"
 
 echo; echo "== 26b: human format, baseline from .mutineer.yml, gem 1.0.0 (expects exit 2) =="
 ruby -ryaml -e 'File.write(".mutineer.yml", {"baseline" => ARGV[0]}.to_yaml)' -- "$SCRATCH/base26.json"
