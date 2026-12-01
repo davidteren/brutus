@@ -441,9 +441,12 @@ class RailsWorkerDbTest < Minitest::Test
     file = db.instance_variable_get(:@sqlite_lock_file)
     file.close if file && !file.closed?
     db.instance_variable_set(:@sqlite_lock_file, nil)
+    db.instance_variable_get(:@sqlite_database_locks)&.each_value { |lock| lock.close unless lock.closed? }
+    db.instance_variable_set(:@sqlite_database_locks, nil)
     db.forget_mysql_base_config
     db.instance_variable_set(:@mysql_held_locks, nil)
     db.instance_variable_set(:@lock_connection, nil)
+    db.instance_variable_set(:@routing, nil)
   end
 
   # A server that requires TLS refuses a maintenance session without it.
@@ -676,8 +679,344 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:connection_db_config) { config.new("primary") }
     Object.const_set(:ActiveRecord, Module.new.tap { |m| m.const_set(:Base, base) })
 
-    assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary" },
-                 Mutineer::RailsWorkerDb.database_names)
+    Mutineer::RailsWorkerDb.stub(:current_adapter, "postgresql") do
+      assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary", "copied" => %w[primary] },
+                   Mutineer::RailsWorkerDb.database_names)
+    end
+  ensure
+    Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # On SQLite each worker copies every file database. An in-memory one is not
+  # copied, so it still counts toward the one-worker limit.
+  def test_database_names_on_sqlite_copies_every_file_database
+    saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    config = Struct.new(:name, :adapter, :database, :replica) do
+      def replica? = replica
+    end
+    all = [config.new("primary", "sqlite3", "storage/test.sqlite3"),
+           config.new("primary_replica", "sqlite3", "storage/test.sqlite3", true),
+           config.new("cable", "sqlite3", "storage/cable.sqlite3"),
+           config.new("scratch", "sqlite3", ":memory:")]
+    configs = Object.new
+    configs.define_singleton_method(:configs_for) { |env_name:, include_hidden: false| all }
+    base = Class.new
+    base.define_singleton_method(:configurations) { configs }
+    base.define_singleton_method(:connection_db_config) { all.first }
+    version = Gem::Version.new("7.1.0")
+    ar = Module.new.tap { |m| m.const_set(:Base, base) }
+    ar.define_singleton_method(:version) { version }
+    Object.const_set(:ActiveRecord, ar)
+
+    Mutineer::RailsWorkerDb.stub(:current_adapter, "sqlite3") do
+      assert_equal({ "names" => %w[primary cable scratch], "primary" => "primary", "copied" => %w[primary cable] },
+                   Mutineer::RailsWorkerDb.database_names)
+      # Rails 7.0 keeps the conservative one-worker policy.
+      version = Gem::Version.new("7.0.8")
+      assert_equal %w[primary], Mutineer::RailsWorkerDb.database_names["copied"]
+    end
+  ensure
+    Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # A SQLite DatabaseConfig stand-in: `_database=` rewrites it, as Rails' does.
+  SqliteConfig = Struct.new(:name, :database, :adapter) do
+    def _database=(value)
+      self.database = value
+    end
+  end
+
+  # Every SQLite file config moves to the worker's file. A replica on the
+  # primary's file shares its copy. A shared config, and an in-memory or
+  # non-SQLite one, keep their database.
+  def test_route_sqlite_configs_rewrites_each_file_config_but_shared_ones
+    db = Mutineer::RailsWorkerDb
+    configs = [SqliteConfig.new("primary", "/app/test.sqlite3", "sqlite3"),
+               SqliteConfig.new("primary_replica", "/app/test.sqlite3", "sqlite3"),
+               SqliteConfig.new("cable", "/app/cable.sqlite3", "sqlite3"),
+               SqliteConfig.new("queue", "/app/queue.sqlite3", "sqlite3"),
+               SqliteConfig.new("scratch", ":memory:", "sqlite3"),
+               SqliteConfig.new("legacy", "legacy_test", "postgresql")]
+    routed = kept = nil
+    db.stub(:test_configs, configs) { routed, kept = db.route_sqlite_configs(3, seed: false, shared: %w[queue]) }
+
+    assert_equal %w[/app/test-3.sqlite3 /app/test-3.sqlite3 /app/cable-3.sqlite3 /app/queue.sqlite3 :memory: legacy_test],
+                 configs.map(&:database)
+    assert_equal %w[/app/test-3.sqlite3 /app/cable-3.sqlite3], routed
+    assert_equal %w[/app/queue.sqlite3], kept
+  end
+
+  # A shared config on the primary's file never stops the primary's copy.
+  def test_route_sqlite_configs_always_copies_the_primary_file
+    db = Mutineer::RailsWorkerDb
+    configs = [SqliteConfig.new("queue", "/app/queue.sqlite3", "sqlite3"),
+               SqliteConfig.new("primary", "/app/test.sqlite3", "sqlite3"),
+               SqliteConfig.new("cable", "/app/test.sqlite3", "sqlite3")]
+    kept = nil
+    db.stub(:test_configs, configs) do
+      _routed, kept = db.route_sqlite_configs(0, seed: false, shared: %w[queue cable], primary: "/app/test.sqlite3")
+    end
+    assert_equal %w[/app/queue.sqlite3], kept
+    assert_equal %w[/app/queue.sqlite3 /app/test-0.sqlite3 /app/test-0.sqlite3], configs.map(&:database)
+  end
+
+  # Rails 7.0 cannot load each extra schema through DatabaseTasks. It copies
+  # the primary group and leaves independent files on their serial base paths.
+  def test_route_sqlite_configs_can_copy_only_the_primary_file_group
+    db = Mutineer::RailsWorkerDb
+    configs = [SqliteConfig.new("primary", "/app/test.sqlite3", "sqlite3"),
+               SqliteConfig.new("alias", "/app/test.sqlite3", "sqlite3"),
+               SqliteConfig.new("extra", "/app/extra.sqlite3", "sqlite3")]
+    seeds = []
+    routed = kept = nil
+    db.stub(:test_configs, configs) do
+      db.stub(:seed_worker_file, ->(*paths) { seeds << paths }) do
+        routed, kept = db.route_sqlite_configs(0, seed: true, shared: [], primary: "/app/test.sqlite3", copy_all: false)
+      end
+    end
+    assert_equal [["/app/test.sqlite3", "/app/test-0.sqlite3"]], seeds
+    assert_equal %w[/app/test-0.sqlite3], routed
+    assert_equal %w[/app/extra.sqlite3], kept
+    assert_equal %w[/app/test-0.sqlite3 /app/test-0.sqlite3 /app/extra.sqlite3], configs.map(&:database)
+  end
+
+  # Symlinks and hard links to one file share a copy or one shared base path.
+  def test_route_sqlite_configs_groups_physical_file_aliases
+    Dir.mktmpdir do |dir|
+      primary = File.join(dir, "test.sqlite3")
+      replica = File.join(dir, "replica.sqlite3")
+      queue = File.join(dir, "queue.sqlite3")
+      queue_alias = File.join(dir, "queue-alias.sqlite3")
+      File.write(primary, "primary")
+      File.symlink(primary, replica)
+      File.write(queue, "queue")
+      File.link(queue, queue_alias)
+      configs = [SqliteConfig.new("primary", primary, "sqlite3"),
+                 SqliteConfig.new("replica", replica, "sqlite3"),
+                 SqliteConfig.new("queue", queue, "sqlite3"),
+                 SqliteConfig.new("queue_alias", queue_alias, "sqlite3")]
+      db = Mutineer::RailsWorkerDb
+      routed, kept = db.stub(:test_configs, configs) do
+        db.route_sqlite_configs(2, seed: false, shared: %w[queue], primary: primary)
+      end
+      worker = File.join(dir, "test-2.sqlite3")
+      assert_equal [worker], routed
+      assert_equal [queue], kept
+      assert_equal [worker, worker, queue, queue], configs.map(&:database)
+    end
+  end
+
+  # A worker file that is another config's base file would overwrite (or
+  # delete) that database, so routing refuses it.
+  def test_route_sqlite_configs_refuses_a_worker_file_that_is_another_base
+    db = Mutineer::RailsWorkerDb
+    configs = [SqliteConfig.new("primary", "/app/test.sqlite3", "sqlite3"),
+               SqliteConfig.new("other", "/app/test-0.sqlite3", "sqlite3")]
+    error = db.stub(:test_configs, configs) do
+      assert_raises(RuntimeError) { db.route_sqlite_configs(0, seed: false, shared: []) }
+    end
+    assert_includes error.message, "worker file /app/test-0.sqlite3 is also the base file of a test database"
+  end
+
+  # The same collision must be rejected before either database is created.
+  def test_route_sqlite_configs_refuses_aliased_paths_before_the_files_exist
+    Dir.mktmpdir do |dir|
+      real = File.join(dir, "real")
+      linked = File.join(dir, "linked")
+      Dir.mkdir(real)
+      File.symlink(real, linked)
+      configs = [SqliteConfig.new("primary", File.join(real, "test.sqlite3"), "sqlite3"),
+                 SqliteConfig.new("other", File.join(linked, "test-0.sqlite3"), "sqlite3")]
+      db = Mutineer::RailsWorkerDb
+      error = db.stub(:test_configs, configs) do
+        assert_raises(RuntimeError) { db.route_sqlite_configs(0, seed: false, shared: []) }
+      end
+      assert_includes error.message, "is also the base file of a test database"
+    end
+  end
+
+  # Distinct bases must never share a worker destination. Check all paths
+  # before seeding, deleting stale files, or rewriting a config.
+  def test_route_sqlite_configs_refuses_aliased_worker_destinations_before_seeding
+    %i[hard_link symlink missing].each do |kind|
+      Dir.mktmpdir do |dir|
+        first = File.join(dir, "first.sqlite3")
+        second = File.join(dir, "second.sqlite3")
+        first_worker = File.join(dir, "first-0.sqlite3")
+        second_worker = File.join(dir, "second-0.sqlite3")
+        File.write(first, "first source")
+        File.write(second, "second source")
+        if kind == :missing
+          missing = File.join(dir, "missing.sqlite3")
+          File.symlink(missing, first_worker)
+          File.symlink(missing, second_worker)
+        else
+          File.write(first_worker, "keep worker")
+          kind == :hard_link ? File.link(first_worker, second_worker) : File.symlink(first_worker, second_worker)
+        end
+        configs = [SqliteConfig.new("primary", first, "sqlite3"), SqliteConfig.new("extra", second, "sqlite3")]
+        seeds = []
+        db = Mutineer::RailsWorkerDb
+        db.stub(:test_configs, configs) do
+          db.stub(:seed_worker_file, ->(*paths) { seeds << paths }) do
+            error = assert_raises(RuntimeError, kind.to_s) { db.route_sqlite_configs(0, seed: true, shared: []) }
+            assert_includes error.message, "worker files"
+          end
+        end
+        assert_empty seeds
+        assert_equal [first, second], configs.map(&:database)
+        assert_equal ["first source", "second source"], [File.read(first), File.read(second)]
+      end
+    end
+  end
+
+  # A primary Mutineer cannot copy (in memory, a `file:` URI) fails the fork
+  # with `error` rather than running every worker on one shared database.
+  def test_after_fork_refuses_a_sqlite_primary_it_cannot_copy
+    saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    db = Mutineer::RailsWorkerDb
+    [":memory:", "file:test.sqlite3?mode=rwc", ""].each do |database|
+      primary = SqliteConfig.new("primary", database, "sqlite3")
+      base = Class.new
+      base.define_singleton_method(:connection_db_config) { primary }
+      Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+      Object.const_set(:ActiveRecord, Module.new.tap { |m| m.const_set(:Base, base) })
+      db.stub(:current_adapter, "sqlite3") do
+        error = assert_raises(NotImplementedError) { db.after_fork(0) }
+        assert_includes error.message, "needs a SQLite database file (got #{database.inspect})"
+      end
+    end
+  ensure
+    Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # On a PostgreSQL or MySQL primary no worker copies a SQLite file, so the
+  # SQLite pool checks of #332 do not run there (KTD6). after_fork only
+  # connects and checks the connection; #337's checks cover such a pool.
+  def test_server_adapters_connect_without_the_sqlite_pool_checks
+    db = Mutineer::RailsWorkerDb
+    %w[postgresql mysql2 trilogy].each do |adapter|
+      calls = []
+      db.stub(:available?, true) do
+        db.stub(:current_adapter, adapter) do
+          db.stub(:connect, ->(slot) { calls << [:connect, slot] }) do
+            db.stub(:verify_connection!, -> { calls << :verify_connection }) do
+              db.stub(:verify_routing!, ->(*) { flunk "#{adapter} checked SQLite pools" }) do
+                db.stub(:primary_db_config, :worker_config) do
+                  db.stub(:database_key, ->(config) { [adapter, config.to_s] }) do
+                    db.instance_variable_set(:@routing, [["/old/worker.sqlite3"], []])
+                    db.after_fork(1)
+                    db.recheck_routing!
+                    db.stub(:verify_configured_pools!, -> { flunk "#{adapter} checked SQLite pools at provision" }) do
+                      db.stub(:provision_postgres, ->(_count) { calls << :provision }) do
+                        db.stub(:provision_mysql, ->(_count) { calls << :provision }) { db.provision(2) }
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+      assert_equal [[:connect, 1], :verify_connection, :provision], calls, adapter
+      assert_nil db.instance_variable_get(:@routing), adapter
+    end
+  ensure
+    db.instance_variable_set(:@own_database, nil)
+  end
+
+  # The routing check: a pool on a SQLite file that is neither a worker file
+  # nor a shared base (an inline establish_connection hash) raises. Routed
+  # pools get a round-trip; shared pools do not, so the shared check stays clean.
+  def test_verify_routing_raises_for_an_unrouted_pool_and_skips_shared_ones
+    saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    pool = Struct.new(:db_config, :trips, :opened, :owner) do
+      # The class that owns the pool: the messages name it, not the config (#332).
+      def pool_config = Struct.new(:connection_name).new(owner || "ActiveRecord::Base")
+
+      def with_connection
+        self.trips += 1
+        file = opened
+        yield Object.new.tap { |c| c.define_singleton_method(:select_value) { |_sql| file } }
+      end
+    end
+    routed = pool.new(SqliteConfig.new("primary", "/app/test-0.sqlite3", "sqlite3"), 0, "/app/test-0.sqlite3")
+    shared = pool.new(SqliteConfig.new("queue", "/app/queue.sqlite3", "sqlite3"), 0)
+    inline = pool.new(SqliteConfig.new("primary", "/tmp/inline.sqlite3", "sqlite3"), 0, nil, "InlineRecord")
+    pools = [routed, shared]
+    version = Gem::Version.new("7.0.8")
+    handler = Object.new
+    handler.define_singleton_method(:connection_pool_list) do |role|
+      if version < Gem::Version.new("7.1")
+        role.nil? ? pools : []
+      elsif version < Gem::Version.new("7.2")
+        role == :all ? pools : [routed]
+      else
+        role.nil? || role == :all ? pools : []
+      end
+    end
+    base = Class.new
+    base.define_singleton_method(:connection_handler) { handler }
+    active_record = Module.new.tap { |m| m.const_set(:Base, base) }
+    active_record.define_singleton_method(:version) { version }
+    Object.const_set(:ActiveRecord, active_record)
+    db = Mutineer::RailsWorkerDb
+
+    db.stub(:current_adapter, "sqlite3") do
+      db.stub(:test_configs, [routed.db_config, shared.db_config]) do
+        File.stub(:identical?, ->(a, b) { a == b }) do
+          db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
+          assert_equal [1, 0], [routed.trips, shared.trips]
+
+          # A connection opened before the rewrite is still on the base file.
+          routed.opened = "/app/test.sqlite3"
+          error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+          assert_includes error.message, "primary is connected to /app/test.sqlite3, not its worker file /app/test-0.sqlite3"
+
+          routed.opened = "/app/test-0.sqlite3"
+          pools << inline
+          error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+          assert_includes error.message, 'InlineRecord uses an inline SQLite database "/tmp/inline.sqlite3"'
+
+          %w[7.1.5.1 7.2.3].each do |release|
+            version = Gem::Version.new(release)
+            error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+            assert_includes error.message, 'InlineRecord uses an inline SQLite database "/tmp/inline.sqlite3"'
+          end
+
+          [routed.db_config.database, shared.db_config.database].each do |database|
+            inline.db_config = SqliteConfig.new("inline", database, "sqlite3")
+            error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+            assert_includes error.message, "InlineRecord uses an inline SQLite database #{database.inspect}"
+          end
+
+          pools.replace([routed, shared, pool.new(SqliteConfig.new("inline", "file:/tmp/inline.sqlite3", "sqlite3"), 0, nil, "UriRecord")])
+          error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
+          assert_includes error.message, "UriRecord uses a SQLite file: URI"
+
+          # A database in memory is private to each process: never refused.
+          memory = [":memory:", "file::memory:", "file:x?mode=memory", ""].map do |name|
+            pool.new(SqliteConfig.new("primary", name, "sqlite3"), 0, nil, "MemRecord")
+          end
+          pools.replace([routed, shared, *memory])
+          db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
+        end
+      end
+
+      # A declared `file:` config (the primary, say) is changed in the
+      # YAML, not replaced with establish_connection(:name).
+      declared_uri = SqliteConfig.new("primary", "file:/app/test.sqlite3", "sqlite3")
+      pools.replace([pool.new(declared_uri, 0)])
+      db.stub(:test_configs, [declared_uri]) do
+        error = assert_raises(RuntimeError) { db.verify_routing!([], []) }
+        assert_includes error.message, "ActiveRecord::Base uses a SQLite file: URI"
+        assert_includes error.message, "Change its database: value in config/database.yml to a plain file path."
+      end
+    end
   ensure
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
@@ -694,6 +1033,13 @@ class RailsWorkerDbTest < Minitest::Test
 
       fake.pools << fake.pool("queue_copy", "storage/queue.sqlite3", "QueueCopyRecord", connected: true)
       assert_equal %w[queue], db.touched_shared_databases(%w[queue]), "the same database file is a use"
+
+      fake.pools.last.db_config.database = File.expand_path("storage/queue.sqlite3")
+      assert_equal %w[queue], db.touched_shared_databases(%w[queue]), "absolute and relative paths name the same shared file"
+
+      fake.configs << fake.config.new("cache", "storage/test.sqlite3")
+      db.instance_variable_set(:@routing, [[File.expand_path("storage/test.sqlite3")], []])
+      assert_empty db.touched_shared_databases(%w[cache]), "a copied primary alias is not shared"
     end
   end
 
@@ -706,6 +1052,14 @@ class RailsWorkerDbTest < Minitest::Test
       fake.pools << fake.pool("primary_replica", "storage/test_replica.sqlite3", "ActiveRecord::Base",
                               connected: true)
       assert_equal %w[queue], db.touched_shared_databases(%w[queue])
+
+      # #332: a replica on its own file is copied per worker (and connected by
+      # the routing check), so its copy is the worker's own, not a shared use.
+      fake.pools.find { |p| p.db_config.name == "queue" }.connected = false
+      replica = fake.pools.find { |p| p.db_config.name == "queue_replica" }
+      replica.db_config.database = "storage/queue_replica-1.sqlite3"
+      db.instance_variable_set(:@routing, [[File.expand_path("storage/queue_replica-1.sqlite3")], []])
+      assert_empty db.touched_shared_databases(%w[queue])
     end
   end
 
@@ -785,20 +1139,40 @@ class RailsWorkerDbTest < Minitest::Test
   end
 
   # An inline establish_connection hash names a database no config declares.
+  # On a PostgreSQL or MySQL primary no worker copies a SQLite file, so an
+  # inline SQLite pool is unrouted. On a SQLite primary the run refuses it at
+  # provision (#332), so the inventory leaves it out and prints no warning
+  # before that stop. An inline server pool stays unrouted on both.
   def test_unrouted_pools_lists_a_pool_on_an_undeclared_database
     with_fake_pools do |fake, db|
       fake.pools << fake.pool("inline", "storage/inline.sqlite3", "InlineRecord", connected: false, declared: false)
-      assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+      db.stub(:current_adapter, "postgresql") do
+        assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+      end
+      assert_empty db.unrouted_pools, "a SQLite primary refuses it at provision instead"
+
+      fake.pools << fake.pool("uri", "file:storage/uri.sqlite3", "UriRecord", connected: false, declared: false)
+      assert_empty db.unrouted_pools, "a file: name is refused too"
+      refute db.refused_sqlite_pool?(fake.pool("mem", ":memory:", "MemRecord", connected: false, declared: false).db_config),
+             "a database in memory is private, not refused"
+
+      fake.pools << fake.pool("pg", "inline_pg", "PgRecord", connected: false, declared: false, adapter: "postgresql")
+      assert_equal ["PgRecord (inline_pg)"], db.unrouted_pools, "no worker copies a server database"
     end
   end
 
   # A second class on the primary's database stays on the base file in a
   # worker. A replica of ActiveRecord::Base is left to the tripwire.
+  # On a SQLite primary with Rails 7.1 or later, the declared config is
+  # rewritten in place, so the second class follows the worker copy (#332).
   def test_unrouted_pools_lists_a_second_class_on_the_primary_only
     with_fake_pools do |fake, db|
       fake.pools << fake.pool("primary", "storage/test.sqlite3", "TwinRecord", connected: true)
       fake.pools << fake.pool("primary_replica", "storage/test.sqlite3", "ActiveRecord::Base", connected: true)
-      assert_equal ["TwinRecord (storage/test.sqlite3)"], db.unrouted_pools
+      db.stub(:current_adapter, "postgresql") do
+        assert_equal ["TwinRecord (storage/test.sqlite3)"], db.unrouted_pools
+      end
+      assert_empty db.unrouted_pools, "on a SQLite primary the second class follows the worker copy"
     end
   end
 
@@ -835,7 +1209,38 @@ class RailsWorkerDbTest < Minitest::Test
     with_fake_pools(version: "7.0.8") do |fake, db|
       assert_empty db.unrouted_pools
       fake.pools << fake.pool("inline", "storage/inline.sqlite3", "InlineRecord", connected: false, declared: false)
-      assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+      db.stub(:current_adapter, "postgresql") do
+        assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+      end
+      # Rails 7.0 copies only the primary file group (#626), so a second
+      # class on the primary config of a SQLite app is still listed.
+      fake.pools << fake.pool("primary", "storage/test.sqlite3", "TwinRecord", connected: false)
+      assert_equal ["TwinRecord (storage/test.sqlite3)"], db.unrouted_pools
+
+      # Rails 7.0 does not ask SQLite to read a `file:` name as a URI, so a
+      # memory URI may open a shared file: it stays refused there.
+      memory_uri = fake.pool("mem", "file::memory:", "MemRecord", connected: false, declared: false).db_config
+      assert db.refused_sqlite_pool?(memory_uri)
+      fake.pools.replace([fake.pools.first, fake.pool("mem", "file::memory:", "MemRecord", connected: false, declared: false)])
+      error = assert_raises(RuntimeError) { db.verify_routing!([], [File.expand_path("storage/test.sqlite3")]) }
+      assert_includes error.message, 'or database: ":memory:" for a database in memory'
+      refute db.refused_sqlite_pool?(fake.pool("mem2", ":memory:", "MemRecord", connected: false, declared: false).db_config)
+    end
+  end
+
+  # A declared SQLite file that after_fork routed to this worker's copy is
+  # the worker's own (#332): its pools are on the worker file, not the base.
+  def test_touched_outside_databases_skips_the_routed_sqlite_copies
+    with_fake_pools do |fake, db|
+      cable = fake.pools.find { |p| p.db_config.name == "cable" }
+      assert_equal ["CableRecord (storage/cable.sqlite3)"], db.touched_outside_databases
+
+      cable.db_config.database = "storage/cable-1.sqlite3"
+      db.instance_variable_set(:@routing, [[File.expand_path("storage/cable-1.sqlite3")], []])
+      assert_empty db.touched_outside_databases
+
+      cable.db_config.database = "storage/cable.sqlite3"
+      assert_equal ["CableRecord (storage/cable.sqlite3)"], db.touched_outside_databases, "the base file is not the copy"
     end
   end
 
@@ -877,17 +1282,19 @@ class RailsWorkerDbTest < Minitest::Test
   # connected, queue idle. Yields the fake and RailsWorkerDb. A pool with
   # `declared: false` has no config in config/database.yml.
   def with_fake_pools(version: "7.2.3")
+    db = Mutineer::RailsWorkerDb
+    saved_routing = db.instance_variable_get(:@routing)
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     config = Struct.new(:name, :database, :adapter, :host) do
       def replica? = name.end_with?("_replica")
-      def configuration_hash = { host: host }.compact
+      def configuration_hash = { adapter: adapter, database: database, host: host }.compact
     end
     rails70 = Gem::Version.new(version) < Gem::Version.new("7.1")
     owner = rails70 ? Struct.new(:connection_specification_name) : Struct.new(:connection_name)
     pool_struct = Struct.new(:db_config, :pool_config, :connected) do
       def connected? = connected
     end
-    fake = Struct.new(:pools, :configs).new([], [])
+    fake = Struct.new(:pools, :configs, :config).new([], [], config)
     fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true, adapter: "sqlite3", host: nil|
       db_config = config.new(name, database, adapter, host)
       configs << db_config if declared && configs.none? { |c| c.name == name }
@@ -908,8 +1315,9 @@ class RailsWorkerDbTest < Minitest::Test
     active_record = Module.new.tap { |m| m.const_set(:Base, base) }
     active_record.define_singleton_method(:version) { Gem::Version.new(version) }
     Object.const_set(:ActiveRecord, active_record)
-    yield fake, Mutineer::RailsWorkerDb
+    yield fake, db
   ensure
+    db.instance_variable_set(:@routing, saved_routing)
     Mutineer::RailsWorkerDb.instance_variable_set(:@own_database, nil)
     Mutineer::RailsWorkerDb.instance_variable_set(:@sql_pools, nil)
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
@@ -1599,14 +2007,138 @@ class RailsWorkerDbTest < Minitest::Test
       base = File.join(dir, "test.sqlite3")
       config = sqlite_db_config(base)
       db = Mutineer::RailsWorkerDb
-      db.stub(:available?, true) do
-        db.stub(:current_adapter, "sqlite3") do
-          db.stub(:primary_db_config, config) { db.provision(2) }
-        end
-      end
+      with_sqlite_provision(config) { db.provision(2) }
       out, status = sqlite_lock_probe("#{base}-mutineer.lock")
       assert_equal 0, status.exitstatus, out
       assert_includes out, "shared=0 exclusive=false"
+    end
+  end
+
+  # #332: each worker copies every declared SQLite file, so the run lock
+  # covers each one, with a lock file beside it. Both are held shared after
+  # provision, so worker daemons can join and another run cannot.
+  def test_sqlite_provision_locks_every_declared_file
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      extra = File.join(dir, "extra.sqlite3")
+      primary = SqliteConfig.new("primary", base, "sqlite3")
+      configs = [primary, SqliteConfig.new("extra", extra, "sqlite3"), SqliteConfig.new("extra_alias", extra, "sqlite3")]
+      with_sqlite_provision(primary, configs: configs) { Mutineer::RailsWorkerDb.provision(2) }
+
+      [base, extra].each do |file|
+        out, status = sqlite_lock_probe("#{file}-mutineer.lock")
+        assert_equal 0, status.exitstatus, out
+        assert_includes out, "shared=0 exclusive=false", file
+      end
+      assert_equal [extra], Mutineer::RailsWorkerDb.instance_variable_get(:@sqlite_database_locks).keys
+    end
+  end
+
+  # AE7 in the unit suite: another run that holds the second file's lock
+  # stops this run, and the message names that file.
+  def test_sqlite_provision_stops_when_another_run_holds_a_second_file
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      extra = File.join(dir, "extra.sqlite3")
+      pid = spawn_sqlite_holder("#{extra}-mutineer.lock", File::LOCK_SH)
+      primary = SqliteConfig.new("primary", base, "sqlite3")
+      configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
+      error = assert_raises(RuntimeError) do
+        with_sqlite_provision(primary, configs: configs) { Mutineer::RailsWorkerDb.provision(2) }
+      end
+      assert_equal "another Mutineer run is using #{extra}", error.message
+      assert Mutineer::RailsWorkerDb.provision_wrapped?(error)
+    ensure
+      stop_sqlite_holder(pid)
+    end
+  end
+
+  # A worker daemon takes every lock shared; a mutant fork closes its copies
+  # and never unlocks, so the parent's locks stay held.
+  def test_sqlite_worker_and_fork_keep_every_file_lock
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      extra = File.join(dir, "extra.sqlite3")
+      primary = SqliteConfig.new("primary", base, "sqlite3")
+      configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
+      db = Mutineer::RailsWorkerDb
+      with_sqlite_provision(primary, configs: configs) { db.prepare_worker! }
+      child = fork do
+        db.forget_lock_connection_after_fork!
+        exit!(db.instance_variable_get(:@sqlite_database_locks).nil? ? 0 : 1)
+      end
+      _, status = Process.wait2(child)
+      assert_equal 0, status.exitstatus
+      out, probe = sqlite_lock_probe("#{extra}-mutineer.lock")
+      assert_equal 0, probe.exitstatus, out
+      assert_includes out, "shared=0 exclusive=false"
+    end
+  end
+
+  # Rails 7.0 copies only the primary file group (#626), so it locks only
+  # the primary.
+  def test_sqlite_rails_70_takes_no_lock_for_other_files
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      extra = File.join(dir, "extra.sqlite3")
+      primary = SqliteConfig.new("primary", base, "sqlite3")
+      configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
+      with_sqlite_provision(primary, configs: configs, copies_every: false) { Mutineer::RailsWorkerDb.provision(2) }
+      assert File.exist?("#{base}-mutineer.lock")
+      refute File.exist?("#{extra}-mutineer.lock")
+    end
+  end
+
+  # A SQLite file config that has no `_database=` (a custom config class)
+  # cannot follow a worker copy: the run stops before any copy or mutant,
+  # and the message names the config and its class.
+  def test_a_config_class_without_database_writer_stops_the_routing
+    custom = Struct.new(:name, :database, :adapter).new("archive", "/app/archive.sqlite3", "sqlite3")
+    primary = SqliteConfig.new("primary", "/app/test.sqlite3", "sqlite3")
+    db = Mutineer::RailsWorkerDb
+    db.stub(:test_configs, [primary, custom]) do
+      db.stub(:seed_worker_file, ->(*) { flunk "no copy before the check" }) do
+        [-> { db.verify_configured_pools! }, -> { db.route_sqlite_configs(0, seed: true, shared: [], primary: "/app/test.sqlite3") }].each do |call|
+          error = assert_raises(RuntimeError) { call.call }
+          assert_includes error.message, "archive uses the database config class"
+        end
+      end
+    end
+    assert_equal "/app/test.sqlite3", primary.database, "no config was rewritten"
+  end
+
+  # A missing base file has no rows to copy: the worker starts empty, so
+  # the stale worker file and its WAL and SHM files go. An existing base is
+  # copied instead, and the base is never touched.
+  def test_seed_worker_file_deletes_a_stale_copy_when_the_base_is_missing
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "extra.sqlite3")
+      worker = File.join(dir, "extra-0.sqlite3")
+      ["", "-wal", "-shm"].each { |suffix| File.write("#{worker}#{suffix}", "stale") }
+      File.write(File.join(dir, "keep.sqlite3"), "other")
+      db = Mutineer::RailsWorkerDb
+      db.stub(:seed_from, ->(*) { flunk "nothing to copy" }) { db.seed_worker_file(base, worker) }
+      ["", "-wal", "-shm"].each { |suffix| refute File.exist?("#{worker}#{suffix}"), suffix }
+      assert File.exist?(File.join(dir, "keep.sqlite3"))
+      refute File.exist?(base)
+
+      File.write(base, "rows")
+      copied = nil
+      db.stub(:seed_from, ->(from, to) { copied = [from, to] }) { db.seed_worker_file(base, worker) }
+      assert_equal [base, worker], copied
+    end
+  end
+
+  # A SQLite file in a folder that does not exist yet: Rails would create
+  # the folder on first connect, so the lock creates it too.
+  def test_sqlite_lock_of_a_file_in_a_missing_folder_creates_the_folder
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      extra = File.join(dir, "later", "extra.sqlite3")
+      primary = SqliteConfig.new("primary", base, "sqlite3")
+      configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
+      with_sqlite_provision(primary, configs: configs) { Mutineer::RailsWorkerDb.provision(2) }
+      assert File.exist?("#{extra}-mutineer.lock")
     end
   end
 
@@ -1614,11 +2146,7 @@ class RailsWorkerDbTest < Minitest::Test
     [":memory:", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared"].each do |name|
       config = sqlite_db_config(name)
       db = Mutineer::RailsWorkerDb
-      db.stub(:available?, true) do
-        db.stub(:current_adapter, "sqlite3") do
-          db.stub(:primary_db_config, config) { db.provision(2) }
-        end
-      end
+      with_sqlite_provision(config) { db.provision(2) }
       assert_nil db.instance_variable_get(:@sqlite_lock_file), name
     end
   end
@@ -1628,11 +2156,7 @@ class RailsWorkerDbTest < Minitest::Test
       base = File.join(dir, "test.sqlite3")
       config = sqlite_db_config("file:#{base}?mode=rwc")
       db = Mutineer::RailsWorkerDb
-      db.stub(:available?, true) do
-        db.stub(:current_adapter, "sqlite3") do
-          db.stub(:primary_db_config, config) { db.provision(2) }
-        end
-      end
+      with_sqlite_provision(config) { db.provision(2) }
       out, status = sqlite_lock_probe("#{base}-mutineer.lock")
       assert_equal 0, status.exitstatus, out
       assert_includes out, "shared=0 exclusive=false"
@@ -1646,11 +2170,7 @@ class RailsWorkerDbTest < Minitest::Test
       config = sqlite_db_config("file:#{base}?mode=ro")
       db = Mutineer::RailsWorkerDb
       error = assert_raises(RuntimeError) do
-        db.stub(:available?, true) do
-          db.stub(:current_adapter, "sqlite3") do
-            db.stub(:primary_db_config, config) { db.provision(1) }
-          end
-        end
+        with_sqlite_provision(config) { db.provision(1) }
       end
       assert_equal "another Mutineer run is using #{base}", error.message
       assert db.provision_wrapped?(error)
@@ -1662,6 +2182,24 @@ class RailsWorkerDbTest < Minitest::Test
   # A stand-in for an ActiveRecord SQLite config with this database name.
   def sqlite_db_config(database)
     Struct.new(:adapter, :database).new("sqlite3", database)
+  end
+
+  # Run a SQLite provision with `primary` as the primary config and
+  # `configs` as the test environment. The pool check of #332 has its own
+  # tests, so it is skipped here.
+  def with_sqlite_provision(primary, configs: [primary], copies_every: true, &block)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:available?, true) do
+      db.stub(:current_adapter, "sqlite3") do
+        db.stub(:primary_db_config, primary) do
+          db.stub(:test_configs, configs) do
+            db.stub(:verify_configured_pools!, nil) do
+              db.stub(:copies_every_sqlite_file?, copies_every, &block)
+            end
+          end
+        end
+      end
+    end
   end
 
   # Start a plain Ruby process that holds `mode` on `lock_path` until stopped.

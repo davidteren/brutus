@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
+require "fileutils"
 require "uri"
 require_relative "redaction"
 
@@ -298,13 +299,17 @@ module Mutineer
     # @param slots [Integer] how many worker slots to create (0..slots-1).
     # @return [void]
     # @raise [NotImplementedError] for an adapter other than SQLite, Postgres, or MySQL.
-    # @raise [RuntimeError] when the copy cannot be made, or another run holds the lock.
+    # @raise [RuntimeError] when the copy cannot be made, or another run holds the lock,
+    #   or (on a SQLite primary) a registered SQLite pool is an inline hash or a
+    #   `file:` name, or a SQLite file config has a class with no `_database=`,
+    #   so no worker can copy it (#332).
     def self.provision(slots)
       return unless available?
 
       count = Integer(slots)
       return if count < 1
       if sqlite_adapter?(current_adapter)
+        verify_configured_pools!
         provision_sqlite
         return
       end
@@ -336,7 +341,41 @@ module Mutineer
 
       lock = "#{base}#{SQLITE_LOCK_SUFFIX}"
       hold_sqlite_lock(lock, base, shared: false)
+      hold_sqlite_database_locks(base, shared: false)
+      hold_sqlite_database_locks(base, shared: true)
       hold_sqlite_lock(lock, base, shared: true)
+    end
+
+    # Take the run lock of every other SQLite file database of the test
+    # environment, beside the primary's lock (#332). Each worker copies those
+    # files, so two runs that name one file would share its worker copies.
+    # Each file has its own `<file>-mutineer.lock`, opened once and kept, so a
+    # change from exclusive to shared happens on one open file, as for the
+    # primary. The lock also covers a file in `shared_databases`: the first
+    # daemon does not get those names. shortcut: two runs that share only
+    # such a file cannot run together, #626.
+    #
+    # @param primary [String] the primary's file. {hold_sqlite_lock} holds its lock.
+    # @param shared [Boolean] a shared lock when true, an exclusive one when false.
+    # @return [void]
+    # @raise [RuntimeError] when another run holds a conflicting lock.
+    # @raise [SystemCallError] when a lock file cannot be opened.
+    def self.hold_sqlite_database_locks(primary, shared:)
+      return unless copies_every_sqlite_file?
+
+      @sqlite_database_locks ||= {}
+      files = declared_sqlite_files
+      # One lock per physical file, as route_sqlite_configs groups them.
+      primary_identity = database_file_identity(primary)
+      files = files.uniq { |file| database_file_identity(file) }.reject { |file| database_file_identity(file) == primary_identity }
+      files.each do |file|
+        # Rails creates a missing folder on first connect; the lock needs it first.
+        FileUtils.mkdir_p(File.dirname(file))
+        lock = (@sqlite_database_locks[file] ||= File.open("#{file}#{SQLITE_LOCK_SUFFIX}", File::RDONLY | File::CREAT, 0o644))
+        next if lock.flock((shared ? File::LOCK_SH : File::LOCK_EX) | File::LOCK_NB)
+
+        raise "another Mutineer run is using #{file}"
+      end
     end
 
     # Take the shared run lock. Worker daemons call this at boot. They do not
@@ -390,6 +429,7 @@ module Mutineer
       return unless base
 
       hold_sqlite_lock("#{base}#{SQLITE_LOCK_SUFFIX}", base, shared: true)
+      hold_sqlite_database_locks(base, shared: true)
     end
 
     # Point this process at one worker database. Postgres and MySQL only connect.
@@ -401,19 +441,36 @@ module Mutineer
       ActiveRecord::Base.establish_connection(worker_db_config(slot))
     end
 
-    # The database config names the test environment declares, and the one
-    # each worker copies (the config `ActiveRecord::Base` uses). The tool
-    # counts the names that `shared_databases` does not list: more than one
-    # means the run must use a single worker.
+    # The database config names the test environment declares, the primary
+    # (the config `ActiveRecord::Base` uses), and the names each worker copies.
+    # On a SQLite primary (Rails 7.1 or later), each worker copies every file database.
+    # On Postgres and MySQL, it copies only the primary. The tool counts the names that are neither
+    # copied nor in `shared_databases`: any such name means one worker.
     #
     # A config with `database_tasks: false` counts: workers would share it like
     # any other. A replica does not, as before: it reads another config's database.
     # No rescue: a failure must reach the tool, which then keeps one worker.
     #
-    # @return [Hash{String => Object}] "names" (Array<String>) and "primary" (String).
+    # @return [Hash{String => Object}] "names" (Array<String>), "primary"
+    #   (String), and "copied" (Array<String>).
     def self.database_names
-      names = test_configs.reject(&:replica?).map(&:name)
-      { "names" => names, "primary" => primary_database_name }
+      configs = test_configs.reject(&:replica?)
+      primary = primary_database_name
+      copied  = [primary]
+      # Keep Rails 7.0's conservative one-worker policy for several databases (#626).
+      # A file in `shared_databases` is listed here too; the tool takes those
+      # names out, and the workers keep it on its base file.
+      copied |= configs.select { |c| sqlite_file_config?(c) }.map(&:name) if copies_every_sqlite_file?
+      { "names" => configs.map(&:name), "primary" => primary, "copied" => copied }
+    end
+
+    # True when each worker copies every SQLite file database, not only the
+    # primary: a SQLite primary on Rails 7.1 or later (#332). The SQLite pool
+    # checks of {verify_routing!} run on a SQLite primary only.
+    #
+    # @return [Boolean]
+    def self.copies_every_sqlite_file?
+      sqlite_adapter?(current_adapter) && ActiveRecord.version >= Gem::Version.new("7.1")
     end
 
     # Labels of the registered pools that a worker cannot point at its own
@@ -424,7 +481,9 @@ module Mutineer
     # hides a password in it before it prints the label. A pool of
     # `ActiveRecord::Base` in another role is not listed: a replica of the
     # primary is not used in a transactional test, and
-    # {touched_outside_databases} scores a fork that used one.
+    # {touched_outside_databases} scores a fork that used one. On a SQLite
+    # primary, a pool that follows the worker copy is not listed, and neither
+    # is a SQLite pool the run refuses at {provision} (#332).
     #
     # No rescue: the daemon reports a failure, and the tool then keeps one worker.
     #
@@ -437,10 +496,39 @@ module Mutineer
       declared = test_configs.map { |config| database_key(config) }
       all_pools.filter_map do |pool|
         next if pool_owner(pool) == "ActiveRecord::Base" || private_database?(pool.db_config)
+        next if follows_worker_copy?(pool.db_config) || refused_sqlite_pool?(pool.db_config)
 
         key = database_key(pool.db_config)
         "#{pool_owner(pool)} (#{pool.db_config.database})" if key == primary || !declared.include?(key)
       end.uniq
+    end
+
+    # True when {route_sqlite_configs} points this config at the worker's
+    # copy: a declared SQLite file config, when each worker copies every
+    # SQLite file. It rewrites the config in place, so every pool built from
+    # it follows, also a second class on the primary config (#332).
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.follows_worker_copy?(config)
+      copies_every_sqlite_file? && sqlite_file_config?(config) && test_configs.include?(config)
+    end
+
+    # True for a SQLite pool that {verify_configured_pools!} refuses on a
+    # SQLite primary: an inline hash, or a `file:` name. The run then stops
+    # with that message, so the inventory does not also warn about one
+    # worker for the same pool (#332).
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.refused_sqlite_pool?(config)
+      return false unless sqlite_adapter?(current_adapter) && sqlite_adapter?(config.adapter.to_s)
+      uri = config.database.to_s.start_with?("file:")
+      # Rails 7.1 opens SQLite names as URIs. Before that a memory URI can
+      # open a plain file every worker shares, so it stays refused there.
+      return false if private_database?(config) && (!uri || copies_every_sqlite_file?)
+
+      uri || !test_configs.include?(config)
     end
 
     # Every registered pool, in every role. Rails 7.0 lists every pool for a
@@ -483,10 +571,13 @@ module Mutineer
       return [] unless available?
 
       own = @own_database || database_key(primary_db_config)
+      copies = Array(@routing&.first)
       used = all_pools.select(&:connected?) | (@sql_pools&.keys || [])
       used.filter_map do |pool|
         config = pool.db_config
         next if private_database?(config)
+        # A SQLite file this fork routed to its own copy (#332) is its own too.
+        next if sqlite_file_config?(config) && copies.include?(sqlite_file(config))
 
         "#{pool_owner(pool)} (#{config.database})" unless database_key(config) == own
       end.uniq
@@ -546,16 +637,26 @@ module Mutineer
     # {touched_outside_databases} still knows it when a test later connects
     # `ActiveRecord::Base` somewhere else.
     #
-    # SQLite with `seed: true` copies the base file first, then loads `schema.rb`
-    # only when the copy differs from that file. Postgres and MySQL ignore `seed`
-    # and the schema path: the slot was copied at {provision}, and loading
-    # `schema.rb` again would drop those rows.
+    # SQLite gives the worker its own copy of every test database file on
+    # Rails 7.1 or later (see {route_sqlite_configs}). Rails 7.0 copies only
+    # the primary file group and keeps other files on their serial base paths.
+    # With `seed: true` it copies each base file first, then loads the primary's
+    # `schema.rb` only when the copy differs from that file, and each other
+    # database's schema file only when its copy is out of date. Postgres and
+    # MySQL ignore `seed`, the schema path, and `shared`: the slot was copied at
+    # {provision}, and loading `schema.rb` again would drop those rows.
     #
     # @param worker [Integer] the worker slot index.
     # @param schema_path [String, nil] the app's Ruby schema file ({ruby_schema_path}), or nil to skip.
-    # @param seed [Boolean] copy the base SQLite file into the worker file first.
+    # @param seed [Boolean] copy each base SQLite file into its worker file first.
+    # @param shared [Array<String>] SQLite config names the workers share
+    #   (`shared_databases`). They keep the base file.
     # @return [void]
-    def self.after_fork(worker, schema_path = nil, seed: false)
+    # @raise [NotImplementedError] when the primary is not a SQLite file (in memory,
+    #   a `file:` URI, or blank): {route_sqlite_configs} could not copy it.
+    # @raise [RuntimeError] when a pool still points at a base file (see {verify_routing!}).
+    def self.after_fork(worker, schema_path = nil, seed: false, shared: [])
+      @routing = nil
       return unless available?
 
       forget_lock_connection_after_fork!
@@ -566,28 +667,274 @@ module Mutineer
         return
       end
 
-      config = worker_db_config(worker)
-      base   = ActiveRecord::Base.connection.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'") if seed
-      ActiveRecord::Base.establish_connection(config)
-      seed_from(base) if seed
+      primary = ActiveRecord::Base.connection_db_config
+      unless sqlite_file_config?(primary)
+        raise NotImplementedError,
+              "worker-DB isolation needs a SQLite database file (got #{primary.database.inspect})."
+      end
+
+      @routing = route_sqlite_configs(worker, seed: seed, shared: shared, primary: sqlite_file(primary),
+                                      copy_all: copies_every_sqlite_file?)
+      verify_routing!(*@routing)
       load_schema(schema_path) if schema_path && !schema_current?(schema_path)
+      load_other_schemas(primary, routed: @routing.first) if seed
+      verify_routing!(*@routing)
       verify_connection!
       @own_database = database_key(primary_db_config)
     end
 
-    # Copy the base test database file into the worker database this fork is
-    # now connected to, with the SQLite online backup API: one consistent
-    # snapshot of the committed data (WAL included) that replaces whatever the
-    # worker file held (an earlier run, or a copy a timeout interrupted). Both
-    # ends are files SQLite itself opened, so no path rules are re-derived here.
+    # Run the routing check again after the tests. A pool that a test or an
+    # autoloaded model opened after {after_fork} (an inline
+    # `establish_connection` hash) then also fails the mutant with `error`.
+    # Runs on a SQLite primary only: {after_fork} sets no routing on Postgres
+    # or MySQL, where {touched_outside_databases} covers such a pool.
     #
-    # @param base_file [String] the base database file, from `pragma_database_list`.
     # @return [void]
-    def self.seed_from(base_file)
+    # @raise [RuntimeError] when a pool points at a base file every worker shares.
+    def self.recheck_routing!
+      verify_routing!(*@routing) if @routing
+    end
+
+    # Check boot-registered SQLite pools before provisioning or coverage clean
+    # checks, on a SQLite primary ({provision} calls it there only). Declared
+    # files may still use their base paths in this parent.
+    # An unsupported pool must report its routing cause before a cached clean
+    # check can mistake the setup exception for a test failure.
+    #
+    # @return [void]
+    # @raise [RuntimeError] when a SQLite pool cannot be isolated.
+    def self.verify_configured_pools!
+      check_rewritable!(test_configs.select { |config| sqlite_file_config?(config) })
+      verify_routing!([], declared_sqlite_files)
+    end
+
+    # Stop when a SQLite file config cannot be pointed at a worker copy:
+    # {route_sqlite_configs} rewrites each one with `_database=`, which
+    # Rails' HashConfig (and UrlConfig) has, but another config class may not.
+    # A loud stop before any mutant, never a config left on the shared file.
+    #
+    # @param configs [Array<ActiveRecord::DatabaseConfigurations::DatabaseConfig>]
+    # @return [void]
+    # @raise [RuntimeError] naming the config and its class.
+    def self.check_rewritable!(configs)
+      config = configs.find { |c| !c.respond_to?(:_database=) }
+      return unless config
+
+      raise "#{config.name} uses the database config class #{config.class}, which Mutineer cannot point at a " \
+            "worker copy. Use a plain hash or URL entry in config/database.yml."
+    end
+
+    # Absolute paths of the plain SQLite file configs of the test environment:
+    # the files {route_sqlite_configs} routes, {verify_configured_pools!}
+    # checks and {hold_sqlite_database_locks} locks.
+    #
+    # @return [Array<String>]
+    def self.declared_sqlite_files
+      test_configs.select { |config| sqlite_file_config?(config) }.map { |config| sqlite_file(config) }
+    end
+
+    # Point every SQLite file config of the test environment at this worker's
+    # copy. Each DatabaseConfig is rewritten in place (`_database=`), so every
+    # pool resolved from `configurations` follows: `ActiveRecord::Base` and each
+    # `connects_to` class. Rails discards inherited pools after a fork, and a
+    # new pool opens connections from its config's current hash. Runs only in
+    # a fork child, so the daemon keeps the base names for the next fork.
+    #
+    # A replica that names the same file as its primary gets the same worker
+    # file. A config named in `shared`, and any config on the same file, keeps
+    # the base file, except the primary's file: every worker always copies it.
+    # Shared aliases use one base path so the shared-connection check sees them.
+    #
+    # @param worker [Integer] the worker slot index.
+    # @param seed [Boolean] copy each base file into its worker file first.
+    # @param shared [Array<String>] config names that keep the base file.
+    # @param primary [String, nil] the primary's absolute file, never kept.
+    # @param copy_all [Boolean] copy independent files; false keeps the Rails 7.0 serial fallback (#626).
+    # @return [Array(Array<String>, Array<String>)] the worker files, and the
+    #   base files kept for `shared` or the Rails 7.0 serial fallback.
+    # @raise [RuntimeError] when a worker file aliases a base file or another worker file.
+    def self.route_sqlite_configs(worker, seed:, shared:, primary: nil, copy_all: true)
+      configs = test_configs.select { |c| sqlite_file_config?(c) }
+      check_rewritable!(configs)
+      groups = configs.group_by { |config| database_file_identity(sqlite_file(config)) }
+      primary_key = database_file_identity(primary) if primary
+      routed = {}
+      kept = {}
+      groups.each do |identity, aliases|
+        shared_config = if identity != primary_key
+                          copy_all ? aliases.find { |config| shared.include?(config.name) } : aliases.first
+                        end
+        if shared_config
+          kept[identity] = sqlite_file(shared_config)
+        else
+          routed[identity] = worker_database_path(sqlite_file(aliases.first), worker)
+        end
+      end
+
+      # Validate every destination before any backup or deletion can touch it.
+      destinations = {}
+      routed.each_value do |file|
+        identity = database_file_identity(file)
+        if groups.key?(identity)
+          raise "worker file #{file} is also the base file of a test database; rename one of them"
+        end
+        if destinations.key?(identity)
+          raise "worker files #{destinations.fetch(identity)} and #{file} use the same file; rename one of them"
+        end
+        destinations[identity] = file
+      end
+      routed.each do |identity, file|
+        seed_worker_file(sqlite_file(groups.fetch(identity).first), file) if seed
+      end
+      groups.each do |identity, aliases|
+        file = routed[identity] || kept.fetch(identity)
+        aliases.each { |config| config._database = file }
+      end
+      [routed.values, kept.values]
+    end
+
+    # Identity of an existing file, including hard links. A missing file uses
+    # its canonical path so aliases are detected before schema loading creates it.
+    #
+    # @param file [String] absolute database path.
+    # @return [Array<Symbol, Integer, String>]
+    def self.database_file_identity(file)
+      stat = File.stat(file)
+      [:file, stat.dev, stat.ino]
+    rescue Errno::ENOENT
+      [:path, canonical_database_path(file)]
+    end
+
+    # Resolve existing symlinks, preserving missing path components after the
+    # nearest existing parent directory.
+    #
+    # @param file [String] absolute database path.
+    # @return [String]
+    def self.canonical_database_path(file)
+      File.realdirpath(file)
+    rescue Errno::ENOENT
+      File.join(canonical_database_path(File.dirname(file)), File.basename(file))
+    end
+
+    # Copy `base` into `file`. When the base file does not exist yet (Rails
+    # creates a SQLite file on first connect), delete the worker file instead,
+    # so the worker starts from an empty database, not an old run's rows.
+    #
+    # @param base [String] the base database file.
+    # @param file [String] the worker database file.
+    # @return [void]
+    def self.seed_worker_file(base, file)
+      if File.exist?(base)
+        seed_from(base, file)
+      else
+        ["", "-wal", "-shm"].each { |suffix| File.delete("#{file}#{suffix}") if File.exist?("#{file}#{suffix}") }
+      end
+    end
+
+    # Load one schema for each SQLite file other than the primary file
+    # when its worker copy is out of date. Rails' DatabaseTasks picks each
+    # config's own file (`db/<name>_schema.rb` by default) and skips a config
+    # with no file. Physical aliases must agree on their existing schema dumps;
+    # conflicting dumps raise before any secondary schema loads. Shared base
+    # files are never loaded. No purge: the schema
+    # loads over the copy, so tables a --require file wrote at boot survive
+    # (#222). Rails 7.1 names its helper for connections, not pools. Older
+    # versions with neither helper use the copy as it is.
+    #
+    # @param primary [ActiveRecord::DatabaseConfigurations::DatabaseConfig] the
+    #   config `ActiveRecord::Base` uses. {load_schema} covers it.
+    # @param routed [Array<String>] the worker files, excluding shared bases.
+    # @raise [RuntimeError] when physical aliases use conflicting schema dumps.
+    # @return [void]
+    def self.load_other_schemas(primary, routed:)
+      tasks = ActiveRecord::Tasks::DatabaseTasks
+      helper = %i[with_temporary_pool_for_each with_temporary_connection_for_each].find { |name| tasks.respond_to?(name) }
+      return unless helper
+
+      groups = test_configs.select do |config|
+        !config.replica? && config.database_tasks? && sqlite_file_config?(config) && routed.include?(sqlite_file(config))
+      end.group_by { |config| database_file_identity(sqlite_file(config)) }
+      groups.delete(database_file_identity(sqlite_file(primary)))
+      # Validate all groups before loading any schema, so a later conflict
+      # cannot leave earlier secondary copies changed.
+      schemas = groups.values.filter_map do |configs|
+        dumps = configs.filter_map do |config|
+          path = tasks.schema_dump_path(config)
+          [config, path] if path && File.file?(path)
+        end
+        if dumps.map { |_config, path| Digest::SHA1.file(path).hexdigest }.uniq.size > 1
+          raise "SQLite aliases #{configs.map(&:name).join(', ')} use conflicting schema dumps; " \
+                "configure one schema for their shared file"
+        end
+        dumps.first&.first
+      end
+      schemas.each do |config|
+        tasks.public_send(helper, env: config.env_name, name: config.name) do
+          tasks.load_schema(config) unless tasks.schema_up_to_date?(config)
+        end
+      end
+    end
+
+    # Check every pool on a SQLite file, then confirm each routed pool's
+    # connection really opened the worker file. A pool built from an inline
+    # `establish_connection` hash is not in `configurations`, so
+    # {route_sqlite_configs} cannot rewrite it: it would
+    # still use the base file that every worker shares. That raises here, and
+    # the mutant scores `error`. Shared pools get no round-trip, so the
+    # `shared_databases` check does not see a connection the tool opened.
+    #
+    # @param routed [Array<String>] the worker files.
+    # @param kept [Array<String>] the base files kept for shared or serial use.
+    # @return [void]
+    # @raise [RuntimeError] when a SQLite pool is undeclared or points at a file that is neither.
+    def self.verify_routing!(routed, kept)
+      all_pools.each do |pool|
+        config = pool.db_config
+        if refused_sqlite_pool?(config)
+          if config.database.to_s.start_with?("file:")
+            fix = if private_database?(config)
+                    "Rails before 7.1 may open it as a plain file. Use a plain file path, " \
+                      "or database: \":memory:\" for a database in memory."
+                  elsif test_configs.include?(config)
+                    "Change its database: value in config/database.yml to a plain file path."
+                  else
+                    "Declare a plain database file path in config/database.yml and use its name in establish_connection(:name)."
+                  end
+            raise "#{pool_owner(pool)} uses a SQLite file: URI, which cannot be copied per worker. #{fix}"
+          end
+          raise "#{pool_owner(pool)} uses an inline SQLite database #{config.database.inspect}, which cannot be copied per worker. " \
+                "Declare a plain database file path in config/database.yml, then replace the inline hash with establish_connection(:name)."
+        end
+        next unless sqlite_file_config?(config)
+
+        file = sqlite_file(config)
+        next if kept.include?(file)
+        unless routed.include?(file)
+          raise "#{config.name} still uses #{file}, which every worker shares. " \
+                "Mutineer copies only databases in config/database.yml, not an inline establish_connection hash."
+        end
+
+        # Ask SQLite which file the connection opened: a connection opened
+        # before the config was rewritten would still be on the base file.
+        opened = pool.with_connection { |conn| conn.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'") }
+        raise "#{config.name} is connected to #{opened}, not its worker file #{file}" unless File.identical?(opened.to_s, file)
+      end
+    end
+
+    # Copy a base SQLite file into a worker file with the SQLite online backup
+    # API: one consistent snapshot of the committed data (WAL included) that
+    # replaces whatever the worker file held (an earlier run, or a copy a
+    # timeout interrupted).
+    #
+    # @param base_file [String] the base database file.
+    # @param dest_file [String] the worker database file.
+    # @return [void]
+    def self.seed_from(base_file, dest_file)
       codes  = SQLite3::Constants::ErrorCode
       source = SQLite3::Database.new(base_file, readonly: true)
       source.busy_timeout = 5000
-      backup = SQLite3::Backup.new(ActiveRecord::Base.connection.raw_connection, "main", source, "main")
+      dest   = SQLite3::Database.new(dest_file)
+      backup = SQLite3::Backup.new(dest, "main", source, "main")
       # Another worker's process can hold a lock on the base file for a moment;
       # BUSY/LOCKED steps are retried for up to 5 seconds, then the copy fails
       # with a message that names the database (scored `error`).
@@ -601,6 +948,7 @@ module Mutineer
     ensure
       backup&.finish
       source&.close
+      dest&.close
     end
 
     # True when the current database already holds the schema that `schema.rb`
@@ -684,18 +1032,29 @@ module Mutineer
       return [] if shared.empty? || !available?
 
       shared &= database_names["names"]
-      return [] if shared.empty?
+      copied = Array(@routing&.first).map { |file| database_file_identity(file) }
+      configs = test_configs.select { |config| shared.include?(config.name) && config.database }
+      configs.reject! { |config| sqlite_file_config?(config) && copied.include?(database_file_identity(sqlite_file(config))) }
+      shared_names = configs.map(&:name)
+      return [] if shared_names.empty?
+
       # Rails 7.0 reads `:all` below as a role name and lists no pool, so the
       # check would always pass. Fail every mutant instead of trusting it.
       raise "shared_databases needs Rails 7.1 or later" if ActiveRecord.version < Gem::Version.new("7.1")
 
+      shared_key = lambda do |config|
+        sqlite_file_config?(config) ? database_file_identity(sqlite_file(config)) : config.database
+      end
+      by_database = configs.to_h { |config| [shared_key.call(config), config.name] }
       pools = ActiveRecord::Base.connection_handler.connection_pool_list(:all)
-      owners = pools.filter_map { |p| [pool_owner(p), p.db_config.name] if shared.include?(p.db_config.name) }.to_h
-      by_database = test_configs.filter_map { |c| [c.database, c.name] if shared.include?(c.name) && c.database }.to_h
+      owners = pools.filter_map { |p| [pool_owner(p), p.db_config.name] if shared_names.include?(p.db_config.name) }.to_h
       used = pools.select(&:connected?) | (@sql_pools&.keys || [])
       used.filter_map do |pool|
         config = pool.db_config
-        shared.include?(config.name) ? config.name : owners[pool_owner(pool)] || by_database[config.database]
+        # A file this fork copied (a replica on its own file) is its own (#332).
+        next if sqlite_file_config?(config) && copied.include?(database_file_identity(sqlite_file(config)))
+
+        shared_names.include?(config.name) ? config.name : owners[pool_owner(pool)] || by_database[shared_key.call(config)]
       end.uniq
     end
 
@@ -1356,7 +1715,7 @@ module Mutineer
 
     # The child inherited the parent's lock session. Drop the Ruby wrapper
     # without sending a disconnect, so the parent's locks stay held.
-    # Close the SQLite lock file when it is open. Never unlock it.
+    # Close the SQLite lock files when they are open. Never unlock them.
     # A second call in this process does nothing for that file.
     # Clearing the held-name list stops the child from sending RELEASE_LOCK
     # on that shared session.
@@ -1366,6 +1725,9 @@ module Mutineer
       file = @sqlite_lock_file
       @sqlite_lock_file = nil
       file.close if file && !file.closed?
+      database_locks = @sqlite_database_locks
+      @sqlite_database_locks = nil
+      database_locks&.each_value { |lock| lock.close unless lock.closed? }
 
       @mysql_held_locks = []
       conn = @lock_connection

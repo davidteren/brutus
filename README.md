@@ -84,23 +84,29 @@ In the Status column, `supported` means parallel runs work and `serial only` run
 | 3.4 or later | MySQL 9 or later | Minitest | not tested | not tested |
 | 3.4 or later | SQLite in memory | Minitest | not supported | serial only |
 | 3.4 or later | SQLite in memory | RSpec | not supported | serial only |
-| 3.4 or later | more than one database | Minitest | one worker | serial only |
-| 3.4 or later | more than one database, Rails 7.1 or later, the extra ones in `shared_databases` | Minitest | supported with `--daemon` | supported, unless the test environment registers a pool for a shared database |
+| 3.4 or later | more than one database, all SQLite files | Minitest | supported with `--daemon` on Rails 7.1 or later | supported |
+| 3.4 or later | more than one database, with an extra one that no worker copies (a Postgres or MySQL primary, a database that is not a SQLite file, or Rails 7.0) outside `shared_databases` | Minitest | one worker | serial only |
+| 3.4 or later | more than one database, the extra ones in `shared_databases` (`.mutineer.yml` only) | Minitest | supported with `--daemon` on Rails 7.1 or later | supported, unless the test environment registers a pool for a shared database, or a test runs SQL on one (each such mutant scores `error`) |
 | 3.4 or later | more than one database | RSpec | not supported | serial only |
 
 This matrix is for a Rails app on Ruby 3.4 or later. A plain Ruby project
 with no database runs in parallel with either framework.
 `not supported` means `--daemon` cannot run that cell; `not tested` means no CI
-job runs it. SQLite file means a database file, not `:memory:`.
+job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `file:` URI.
 
 - `--rails` without `--daemon` is serial on every row. `--daemon` is Minitest only.
 - MySQL older than 8.0 stops `--daemon`. MariaDB and MySQL 9 or later warn and run.
-- An app with more than one database runs one worker: `--daemon` isolates only the primary connection.
-  On Rails 7.1 or later, list the databases your tests never use in `shared_databases`, and the workers
+- On Rails 7.1 or later, an app whose test databases are all SQLite files runs in parallel: each worker
+  copies every SQLite file except those in `shared_databases`. CI tests that row.
+- On Postgres and MySQL, `--daemon` isolates only the primary connection, so an extra database outside
+  `shared_databases` means one worker. On Rails 7.0, any extra database outside `shared_databases` means one worker.
+- On Rails 7.1 or later, list the databases your tests never use in `shared_databases`, and the workers
   run in parallel. CI tests that row on SQLite. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database).
   A connection that is not in `config/database.yml` (an inline `establish_connection`), or a second class on the
   primary database, also gives one worker when the app registers it at boot. When a test first opens it in a
-  parallel run, the mutants whose tests open it score `error`.
+  parallel run, the mutants whose tests open it score `error`. On a SQLite primary, an inline SQLite connection to a
+  file, or a disk `file:` name, stops the run instead when registered at boot, and scores `error` when a test opens it and it is still registered when the tests end, also with
+  one worker; a second class on the primary follows the worker copy on Rails 7.1 or later.
 - Postgres worker databases are copied once at the start; MySQL 8 worker databases are created then and the rows copied.
 - A test that commits rows outside a transaction leaves them in that worker's
   database, and the next mutant on that worker sees them. Rails parallel tests have the same limit.

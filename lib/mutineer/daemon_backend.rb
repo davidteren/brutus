@@ -219,7 +219,8 @@ module Mutineer
     end
 
     # The worker count once the booted app's databases are known. Each worker
-    # copies only the primary database, so a second database forces one worker
+    # copies the databases in "copied" (every SQLite file database on a SQLite
+    # primary with Rails 7.1 or later, else only the primary). Any other database forces one worker
     # unless `shared_databases` lists it. Listing the primary is a config error.
     # A failed lookup also forces one worker: a database nobody counted must
     # never be shared by accident. So does a registered pool that no worker
@@ -228,9 +229,9 @@ module Mutineer
     # shared names, uncopied databases.
     #
     # @param databases [Hash, nil] the daemon's report: "names", "primary" and
-    #   "unrouted" (labels; a report without the key counts as none), or
-    #   "error" (with "primary" when it resolves). nil when the app has no
-    #   worker-DB adapter.
+    #   "copied", "unrouted" (labels; a report without the key counts as
+    #   none), or "error" (with "primary" when it resolves). nil when the app
+    #   has no worker-DB adapter.
     # @param shared [Array<String>] the `shared_databases` config names.
     # @param worker_count [Integer] the workers requested.
     # @return [Integer] the workers to start.
@@ -272,13 +273,15 @@ module Mutineer
              "This app has #{names.join(", ")}."
       end
 
-      unshared = names - shared
-      return worker_count unless unshared.size > 1 && worker_count > 1
+      copied = Array(databases["copied"] || [primary])
+      uncopied = names - shared - copied
+      return worker_count unless uncopied.any? && worker_count > 1
 
       outside = shared.empty? ? "" : " outside shared_databases"
-      warn "[mutineer] this app has #{unshared.size} databases#{outside}; Mutineer runs one worker. " \
-           "Parallel runs support one database. To run in parallel, list each one " \
-           "your tests never use under shared_databases (Rails 7.1 or later): #{(unshared - [primary]).join(", ")}."
+      warn "[mutineer] each worker copies only #{(copied - shared).join(", ")}; this app also has " \
+           "#{uncopied.join(", ")}#{outside}. Mutineer runs one worker. When the primary is SQLite, parallel workers copy " \
+           "SQLite file databases on Rails 7.1 or later; otherwise they copy only the primary. To run in parallel, list each one " \
+           "your tests never use under shared_databases (Rails 7.1 or later): #{uncopied.join(", ")}."
       1
     end
 

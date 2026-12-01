@@ -170,6 +170,12 @@ Where it prints no warning, the item says documented only.
   The same connection first used in a test scores that mutant `error` (#337).
   With `--threshold`, that run can exit 1 where 1.x exited 0.
   A `--daemon --boot` run without `--rails` routes no database and runs no check, in 1.x and 2.0 (#625).
+- **On a SQLite primary, each worker copies every SQLite database, and the run refuses a SQLite connection it cannot copy.** Documented only.
+  In 1.x each worker copies only the primary, so an app with a second SQLite database runs one worker unless `shared_databases` lists it.
+  In 2.0, on Rails 7.1 or later, each worker copies every SQLite file database in `config/database.yml` that `shared_databases` does not list, and the run lock covers each declared SQLite file (#332).
+  On a SQLite primary, on any Rails version, an inline SQLite connection to a file, or a `file:` name for a file, registered at boot then stops the run before any mutant.
+  The same connection first opened in a test, and still registered when its tests end, scores that mutant `error`, also with one worker. A connection in memory is not refused, except a memory URI (`file::memory:`) on Rails 7.0.
+  On a PostgreSQL or MySQL primary nothing changes here. Limits: #626.
 
 ## Release rhythm
 

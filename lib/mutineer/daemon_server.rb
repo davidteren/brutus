@@ -44,7 +44,8 @@ module Mutineer
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
   #               baseline, which the cache does not count as changed files, #595)
-  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","unrouted":[]}}
+  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","copied":["primary"],"unrouted":[]}}
+  #              ("copied" names the configs each worker may copy: every SQLite file database on a SQLite primary with Rails 7.1 or later, else the primary; a name in shared_databases stays on its base file, #332)
   #              ("unrouted" labels each registered pool that a worker cannot point at its own copy, #337)
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
   #              (or {"ready":false,"error":"..."} then exit)
@@ -458,7 +459,9 @@ module Mutineer
               close_protocol
               # Route THIS fork at its own worker database before any test loads.
               # A routing failure raises here and is scored `error`, never a false verdict.
-              @worker_db&.after_fork(worker, first_use ? @schema_path : nil, seed: first_use)
+              # SQLite databases in shared_databases keep the base file.
+              @worker_db&.after_fork(worker, first_use ? @schema_path : nil,
+                                     seed: first_use, shared: Array(@shared_databases))
               apply_payload(req["payload"])
               # A reload can run the probed expression while the file loads.
               # Drop that write before tests, matching the in-process child (#345).
@@ -472,6 +475,7 @@ module Mutineer
                 @worker_db.watch_sql
               end
               result = run_tests(Array(req["tests"]))
+              @worker_db&.recheck_routing!
               check_shared_databases!
               check_outside_databases!
               result

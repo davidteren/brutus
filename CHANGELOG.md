@@ -43,8 +43,8 @@ All notable changes to this project are documented here. The format is based on
 ### Changed
 
 - **Breaking: a parallel `--rails --daemon` worker gives no verdict when its tests
-  used a database outside its own copy (#337).** Each worker copies only the
-  primary database. A connection that is not in `config/database.yml` (an
+  used a database outside its own copy (#337).** Each worker copies the
+  primary database (on a SQLite primary with Rails 7.1 or later, every declared SQLite file, #332). A connection that is not in `config/database.yml` (an
   inline `establish_connection` hash or URL), or a second class connected to
   the primary, stayed on the one base database that every worker shares. On
   the fixture app such a pool turned 4 survivors at `--jobs 1` into 2 killed
@@ -67,6 +67,40 @@ All notable changes to this project are documented here. The format is based on
   database, so each parallel mutant scores `error` until eager load is on
   (#621); a `--daemon --boot` run without `--rails` routes no database and
   runs no check (#625).
+- **Breaking: on a SQLite primary, each `--daemon` worker copies every SQLite
+  database, and the run refuses a SQLite connection it cannot copy (#332).**
+  On Rails 7.1 or later, when the primary is SQLite, each worker copies every
+  SQLite file database in `config/database.yml`, except one that
+  `shared_databases` lists (`storage/cable.sqlite3` becomes
+  `storage/cable-0.sqlite3` for worker 0). An app whose test databases are all
+  SQLite files, such as a Rails 8 app with a Solid Cable or Solid Queue
+  database in test, now runs `--jobs N` in parallel with no `shared_databases`
+  entry. Before, it ran one worker. A secondary copy loads its configured
+  schema dump when it is out of date. Physical aliases of one file share one
+  copy, and aliases with conflicting schema dumps stop before any secondary
+  schema loads. The run lock now covers each of those files too: each one gets
+  a `<file>-mutineer.lock` beside it, and a second run that uses one of them
+  stops with `another Mutineer run is using <file>`. The breaking part: on a
+  SQLite primary, a SQLite connection that is not a plain file in
+  `config/database.yml` (an inline `establish_connection` hash on a file, or a
+  `file:` name for a file, the primary included) stops the run before any
+  mutant if the app registers it at boot, on any Rails version. If a test
+  opens it later and it is still registered when the tests end, each mutant
+  whose tests open it scores `error`, also with one worker. A connection in
+  memory (`:memory:`) is private to each process and is not refused; on Rails
+  7.0 a memory URI (`file::memory:`) is refused, because Rails 7.0 may open it
+  as a plain file. A SQLite file config with a custom config class (no
+  `_database=`) also stops the run, naming the config. Before, such a pool
+  stayed on a base file every worker shares. The way out: declare the file in
+  `config/database.yml` and connect with `establish_connection(:name)`; for a
+  `file:` primary, use a plain path. On a PostgreSQL or MySQL primary nothing
+  in this entry applies: each worker copies the primary only, and the rules of
+  #337 cover such a connection. Fizzy, the reference Rails 8 app, has no
+  inline or `file:` SQLite connection, so the refusal is expected to be rare.
+  Limits (#626): the run also refuses an inline SQLite connection that one
+  worker could run safely; the lock also covers a file in `shared_databases`,
+  so two runs that share only that file cannot run together; on Rails 7.0 a
+  second SQLite file still means one worker.
 - **`ran_at_load` mutants count in the unrun share (#286).** When
   `unplaceable`, skipped, `ran_at_load` and unpaired mutants together are
   more than 1 and more than 10% of the mutants the run tried to score, stderr
