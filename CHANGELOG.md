@@ -52,7 +52,9 @@ All notable changes to this project are documented here. The format is based on
   when the app has booted, gives one worker and one warning that names the
   class and the database. The same pool, or a replica of the primary read
   outside a transaction, first used in a test of a parallel run scores that
-  mutant `error`, with a cause that names the pool and `--jobs 1`. One app
+  mutant `error`, with a cause that names the pool and `--jobs 1`. Each
+  parallel fork now skips Rails' pending-migration check, as forks with
+  `shared_databases` did since #385; the clean check still runs it. One app
   can meet either rule: a class loaded at boot (for example with eager load,
   which Rails turns on when `CI` is set) gives one worker, and the same
   class loaded lazily gives `error`. Neither the fixture app nor Fizzy has
@@ -61,7 +63,10 @@ All notable changes to this project are documented here. The format is based on
   exited 0. Limits: a database reached without Active Record is not seen
   (#616); one worker runs no check (#617); a second PostgreSQL or MySQL
   database still forces one worker (#618); PostgreSQL with MySQL in one app
-  and Rails 8 are not run in CI (#619).
+  and Rails 8 are not run in CI (#619); a `connects_to` in `ApplicationRecord`
+  that a test loads first points `ActiveRecord::Base` back at the base
+  database, so each parallel mutant scores `error` until eager load is on
+  (#621).
 - **`ran_at_load` mutants count in the unrun share (#286).** When
   `unplaceable`, skipped, `ran_at_load` and unpaired mutants together are
   more than 1 and more than 10% of the mutants the run tried to score, stderr

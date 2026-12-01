@@ -598,7 +598,8 @@ module Mutineer
     #   daemon did not boot: lock and copy one slot at boot), or nil to pick
     #   from `coverage`.
     # @param parallel [Boolean] whether this daemon is one of several workers.
-    #   Only then does it check `shared_databases` after each mutant.
+    #   Only then does it check, after each mutant, `shared_databases` and
+    #   every other database its tests used (#337).
     # @return [Hash] the boot config shipped to the daemon.
     def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false)
       extra_dirs = JobPlan.extra_load_dirs(config)

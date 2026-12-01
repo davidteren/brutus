@@ -228,9 +228,11 @@ A database with `database_tasks: false` counts too. A replica does not.
 | --- | --- |
 | One database | Each worker gets its own copy. |
 | A second database in `config/database.yml` | One worker, unless `shared_databases` lists it. |
-| A connection that is not from `config/database.yml`, open when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
+| A connection that is not from `config/database.yml`, registered when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
 | A second class connected to the primary database | One worker. The warning names the class. |
 | Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. |
+| `connects_to` in `ApplicationRecord` (the primary class), first loaded in a test of a parallel run | It points `ActiveRecord::Base` back at the base database, so each mutant scores `error`. Turn on eager load to run in parallel (#621). |
+| A SQLite database in memory | Private to each process. Not counted. |
 | A database reached without Active Record | Not seen (#616). |
 
 A named config in `config/database.yml` does not give a parallel run by itself.
@@ -259,7 +261,7 @@ The cause reads `a test used a database that parallel workers share: <class> (<d
 It shows in the JSON report under `no_verdict` and on stderr.
 
 One app can meet either rule. It depends on when the class with that connection is loaded.
-A class loaded when the app boots gives one worker and one warning.
+A class other than `ApplicationRecord` loaded when the app boots gives one worker and one warning.
 The same class, first loaded by a test, gives `error` for each parallel mutant.
 Rails 7.1 and later generate `config.eager_load = ENV["CI"].present?` for the test environment, so the outcome can differ between CI and your machine.
 

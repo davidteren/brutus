@@ -782,6 +782,19 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # A SQLite database in memory is private to each process, so no two
+  # workers can share it: neither check counts it.
+  def test_a_private_sqlite_database_is_not_counted
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      [":memory:", "file::memory:", "file:x?mode=memory", ""].each_with_index do |name, i|
+        fake.pools << fake.pool("mem#{i}", name, "MemRecord#{i}", connected: true, declared: false)
+      end
+      assert_empty db.unrouted_pools
+      assert_empty db.touched_outside_databases
+    end
+  end
+
   # Rails 7.0 lists every pool for a nil role and names the class in
   # connection_specification_name. Without both, every 7.0 app gets one worker.
   def test_unrouted_pools_on_rails_70

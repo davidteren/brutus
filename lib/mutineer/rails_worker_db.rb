@@ -432,7 +432,7 @@ module Mutineer
       primary = database_key(primary_db_config)
       declared = test_configs.map { |config| database_key(config) }
       all_pools.filter_map do |pool|
-        next if pool_owner(pool) == "ActiveRecord::Base"
+        next if pool_owner(pool) == "ActiveRecord::Base" || private_database?(pool.db_config)
 
         key = database_key(pool.db_config)
         "#{pool_owner(pool)} (#{pool.db_config.database})" if key == primary || !declared.include?(key)
@@ -479,8 +479,20 @@ module Mutineer
       used = all_pools.select(&:connected?) | (@sql_pools&.keys || [])
       used.filter_map do |pool|
         config = pool.db_config
+        next if private_database?(config)
+
         "#{pool_owner(pool)} (#{config.database})" unless database_key(config) == own
       end.uniq
+    end
+
+    # True for a SQLite database that each process opens on its own: in
+    # memory, a blank name, or a URI that opens no file. No two workers can
+    # share it, so the checks of #337 skip it.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.private_database?(config)
+      sqlite_adapter?(config.adapter.to_s) && sqlite_lock_base(config).nil?
     end
 
     # The config name each worker copies: the one `ActiveRecord::Base` uses.
