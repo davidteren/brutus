@@ -170,7 +170,7 @@ Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minite
 | MySQL recovery | Does not recopy after an error or timeout. The exception is a run whose first daemon did not boot: when its one worker daemon respawns, it copies again. Databases remain after the run; the next run drops and rebuilds them. |
 | MySQL cleanup | Run ``DROP DATABASE `myapp_test-mutineer-0`;``. MySQL requires backticks around the name. |
 | `:memory:` | Not supported by `--daemon`. Each mutant scores `error`, because no worker can route to a copy. |
-| Concurrent runs | A second `--rails --daemon` run on the same test database stops with `another Mutineer run is using <base>`. This covers PostgreSQL, MySQL, and file-backed SQLite databases, including a `file:` URI that names a disk file. A memory URI takes no lock. A one-worker run keeps its first daemon, and that daemon's lock, until the run ends, unless that daemon dies (see "First daemon dies mid-run" below). When the first daemon fails to boot with an error, the run's one worker daemon takes the lock itself, and the run copies its worker database as a normal run does. Such a run prints `daemon coverage map unavailable` first. When another run holds the lock, it stops with `mutineer: daemon failed to boot under the app bundle: RuntimeError: another Mutineer run is using <base>` and exit 1. A boot timeout of the first daemon stops the run instead, with no fallback. A `--boot` run without `--rails` routes no database and takes no lock. |
+| Concurrent runs | A second `--rails --daemon` run on the same test database stops with `another Mutineer run is using <base>`. This covers PostgreSQL, MySQL, and file-backed SQLite databases, including a `file:` URI that names a disk file. A memory URI takes no lock. On a SQLite primary with Rails 7.1 or later, the lock also covers every other SQLite file database of the test environment, also one in `shared_databases` (#626): each file gets a `<file>-mutineer.lock` beside it, and a run that uses one of them stops with `another Mutineer run is using <file>`. A one-worker run keeps its first daemon, and that daemon's lock, until the run ends, unless that daemon dies (see "First daemon dies mid-run" below). When the first daemon fails to boot with an error, the run's one worker daemon takes the lock itself, and the run copies its worker database as a normal run does. Such a run prints `daemon coverage map unavailable` first. When another run holds the lock, it stops with `mutineer: daemon failed to boot under the app bundle: RuntimeError: another Mutineer run is using <base>` and exit 1. A boot timeout of the first daemon stops the run instead, with no fallback. A `--boot` run without `--rails` routes no database and takes no lock. |
 
 The run lock does not cover every case. Each limit below is tracked in #416.
 In each case, run one Mutineer run per test database at a time.
@@ -219,40 +219,43 @@ There, set `boot:` to a file at the project root that adds the path and then boo
 
 ### More than one database
 
-On Rails 7.1 or later, when every test database in `config/database.yml` uses SQLite with a plain file path, each worker copies every file except those shared through `shared_databases`.
+On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file database in `config/database.yml`, except one that `shared_databases` lists.
 `storage/cable.sqlite3` becomes `storage/cable-0.sqlite3` for worker 0, and so on.
 Each copy starts from the base file. When a secondary copy's schema is out of date, Mutineer loads its configured schema dump (`db/cable_schema.rb`, for example).
-The primary copy loads the schema file Rails names for it when the copy is out of date. It does not refresh from `structure.sql`.
+The primary copy loads its schema as "SQLite schema selection" above says.
 A replica on the same file uses the same copy.
 Aliases of a secondary file must use matching schema dumps. Conflicting dumps produce an error before any secondary schema loads.
 So an app whose test databases are all SQLite files runs in parallel with no extra config.
 
-A pool opened with an inline hash (`establish_connection(adapter: "sqlite3", database: ...)`) is separate from the named configs in `config/database.yml`, even when it uses the same file.
-Mutineer cannot copy it. If the pool is registered at boot, the run stops with the routing error before coverage checks.
+On a SQLite primary, a pool opened with an inline hash (`establish_connection(adapter: "sqlite3", database: ...)`) is separate from the named configs in `config/database.yml`, even when it uses the same file.
+Mutineer cannot copy it. If the pool is registered at boot, the run stops with the routing error before any mutant runs.
 If it opens later, the mutant scores `error`, even with one worker.
 Declare the plain file path in `config/database.yml`, then replace the inline hash with its name, for example `establish_connection(:archive)` for a config named `archive`.
 Adding the YAML entry alone does not change the inline pool.
 A SQLite pool given as a `file:` URI is refused in the same way. Declare a plain file path and connect by its name with `establish_connection(:archive)`.
-On Rails 7.0, an extra database outside `shared_databases` means one worker, and only the primary database is copied.
+These two rules are stricter than one worker needs (#626).
+On Rails 7.0, an extra database outside `shared_databases` means one worker, and only the primary database is copied (#626).
 
 On Postgres and MySQL, each worker copies only the primary database, the one `ActiveRecord::Base` uses.
-An app with an extra test database outside `shared_databases` runs one worker on those adapters. The same limit applies when a SQLite app has a database that is not a file.
+An app with an extra test database outside `shared_databases` runs one worker on those adapters. The same limit applies when a SQLite app has a database that is not a SQLite file.
 A copy of a second PostgreSQL or MySQL database for each worker is tracked in #618.
 A database with `database_tasks: false` counts too. A replica does not.
 
 | Your test setup | What Mutineer does |
 | --- | --- |
 | One database | Each worker gets its own copy. |
-| A second database in `config/database.yml` | One worker, unless `shared_databases` lists it. |
-| A connection that is not from `config/database.yml`, registered when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
-| A second class connected to the primary database | One worker. The warning names the class. |
+| A second SQLite file database in `config/database.yml`, on a SQLite primary with Rails 7.1 or later | Each worker gets its own copy of it too. |
+| Any other second database in `config/database.yml` | One worker, unless `shared_databases` lists it. |
+| On a SQLite primary: a SQLite connection that is not a plain file in `config/database.yml` (an inline hash or a `file:` name) | Registered at boot: the run stops before any mutant. Opened in a test: the mutant scores `error`, also with one worker. |
+| Any other connection that is not from `config/database.yml`, registered when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
+| A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. |
 | Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. |
 | `connects_to` in `ApplicationRecord` (the primary class), first loaded in a test of a parallel run | It points `ActiveRecord::Base` back at the base database, so each mutant scores `error`. Turn on eager load to run in parallel (#621). |
 | A SQLite database in memory | Private to each process. Not counted. |
 | A database reached without Active Record | Not seen (#616). |
 
-A named config in `config/database.yml` does not give a parallel run by itself.
-It counts as a second database, so the run uses one worker, unless `shared_databases` lists it.
+A named config in `config/database.yml` does not give a parallel run by itself, unless it is a SQLite file on a SQLite primary with Rails 7.1 or later, which each worker copies.
+Any other one counts as a second database, so the run uses one worker, unless `shared_databases` lists it.
 If your tests never use the other databases, list them in `.mutineer.yml`:
 
 ```yaml
@@ -275,6 +278,7 @@ One worker shares nothing, so it skips the check.
 A parallel worker also checks, after each mutant, every connection pool its tests used.
 The mutant scores `error` when a used pool is on any database other than the worker's own copy.
 A pool counts as used when it ran SQL during the tests, or is still connected after them, even when no test opened it.
+A SQLite file that the worker copies is the worker's own.
 That covers an inline `establish_connection` hash or URL, a second class connected to the primary, and a replica of the primary read outside a transaction.
 The cause reads `a test used a database that parallel workers share: <class> (<database>)`, and it names `--jobs 1` as the way out.
 It shows in the JSON report under `no_verdict` and on stderr.
@@ -286,7 +290,7 @@ Rails 7.1 and later generate `config.eager_load = ENV["CI"].present?` for the te
 
 PostgreSQL with MySQL in one app is not tested in CI (#619).
 These checks need `--rails`. A `--daemon --boot` run without `--rails` routes no database and runs no check (#625).
-With one worker, Mutineer runs no database check.
+With one worker, Mutineer runs neither of these two checks. On a SQLite primary, the check for a SQLite connection it cannot copy still runs.
 `ActiveRecord::Base` then uses the worker copy, but such a connection still reads the base test database (#617).
 
 | Case | Result |
@@ -304,7 +308,7 @@ For Action Cable, use `adapter: test` in `config/cable.yml`.
 For the queue database, do not call `connects_to` for it in the test environment.
 On Rails 8.1 or later, `skip_transactional_tests_for_database :cable` in `ActiveSupport::TestCase` also works.
 Otherwise leave that database out of `shared_databases`.
-On SQLite with Rails 7.1 or later, each worker copies the file and the run stays parallel.
+On a SQLite primary with Rails 7.1 or later, each worker copies the file and the run stays parallel.
 On Postgres or MySQL, an extra database keeps the run on one worker.
 
 ### Apps on Ruby < 3.4

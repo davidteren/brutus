@@ -705,6 +705,35 @@ class DaemonWorkerDbTest < Minitest::Test
     stop_holder(holder)
   end
 
+  # AE7 (#332): each worker copies the second SQLite file too, so the run
+  # lock covers it. A run that holds only that file's lock stops this run.
+  def test_a_second_sqlite_file_lock_stops_another_run
+    skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    extra = File.expand_path("storage/extra.sqlite3", APP)
+    read, write = IO.pipe
+    holder = Process.spawn(RbConfig.ruby, "-e", <<~RUBY, out: write, pgroup: true)
+      file = File.open(#{"#{extra}-mutineer.lock".inspect}, File::RDONLY | File::CREAT, 0o644)
+      abort("busy") unless file.flock(File::LOCK_SH | File::LOCK_NB)
+      $stdout.puts "READY"
+      $stdout.flush
+      sleep 180
+    RUBY
+    write.close
+    line = read.gets
+    read.close
+    flunk("holder did not start: #{line.inspect}") unless line&.start_with?("READY")
+
+    out, status = run_cli(1, env: { "MUTINEER_SECOND_DB" => "1" })
+    assert_equal 1, status.exitstatus, out
+    assert_includes out, "another Mutineer run is using #{extra}"
+    refute_includes out, "mutation score"
+    assert system("git", "-C", APP, "check-ignore", "-q", "--", "storage/extra.sqlite3-mutineer.lock"),
+           "the fixture gitignore does not cover the second lock file"
+  ensure
+    stop_holder(holder)
+  end
+
   # A mutant fork closes its copy of the lock file. The parent's lock stays.
   def test_the_sqlite_lock_survives_a_fork_child_that_frees_its_copy
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
@@ -927,7 +956,7 @@ class DaemonWorkerDbTest < Minitest::Test
   end
 
   # Run the CLI on the fixture and return its combined output and status.
-  def run_cli(jobs, boot: "config/environment")
+  def run_cli(jobs, boot: "config/environment", env: {})
     script = <<~RUBY
       require "mutineer"
       config = Mutineer::Config.new(
@@ -939,7 +968,7 @@ class DaemonWorkerDbTest < Minitest::Test
       )
       Mutineer::CLI.run(config)
     RUBY
-    Open3.capture2e(fixture_run_env, "bundle", "exec", "ruby", "-Ilib", "-e", script, chdir: ROOT)
+    Open3.capture2e(fixture_run_env(env), "bundle", "exec", "ruby", "-Ilib", "-e", script, chdir: ROOT)
   end
 
   # Start a daemon run on the fixture in its own process group, logging to `log`.

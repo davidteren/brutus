@@ -337,7 +337,36 @@ module Mutineer
 
       lock = "#{base}#{SQLITE_LOCK_SUFFIX}"
       hold_sqlite_lock(lock, base, shared: false)
+      hold_sqlite_database_locks(base, shared: false)
+      hold_sqlite_database_locks(base, shared: true)
       hold_sqlite_lock(lock, base, shared: true)
+    end
+
+    # Take the run lock of every other SQLite file database of the test
+    # environment, beside the primary's lock (#332). Each worker copies those
+    # files, so two runs that name one file would share its worker copies.
+    # Each file has its own `<file>-mutineer.lock`, opened once and kept, so a
+    # change from exclusive to shared happens on one open file, as for the
+    # primary. The lock also covers a file in `shared_databases`: the first
+    # daemon does not get those names. shortcut: two runs that share only
+    # such a file cannot run together, #626.
+    #
+    # @param primary [String] the primary's file. {hold_sqlite_lock} holds its lock.
+    # @param shared [Boolean] a shared lock when true, an exclusive one when false.
+    # @return [void]
+    # @raise [RuntimeError] when another run holds a conflicting lock.
+    # @raise [SystemCallError] when a lock file cannot be opened.
+    def self.hold_sqlite_database_locks(primary, shared:)
+      return unless copies_every_sqlite_file?
+
+      @sqlite_database_locks ||= {}
+      files = test_configs.select { |config| sqlite_file_config?(config) }.map { |config| sqlite_file(config) }.uniq
+      (files - [primary]).each do |file|
+        lock = (@sqlite_database_locks[file] ||= File.open("#{file}#{SQLITE_LOCK_SUFFIX}", File::RDONLY | File::CREAT, 0o644))
+        next if lock.flock((shared ? File::LOCK_SH : File::LOCK_EX) | File::LOCK_NB)
+
+        raise "another Mutineer run is using #{file}"
+      end
     end
 
     # Take the shared run lock. Worker daemons call this at boot. They do not
@@ -391,6 +420,7 @@ module Mutineer
       return unless base
 
       hold_sqlite_lock("#{base}#{SQLITE_LOCK_SUFFIX}", base, shared: true)
+      hold_sqlite_database_locks(base, shared: true)
     end
 
     # Point this process at one worker database. Postgres and MySQL only connect.
@@ -404,7 +434,7 @@ module Mutineer
 
     # The database config names the test environment declares, the primary
     # (the config `ActiveRecord::Base` uses), and the names each worker copies.
-    # On SQLite (Rails 7.1 or later), each worker copies every file database.
+    # On a SQLite primary (Rails 7.1 or later), each worker copies every file database.
     # On Postgres and MySQL, it copies only the primary. The tool counts the names that are neither
     # copied nor in `shared_databases`: any such name means one worker.
     #
@@ -419,10 +449,17 @@ module Mutineer
       primary = primary_database_name
       copied  = [primary]
       # Keep Rails 7.0's conservative one-worker policy for several databases.
-      if sqlite_adapter?(current_adapter) && ActiveRecord.version >= Gem::Version.new("7.1")
-        copied |= configs.select { |c| sqlite_file_config?(c) }.map(&:name)
-      end
+      copied |= configs.select { |c| sqlite_file_config?(c) }.map(&:name) if copies_every_sqlite_file?
       { "names" => configs.map(&:name), "primary" => primary, "copied" => copied }
+    end
+
+    # True when each worker copies every SQLite file database, not only the
+    # primary: a SQLite primary on Rails 7.1 or later (#332). The SQLite pool
+    # checks of {verify_routing!} run on a SQLite primary only.
+    #
+    # @return [Boolean]
+    def self.copies_every_sqlite_file?
+      sqlite_adapter?(current_adapter) && ActiveRecord.version >= Gem::Version.new("7.1")
     end
 
     # Labels of the registered pools that a worker cannot point at its own
@@ -433,7 +470,9 @@ module Mutineer
     # hides a password in it before it prints the label. A pool of
     # `ActiveRecord::Base` in another role is not listed: a replica of the
     # primary is not used in a transactional test, and
-    # {touched_outside_databases} scores a fork that used one.
+    # {touched_outside_databases} scores a fork that used one. On a SQLite
+    # primary, a pool that follows the worker copy is not listed, and neither
+    # is a SQLite pool the run refuses at {provision} (#332).
     #
     # No rescue: the daemon reports a failure, and the tool then keeps one worker.
     #
@@ -446,10 +485,35 @@ module Mutineer
       declared = test_configs.map { |config| database_key(config) }
       all_pools.filter_map do |pool|
         next if pool_owner(pool) == "ActiveRecord::Base" || private_database?(pool.db_config)
+        next if follows_worker_copy?(pool.db_config) || refused_sqlite_pool?(pool.db_config)
 
         key = database_key(pool.db_config)
         "#{pool_owner(pool)} (#{pool.db_config.database})" if key == primary || !declared.include?(key)
       end.uniq
+    end
+
+    # True when {route_sqlite_configs} points this config at the worker's
+    # copy: a declared SQLite file config, when each worker copies every
+    # SQLite file. It rewrites the config in place, so every pool built from
+    # it follows, also a second class on the primary config (#332).
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.follows_worker_copy?(config)
+      copies_every_sqlite_file? && sqlite_file_config?(config) && test_configs.include?(config)
+    end
+
+    # True for a SQLite pool that {verify_configured_pools!} refuses on a
+    # SQLite primary: an inline hash, or a `file:` name. The run then stops
+    # with that message, so the inventory does not also warn about one
+    # worker for the same pool (#332).
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.refused_sqlite_pool?(config)
+      return false unless sqlite_adapter?(current_adapter) && sqlite_adapter?(config.adapter.to_s)
+
+      config.database.to_s.start_with?("file:") || !test_configs.include?(config)
     end
 
     # Every registered pool, in every role. Rails 7.0 lists every pool for a
@@ -492,10 +556,13 @@ module Mutineer
       return [] unless available?
 
       own = @own_database || database_key(primary_db_config)
+      copies = Array(@routing&.first)
       used = all_pools.select(&:connected?) | (@sql_pools&.keys || [])
       used.filter_map do |pool|
         config = pool.db_config
         next if private_database?(config)
+        # A SQLite file this fork routed to its own copy (#332) is its own too.
+        next if sqlite_file_config?(config) && copies.include?(sqlite_file(config))
 
         "#{pool_owner(pool)} (#{config.database})" unless database_key(config) == own
       end.uniq
@@ -579,9 +646,7 @@ module Mutineer
 
       forget_lock_connection_after_fork!
       if postgres_adapter?(current_adapter) || mysql_adapter?(current_adapter)
-        @routing = [[], test_configs.select { |config| sqlite_file_config?(config) }.map { |config| sqlite_file(config) }]
         connect(worker)
-        verify_routing!(*@routing)
         verify_connection!
         @own_database = database_key(primary_db_config)
         return
@@ -594,7 +659,7 @@ module Mutineer
       end
 
       @routing = route_sqlite_configs(worker, seed: seed, shared: shared, primary: sqlite_file(primary),
-                                      copy_all: ActiveRecord.version >= Gem::Version.new("7.1"))
+                                      copy_all: copies_every_sqlite_file?)
       verify_routing!(*@routing)
       load_schema(schema_path) if schema_path && !schema_current?(schema_path)
       load_other_schemas(primary, routed: @routing.first) if seed
@@ -606,7 +671,8 @@ module Mutineer
     # Run the routing check again after the tests. A pool that a test or an
     # autoloaded model opened after {after_fork} (an inline
     # `establish_connection` hash) then also fails the mutant with `error`.
-    # Also checks SQLite pools when the primary uses Postgres or MySQL.
+    # Runs on a SQLite primary only: {after_fork} sets no routing on Postgres
+    # or MySQL, where {touched_outside_databases} covers such a pool.
     #
     # @return [void]
     # @raise [RuntimeError] when a pool points at a base file every worker shares.
@@ -615,7 +681,8 @@ module Mutineer
     end
 
     # Check boot-registered SQLite pools before provisioning or coverage clean
-    # checks. Declared files may still use their base paths in this parent.
+    # checks, on a SQLite primary ({provision} calls it there only). Declared
+    # files may still use their base paths in this parent.
     # An unsupported pool must report its routing cause before a cached clean
     # check can mistake the setup exception for a test failure.
     #
@@ -780,15 +847,14 @@ module Mutineer
     # @return [void]
     # @raise [RuntimeError] when a SQLite pool is undeclared or points at a file that is neither.
     def self.verify_routing!(routed, kept)
-      role = ActiveRecord.version < Gem::Version.new("7.1") ? nil : :all
-      ActiveRecord::Base.connection_handler.connection_pool_list(role).each do |pool|
+      all_pools.each do |pool|
         config = pool.db_config
         if sqlite_adapter?(config.adapter.to_s) && config.database.to_s.start_with?("file:")
-          raise "#{config.name} uses a SQLite file: URI, which cannot be copied per worker. " \
+          raise "#{pool_owner(pool)} uses a SQLite file: URI, which cannot be copied per worker. " \
                 "Declare a plain database file path in config/database.yml and use its name in establish_connection(:name)."
         end
         if sqlite_adapter?(config.adapter.to_s) && !test_configs.include?(config)
-          raise "#{config.name} uses an inline SQLite database #{config.database.inspect}, which cannot be copied per worker. " \
+          raise "#{pool_owner(pool)} uses an inline SQLite database #{config.database.inspect}, which cannot be copied per worker. " \
                 "Declare a plain database file path in config/database.yml, then replace the inline hash with establish_connection(:name)."
         end
         next unless sqlite_file_config?(config)
@@ -928,16 +994,16 @@ module Mutineer
       # check would always pass. Fail every mutant instead of trusting it.
       raise "shared_databases needs Rails 7.1 or later" if ActiveRecord.version < Gem::Version.new("7.1")
 
-      database_key = lambda do |config|
+      shared_key = lambda do |config|
         sqlite_file_config?(config) ? database_file_identity(sqlite_file(config)) : config.database
       end
-      by_database = configs.to_h { |config| [database_key.call(config), config.name] }
+      by_database = configs.to_h { |config| [shared_key.call(config), config.name] }
       pools = ActiveRecord::Base.connection_handler.connection_pool_list(:all)
       owners = pools.filter_map { |p| [pool_owner(p), p.db_config.name] if shared_names.include?(p.db_config.name) }.to_h
       used = pools.select(&:connected?) | (@sql_pools&.keys || [])
       used.filter_map do |pool|
         config = pool.db_config
-        shared_names.include?(config.name) ? config.name : owners[pool_owner(pool)] || by_database[database_key.call(config)]
+        shared_names.include?(config.name) ? config.name : owners[pool_owner(pool)] || by_database[shared_key.call(config)]
       end.uniq
     end
 
@@ -1598,7 +1664,7 @@ module Mutineer
 
     # The child inherited the parent's lock session. Drop the Ruby wrapper
     # without sending a disconnect, so the parent's locks stay held.
-    # Close the SQLite lock file when it is open. Never unlock it.
+    # Close the SQLite lock files when they are open. Never unlock them.
     # A second call in this process does nothing for that file.
     # Clearing the held-name list stops the child from sending RELEASE_LOCK
     # on that shared session.
@@ -1608,6 +1674,9 @@ module Mutineer
       file = @sqlite_lock_file
       @sqlite_lock_file = nil
       file.close if file && !file.closed?
+      database_locks = @sqlite_database_locks
+      @sqlite_database_locks = nil
+      database_locks&.each_value { |lock| lock.close unless lock.closed? }
 
       @mysql_held_locks = []
       conn = @lock_connection

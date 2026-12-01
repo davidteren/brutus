@@ -49,9 +49,12 @@ class DaemonIsolationTest < Minitest::Test
   end
 
   # AE1: a pool from an inline hash, registered when the app has booted,
-  # gives one worker and one warning before any mutant runs.
+  # gives one worker and one warning before any mutant runs. On a SQLite
+  # primary the run refuses the inline SQLite pool instead (AE8, #332).
   def test_a_boot_time_inline_pool_runs_one_worker
     ENV["MUTINEER_INLINE_POOL"] = "boot"
+    return assert_refused_before_any_mutant if sqlite_primary?
+
     serial = run_app(1)
     File.delete(SLOT1) if File.exist?(SLOT1)
     parallel = nil
@@ -69,18 +72,16 @@ class DaemonIsolationTest < Minitest::Test
     ENV["MUTINEER_INLINE_POOL"] = "lazy"
     parallel = run_app(2, tests: [INLINE_TEST])
 
-    refute_empty parallel.results
-    parallel.results.each do |result|
-      assert_equal :error, result.status, result.id
-      assert_includes result.details.to_s, "InlineRecord"
-      assert_includes result.details.to_s, "--jobs 1"
-    end
+    assert_each_errors(parallel, sqlite_primary? ? "config/database.yml" : "--jobs 1")
   end
 
   # AE2: with one worker there is no other worker, so no check and no error.
+  # On a SQLite primary the routing check of #332 still runs (C9), so each
+  # mutant scores error at one worker too.
   def test_an_inline_pool_opened_in_a_test_is_fine_with_one_worker
     ENV["MUTINEER_INLINE_POOL"] = "lazy"
     serial = run_app(1, tests: [INLINE_TEST])
+    return assert_each_errors(serial, "config/database.yml") if sqlite_primary?
 
     assert_equal 0, serial.errored_count
     assert_equal serial.results.size, serial.survived_count
@@ -91,6 +92,8 @@ class DaemonIsolationTest < Minitest::Test
   def test_an_eager_loaded_inline_pool_runs_one_worker
     ENV["MUTINEER_INLINE_POOL"] = "lazy"
     ENV["MUTINEER_EAGER_LOAD"] = "1"
+    return assert_refused_before_any_mutant(tests: [INLINE_TEST]) if sqlite_primary?
+
     serial = run_app(1, tests: [INLINE_TEST])
     parallel = nil
     _out, err = capture_subprocess_io { parallel = run_app(2, tests: [INLINE_TEST], quiet: false) }
@@ -144,6 +147,30 @@ class DaemonIsolationTest < Minitest::Test
   end
 
   private
+
+  # AE8 (#332): on a SQLite primary an inline SQLite pool registered at boot
+  # stops the run before any mutant, with no one-worker warning first.
+  def assert_refused_before_any_mutant(tests: [SLOT_TEST])
+    File.delete(SLOT1) if File.exist?(SLOT1)
+    error = nil
+    _out, err = capture_subprocess_io do
+      error = assert_raises(Mutineer::DaemonBootError) { run_app(2, tests: tests, quiet: false) }
+    end
+    assert_includes error.message, "InlineRecord uses an inline SQLite database"
+    assert_includes error.message, "config/database.yml"
+    refute_includes err, "Mutineer runs one worker"
+    refute File.exist?(SLOT1), "no worker copy is made"
+  end
+
+  # Every mutant scores error, and each cause names the pool and `hint`.
+  def assert_each_errors(aggregate, hint)
+    refute_empty aggregate.results
+    aggregate.results.each do |result|
+      assert_equal :error, result.status, result.id
+      assert_includes result.details.to_s, "InlineRecord"
+      assert_includes result.details.to_s, hint
+    end
+  end
 
   def run_app(jobs, tests: [SLOT_TEST], shared_databases: [], quiet: true)
     config = Mutineer::Config.new(

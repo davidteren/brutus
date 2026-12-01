@@ -70,8 +70,8 @@ class RailsDogfoodDaemonTest < Minitest::Test
     end
 
     assert_equal 100.0, parallel.mutation_score
-    assert_equal serial.killed_count, parallel.killed_count, "--jobs 2 == --jobs 1"
-    assert_equal serial.survived_count, parallel.survived_count
+    by_id = ->(aggregate) { aggregate.results.map { |result| [result.id, result.status] }.sort }
+    assert_equal by_id.(serial), by_id.(parallel), "each mutant id has its --jobs 1 status (AE6)"
     assert_equal 0, parallel.errored_count
     refute_match(/Mutineer runs one worker/, err)
     slots.each { |path| assert File.exist?(path), "#{File.basename(path)} must exist" }
