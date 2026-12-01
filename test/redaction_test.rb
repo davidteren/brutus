@@ -171,13 +171,13 @@ class RedactionTest < Minitest::Test
   # the same result for every shape, with `+` kept as a literal character.
   def test_percent_decode_matches_uri
     require "uri"
-    ["p%40ss", "a+b", "%C3%A9t%C3%A9", "p%E4ss", "100%25", "plain", "", "%2b%2B"].each do |raw|
+    ["p%40ss", "a+b", "%C3%A9t%C3%A9", "p%E4ss", "100%25", "plain", "", "%2b%2B", "é"].each do |raw|
       expected = URI.decode_www_form_component(raw.gsub("+", "%2B"))
 
       assert_equal expected, Mutineer::Redaction.percent_decode(raw), raw.inspect
       assert_equal Encoding::UTF_8, Mutineer::Redaction.percent_decode(raw).encoding
     end
-    ["%", "%zz", "a%4", "%%41"].each do |raw|
+    ["%", "%zz", "a%4", "%%41", "%+1"].each do |raw|
       assert_raises(ArgumentError, raw.inspect) { URI.decode_www_form_component(raw) }
       assert_raises(ArgumentError, raw.inspect) { Mutineer::Redaction.percent_decode(raw) }
     end
