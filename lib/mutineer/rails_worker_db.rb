@@ -522,9 +522,12 @@ module Mutineer
     # @return [Boolean]
     def self.refused_sqlite_pool?(config)
       return false unless sqlite_adapter?(current_adapter) && sqlite_adapter?(config.adapter.to_s)
-      return false if private_database?(config)
+      uri = config.database.to_s.start_with?("file:")
+      # Rails 7.1 opens SQLite names as URIs. Before that a memory URI can
+      # open a plain file every worker shares, so it stays refused there.
+      return false if private_database?(config) && (!uri || copies_every_sqlite_file?)
 
-      config.database.to_s.start_with?("file:") || !test_configs.include?(config)
+      uri || !test_configs.include?(config)
     end
 
     # Every registered pool, in every role. Rails 7.0 lists every pool for a

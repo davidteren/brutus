@@ -92,8 +92,8 @@ All notable changes to this project are documented here. The format is based on
   and connect with `establish_connection(:name)`; for a `file:` primary, use a
   plain path. On a PostgreSQL or MySQL primary nothing in this entry applies:
   each worker copies the primary only, and the rules of #337 cover such a
-  connection. No inline or `file:` SQLite connection was found in Fizzy or in
-  the fixture app, so the refusal is expected to be rare. Limits (#626): the
+  connection. Fizzy, the reference Rails 8 app, has no inline or `file:`
+  SQLite connection, so the refusal is expected to be rare. Limits (#626): the
   run also refuses an inline SQLite connection that one worker could run
   safely; the lock also covers a file in `shared_databases`, so two runs that
   share only that file cannot run together; on Rails 7.0 a second SQLite file

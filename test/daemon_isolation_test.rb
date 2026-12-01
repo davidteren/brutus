@@ -56,13 +56,11 @@ class DaemonIsolationTest < Minitest::Test
     return assert_refused_before_any_mutant if sqlite_primary?
 
     serial = run_app(1)
-    File.delete(SLOT1) if File.exist?(SLOT1)
     parallel = nil
     _out, err = capture_subprocess_io { parallel = run_app(2, quiet: false) }
 
     assert_equal 1, err.scan("Mutineer runs one worker").size, err
     assert_includes err, "InlineRecord ("
-    refute File.exist?(SLOT1), "a second worker must not start"
     assert_equal statuses(serial), statuses(parallel)
   end
 

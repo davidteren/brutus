@@ -1216,6 +1216,12 @@ class RailsWorkerDbTest < Minitest::Test
       # class on the primary config of a SQLite app is still listed.
       fake.pools << fake.pool("primary", "storage/test.sqlite3", "TwinRecord", connected: false)
       assert_equal ["TwinRecord (storage/test.sqlite3)"], db.unrouted_pools
+
+      # Rails 7.0 does not ask SQLite to read a `file:` name as a URI, so a
+      # memory URI may open a shared file: it stays refused there.
+      memory_uri = fake.pool("mem", "file::memory:", "MemRecord", connected: false, declared: false).db_config
+      assert db.refused_sqlite_pool?(memory_uri)
+      refute db.refused_sqlite_pool?(fake.pool("mem2", ":memory:", "MemRecord", connected: false, declared: false).db_config)
     end
   end
 
