@@ -1897,9 +1897,11 @@ class ProjectTest < Minitest::Test
   end
 
   # #614, test the rule: a builder write inside a lambda, a block that is
-  # not a builder's, a loop or a retried `begin` can run again, so reload
-  # does not keep it. A write that runs once at load, also in a class body,
-  # a builder's own block or a `begin` with no `retry`, is kept.
+  # not a builder's or that has a `redo`, a loop body or a retried `begin`
+  # can run again, so reload does not keep it. A write that runs once at
+  # load, also in a class body, a builder's own block, a `for` collection,
+  # the `else` or `ensure` of a retried `begin`, or a `begin` whose only
+  # `retry` belongs to a nested rescue, is kept.
   RERUN_WRITES = {
     "P = Struct.new(:x)\n" => false,
     "class A\n  P = Struct.new(:x)\nend\n" => false,
@@ -1916,6 +1918,13 @@ class ProjectTest < Minitest::Test
     "(P = Struct.new(:x)) rescue nil\n" => false,
     "(P = Struct.new(:x); raise if again?) rescue retry\n" => true,
     "begin\n  P = Struct.new(:x)\nend rescue retry\n" => true,
+    "for i in [P = Struct.new(:x)]\nend\n" => false,
+    "begin\n  y\nrescue StandardError\n  retry if again?\nelse\n  P = Struct.new(:x)\nend\n" => false,
+    "begin\n  y\nrescue StandardError\n  retry if again?\nensure\n  P = Struct.new(:x)\nend\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    y\n  rescue StandardError\n    retry\n  end\nend\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    retry\n  end\nend\n" => true,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  (y rescue nil)\nend\n" => false,
+    "Q = Struct.new(:y) do\n  P = Struct.new(:x)\n  redo if again?\nend\n" => true,
     "F = -> { P = Struct.new(:x) }\n" => true,
     "F = -> { P = Struct.new(:x) { def v = x } }\n" => true,
     "F = ->(a) { A::P = Struct.new(:x) }\n" => true,
