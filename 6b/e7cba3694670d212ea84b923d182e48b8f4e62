@@ -1,0 +1,789 @@
+.agents/skills/author-self-check
+  s_86a462b1b4a1b2::t_5474810555f796 1
+.claude/skills/author-self-check/SKILL.md
+  s_86a462b1b4a1b2::t_3a1ad7b0893fc3 1-139
+.claude/skills/author-self-check/self_check.rb
+  s_86a462b1b4a1b2::t_fa5c7313546732 1-116
+.claude/skills/author-self-check/self_check_test.rb
+  s_86a462b1b4a1b2::t_8ecc1972c79fce 1-156
+.expectation-fit/decisions/README.md
+  s_86a462b1b4a1b2::t_c72e2875dfcdaf 1-46
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_86a462b1b4a1b2::t_2492e1ec7a639e 1-12
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_86a462b1b4a1b2::t_a1cf66c7fa354d 1-24
+.expectation-fit/decisions/daemon-and-worker-databases.md
+  s_86a462b1b4a1b2::t_0177fe9bff7d07 1-21
+.expectation-fit/decisions/docs-and-changelog.md
+  s_86a462b1b4a1b2::t_e959603f580786 1-8
+.expectation-fit/decisions/github-action-and-ci.md
+  s_86a462b1b4a1b2::t_9560d473df9b9c 1-10
+.expectation-fit/decisions/json-schema-and-baseline.md
+  s_86a462b1b4a1b2::t_dab10af997ac62 1-13
+.expectation-fit/decisions/mutators-and-equivalent-skips.md
+  s_86a462b1b4a1b2::t_7f6e2a48478340 1-18
+.expectation-fit/decisions/pairing-of-sources-and-tests.md
+  s_86a462b1b4a1b2::t_09f3697c76d0c1 1-14
+.expectation-fit/decisions/redaction-and-security.md
+  s_86a462b1b4a1b2::t_5156a1a15f0d8b 1-21
+.expectation-fit/decisions/release-and-process.md
+  s_86a462b1b4a1b2::t_ebdada5444a2fd 1-7
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_86a462b1b4a1b2::t_a83bdcee48b13d 1-23
+.expectation-fit/decisions/scoring-and-verdicts.md
+  s_86a462b1b4a1b2::t_c9bfa0924073b8 1-17
+.expectation-fit/ways-of-working.yaml
+  s_86a462b1b4a1b2::t_8b8f9a33414cbb 6-7,15-23,36-42,48-70
+.github/rulesets/main-merge-gate.json
+  s_86a462b1b4a1b2::t_37a9fe5c28f92e 1-97
+.github/workflows/ci.yml
+  s_86a462b1b4a1b2::t_aa0a9357a80262 4-6,8,10,12-14,58-79
+.github/workflows/release-pr.yml
+  s_86a462b1b4a1b2::t_0cde5ac08288e2 19-28,109,158,370-372
+.grok/skills/author-self-check
+  s_86a462b1b4a1b2::t_8fd5d0e04d0e73 1
+AGENTS.md
+  s_86a462b1b4a1b2::t_07559e75b20dc4 14-23,41-49,82-92,104-105,107-118,122-125,135-166,171,174,181-201,218-246,255-272,284-287,350-369,372,376-379,428-429,431-444,447-450,458-461,466-491
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_e5f50b87e815b2 11-1359,3176-3180
+CONTRIBUTING.md
+  s_86a462b1b4a1b2::t_a44d16917e1234 3-4,6,8-81,85-89,91-94
+README.md
+  s_86a462b1b4a1b2::t_6cdeefa34c4169 22-66,105-107,111-112,114-116,132-133,187-192,194-195,198-199,206,212,223,226-232,239,242-243,245,249,256-257,268,270-274,276-282
+Rakefile
+  s_86a462b1b4a1b2::t_4763affc9bf0eb 5-15,25,28,36,97-115
+STABILITY.md
+  s_86a462b1b4a1b2::t_d21d7e1d76795d 6,16,26-30,35-41,47-48,56,61-70,72-79,97,103-106,110-111,114,120,124,131-133,140-151,158,163-172
+STATUS.md
+  s_86a462b1b4a1b2::t_0bc6f60aeda110 1-16
+action.yml
+  s_86a462b1b4a1b2::t_adc44c0ea6f8af 3-4,18-23,48-52,125,174-176,239-263,276-351,355,364-421,427-432,438,474,485-486,490-506,515-525,532-534,555-557,563-564,567-585,590-592,596-607,615-619,650-652,688-692
+docs/agentic-coding.html
+  s_86a462b1b4a1b2::t_b0effc85c0e8ba 27,91,105,160,168-169
+docs/agentic-coding.md
+  s_86a462b1b4a1b2::t_2295e0b33930a1 57,107-111,114-115,207-211,219-220
+docs/assets/mutineer.css
+  s_86a462b1b4a1b2::t_bd3dae4b607644 187
+docs/ci.md
+  s_86a462b1b4a1b2::t_4e0b537161a33d 8,22-56,63,74,78,80-84,112-113,116,122-150,153-154,176,184,194,197,211-220,239
+docs/cli.md
+  s_86a462b1b4a1b2::t_b1b932c370ef05 9,14,16,20,23,25,27,29,31,35,38-80,84-86,101-102,105,107-108,112,115,117,120-129,138,144-145,159-299,308-347
+docs/comparison.md
+  s_86a462b1b4a1b2::t_ae04b101677755 9,35,53,68-69,76,81
+docs/equivalent-skips.html
+  s_86a462b1b4a1b2::t_848143412473d7 7,14,22,27,53,58,81,84-85,95-121,125-126,128-171
+docs/equivalent-skips.md
+  s_86a462b1b4a1b2::t_6bbf1be2fc1af5 4-9,64-67,78-150,170,172,176-231
+docs/fragments/contract.yml
+  s_86a462b1b4a1b2::t_e9c58255e193d5 15-17,20,25-29
+docs/getting-started.md
+  s_86a462b1b4a1b2::t_461183c8009437 21-42,65,68,78-79,112-114,122,167-168,170
+docs/index.html
+  s_86a462b1b4a1b2::t_9c159e76dbfff9 27,80,187,228-229,259
+docs/index.md
+  s_86a462b1b4a1b2::t_c48e74fabb9b7a 71,74,79,87-91,94-96,103-104,116-117
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_5427ff59275639 6-7,9-15,19,26-39,54,57-58,60-62,65-67,77,80,82-86,88-90,93-94,98,101-104,118-139,144-146,154-282,289-293,330-382,390-395,397-441,453-471,479-503,539,545-546,557-558,561,564-565,572-573,577,592,594-629
+docs/learn.html
+  s_86a462b1b4a1b2::t_1f8e210def63d3 27,127
+docs/learn.md
+  s_86a462b1b4a1b2::t_7f37f14f0e6a35 144-149
+docs/llms.txt
+  s_86a462b1b4a1b2::t_9dcd7ce2caa989 14,29,51-57
+docs/plans/2026-10-24-283-286-fix-baseline-unverified-survivors-plan.md
+  s_86a462b1b4a1b2::t_0e675906c79724 1-380
+docs/plans/2026-11-10-349-chore-measure-unrun-share-on-real-rails-app-plan.md
+  s_86a462b1b4a1b2::t_aac713820dfedd 1-265
+docs/plans/2026-11-10-379-feat-pair-concern-with-namespace-test-plan.md
+  s_86a462b1b4a1b2::t_da93237d0075a9 1-386
+docs/plans/2026-11-10-380-feat-test-option-directory-or-glob-plan.md
+  s_86a462b1b4a1b2::t_137a7bd49a9bb3 1-352
+docs/plans/2026-11-10-381-feat-count-unpaired-sources-and-mutants-plan.md
+  s_86a462b1b4a1b2::t_fd2ece4f8d2621 1-447
+docs/plans/2026-11-10-382-feat-tests-map-in-config-plan.md
+  s_86a462b1b4a1b2::t_632e243a8fc11d 1-519
+docs/plans/2026-11-10-386-feat-default-mutants-for-bare-if-and-rescue-bodies-plan.md
+  s_86a462b1b4a1b2::t_40c621e9c214d4 1-464
+docs/plans/2026-11-10-388-feat-json-errored-mutant-list-plan.md
+  s_86a462b1b4a1b2::t_24bed7f96249d3 1-439
+docs/plans/2026-11-10-389-feat-rails-full-reload-strategy-plan.md
+  s_86a462b1b4a1b2::t_6809b7a613b691 1-464
+docs/plans/2026-11-10-397-feat-class-body-macro-mutants-plan.md
+  s_86a462b1b4a1b2::t_b150e92a019e4b 1-485
+docs/plans/2026-11-10-398-feat-coverage-cache-hit-clean-check-plan.md
+  s_86a462b1b4a1b2::t_5a757e23b9af08 1-328
+docs/plans/2026-11-10-399-docs-triage-present-to-receiver-survivor-plan.md
+  s_86a462b1b4a1b2::t_a9f1c30996571f 1-175
+docs/plans/2026-11-10-402-chore-pre-release-fizzy-sample-check-plan.md
+  s_86a462b1b4a1b2::t_3d87b20bc26c34 1-321
+docs/plans/2026-11-10-404-fix-sqlite-run-lock-plan.md
+  s_86a462b1b4a1b2::t_905c27c93c2017 1-256
+docs/plans/2026-11-21-201-refactor-coverage-map-split-plan.md
+  s_86a462b1b4a1b2::t_d0dfee05e2b711 1-406
+docs/plans/2026-11-21-492-479-fix-reload-class-bodies-plan.md
+  s_86a462b1b4a1b2::t_dc6a429986d358 1-494
+docs/plans/2026-11-21-493-fix-redefine-load-macro-plan.md
+  s_86a462b1b4a1b2::t_9b980e3e58f752 1-407
+docs/plans/2026-11-21-498-495-481-feat-report-fields-plan.md
+  s_86a462b1b4a1b2::t_5eef1b7f43b1dc 1-327
+docs/plans/2026-11-22-355-merge-gate-ruleset.md
+  s_86a462b1b4a1b2::t_e61c8281ce7d27 1-106
+docs/plans/2026-11-22-416-fix-run-lock-gaps-plan.md
+  s_86a462b1b4a1b2::t_9055ddc2e1df6c 1-378
+docs/plans/2026-11-22-496-494-feat-coverage-capture-scope-plan.md
+  s_86a462b1b4a1b2::t_899a7526226bb3 1-396
+docs/plans/2026-11-22-512-503-504-fix-reload-followups-plan.md
+  s_86a462b1b4a1b2::t_fb2cb677efec73 1-630
+docs/plans/2026-11-22-515-516-522-fix-test-command-output-plan.md
+  s_86a462b1b4a1b2::t_07620767fc40f5 1-415
+docs/plans/2026-11-22-517-491-feat-daemon-load-paths-plan.md
+  s_86a462b1b4a1b2::t_a608184b2672a1 1-396
+docs/plans/2026-11-22-526-505-518-feat-report-fields-plan.md
+  s_86a462b1b4a1b2::t_ff3c3e8c0c3777 1-381
+docs/plans/2026-11-24-283-343-fix-baseline-completeness-plan.md
+  s_86a462b1b4a1b2::t_54944d28178936 1-536
+docs/plans/2026-11-24-286-feat-ran-at-load-tested-count-plan.md
+  s_86a462b1b4a1b2::t_15dd7dbc65b3c6 1-514
+docs/plans/2026-11-24-529-543-528-533-fix-reload-class-bodies-plan.md
+  s_86a462b1b4a1b2::t_08db62be66c22e 1-1304
+docs/plans/2026-11-24-535-537-548-feat-load-path-followups-plan.md
+  s_86a462b1b4a1b2::t_ef21ff000899db 1-478
+docs/plans/2026-11-24-556-fix-postgres-run-lock-handoff-plan.md
+  s_86a462b1b4a1b2::t_132b692fc6e825 1-626
+docs/plans/2026-11-27-552-554-feat-known-limits-plan.md
+  s_86a462b1b4a1b2::t_41ff6749706306 1-471
+docs/plans/2026-11-27-595-fix-stale-coverage-map-plan.md
+  s_86a462b1b4a1b2::t_7e6ca6e3e7648d 1-669
+docs/plans/2026-11-29-337-feat-database-isolation-contract-plan.md
+  s_86a462b1b4a1b2::t_9c29fe8c086d1c 1-631
+docs/quick-start.md
+  s_86a462b1b4a1b2::t_cf159a80da166e 27-28
+docs/rails-setup.md
+  s_86a462b1b4a1b2::t_a6c8602b1a5041 15-19,21-24,26-28,34,40-56,58-60,67-68,71,73-77,142,144-145,165-166,170,172-185,201-219,240,242-255,272,275-291,297,326,328,333,349,356-357,380,388-389,391-392,396-418
+docs/rails.html
+  s_86a462b1b4a1b2::t_59fe075237c0e4 27,75,78,85,104-105,107-108,116-138,160
+docs/rails.md
+  s_86a462b1b4a1b2::t_d57430c46d9704 25,39,116-117,119-120,149-150,185
+docs/results.md
+  s_86a462b1b4a1b2::t_e21aadc99764ef 13,17-29,47,82-83,87-93,96-97,118,124-137,157,172,176,208,210
+docs/sample-report.html
+  s_86a462b1b4a1b2::t_45bdfb3f7a311e 21,56
+gemfiles/minitest6.gemfile
+  s_86a462b1b4a1b2::t_e1c4598256ed88 10-13
+gemfiles/prism2.gemfile
+  s_86a462b1b4a1b2::t_2f41ef87b8488e 1-15
+lib/mutineer.rb
+  s_86a462b1b4a1b2::t_b3f0f99aaad029 37
+lib/mutineer/baseline.rb
+  s_86a462b1b4a1b2::t_5407f1741046cc 19-40,46-48,56,58-59,61,64-67,109-111,120-136,159-161,165-166,172-173,192-194,197-212,220-221,226-227,232-308
+lib/mutineer/changed_lines.rb
+  s_86a462b1b4a1b2::t_ca684fa08eb53c 5,54
+lib/mutineer/child_cause.rb
+  s_86a462b1b4a1b2::t_a23ee497ecbd09 1-165
+lib/mutineer/child_stdout.rb
+  s_86a462b1b4a1b2::t_0ef9b1ba1a40ff 26-33,39-42
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_443a0bf319f1da 6,23-24,37-40,51-53,55-59,63-64,67,69-75,78-80,85-91,100-102,105-108,113-115,121-124,143-145,158-166,197,203,212-215,240,269-276,282-284,289-323,337-338,343-386,532-533,535,557-561,563-571,582-583,585-587,606,624-659,709,714-755,835-839,847-863,865,869-1005,1007-1018,1026-1029,1031-1034,1036,1038,1070-1071,1090-1092,1101,1122,1128-1131,1133-1143,1145-1146,1156-1158,1165,1167-1171,1175-1183,1207-1208,1210,1222-1225,1227-1251,1257-1260,1262-1274,1313-1397,1439-1441,1449-1450,1453,1455-1479,1482,1484,1491-1497,1503-1506,1510-1560
+lib/mutineer/command_redact.rb
+  s_86a462b1b4a1b2::t_464e2febc3692c 1-38
+lib/mutineer/concern_blocks.rb
+  s_86a462b1b4a1b2::t_e1dabdb8a963b4 3-4,20-26,54-98,127-129,131-132,136-143,156-157,163,173,177,256-270,306-321
+lib/mutineer/config.rb
+  s_86a462b1b4a1b2::t_5e3080e252f340 6,66-68,70-71,73-74,99-102,107-123,131,134,139-140,156,172-176,335-337,342,392-393,395,431-449,466-553
+lib/mutineer/coverage_map.rb
+  s_86a462b1b4a1b2::t_6db57a1f90d432 8,11,16,19-28,37-40,45-54,58-62,76-114,149-150,155-157,159-162,164,171-174,181-200,208-210,243-250,266-267,282,354-357,360-361,363-369,371-372,376-377,381-382,384-385,389-391,394,396-400
+lib/mutineer/coverage_map/cache.rb
+  s_86a462b1b4a1b2::t_d1e96051d0901c 1-427
+lib/mutineer/coverage_map/capture.rb
+  s_86a462b1b4a1b2::t_c84fde7f7e90b7 1-266
+lib/mutineer/coverage_map/capture_reuse.rb
+  s_86a462b1b4a1b2::t_fba41f84a5f0b8 1-276
+lib/mutineer/coverage_map/child_scripts.rb
+  s_86a462b1b4a1b2::t_7fbe40d451bbbc 1-357
+lib/mutineer/coverage_map/clean_check.rb
+  s_86a462b1b4a1b2::t_3b42facd08f104 1-303
+lib/mutineer/coverage_map/failed_test_blame.rb
+  s_86a462b1b4a1b2::t_7174f76fa3aefe 1-218
+lib/mutineer/coverage_map/recording.rb
+  s_86a462b1b4a1b2::t_05f67446a820c3 1-435
+lib/mutineer/coverage_map/skeleton_digest.rb
+  s_86a462b1b4a1b2::t_caa7bc320c929e 1-452
+lib/mutineer/coverage_map/work_tree_check.rb
+  s_86a462b1b4a1b2::t_df0209bbc517d0 1-279
+lib/mutineer/daemon_backend.rb
+  s_86a462b1b4a1b2::t_e403acbf5e03c2 10,57-58,66-73,90-91,93-94,96-97,101,103,106-109,113,180-186,188,195,199,208-213,226-229,232-233,255-268,284,292-295,297,299-300,304-328,333,341,346-347,351,355,359-360,362-366,370-375,379-382,384,387-397,400,407,410-414,429,431-432,447,457,459-460,472-473,487-488,531-536,538,546-587,590,595-597,603-605,607-608,611,618-623,625-627,634-637,642-643,647-649,660,663,668
+lib/mutineer/daemon_client.rb
+  s_86a462b1b4a1b2::t_6f582a5cb0006c 47-49,51-53,56-73,76,90,103,109-121,150-151,153-155,173-176,178,254,262-319,454-459,527-535,541-560,562-567,574-630,643-645
+lib/mutineer/daemon_server.rb
+  s_86a462b1b4a1b2::t_53305449b12c84 10-13,35-49,55-58,61-62,64-66,114,116,184-196,214-220,232-233,244-254,256-257,259,263-272,280-281,297,327-350,374-375,378-379,385-390,445-446,448-450,466-470,473-476,480,484,486-487,491,497-498,505-511,590-604,617-619,621-623,629-631,633,641-642,646-648,653
+lib/mutineer/database_urls.rb
+  s_86a462b1b4a1b2::t_2dc096b54bb288 1-189
+lib/mutineer/external_backend.rb
+  s_86a462b1b4a1b2::t_c986233da03fc6 3,6-7,11,37-39,66-74,79-115,161-165,167-168,170,191,195-228,261-271,273-275,289,295,298,305-316,318-334,338-349,352-356,363-428,433,435-436,443-452,456,458-461,470-479,483,485-486,489,493-505,513,515-516,530-612,614-618,623-628,630-636,644-646,649,661-687,711-752,760-761,777-781
+lib/mutineer/fs_path.rb
+  s_86a462b1b4a1b2::t_1b3c2d550f1483 1-125
+lib/mutineer/init.rb
+  s_86a462b1b4a1b2::t_184fb40a6d6ea6 34
+lib/mutineer/isolation.rb
+  s_86a462b1b4a1b2::t_d6eca417eea7fc 6,12-13,36-40,43-44,63-64,66,68-69,85,87-88,98,108,119,134,137,192-196,220-224,229,231-232,257-262,281-285,287,303,311,326-340,345-457,460-461,467-468,470,477-480,528,530,534,538-735
+lib/mutineer/job_plan.rb
+  s_86a462b1b4a1b2::t_d5ad3cc60dfd03 44-46,53-59,74-75,97-99,101-102,104,115-127,130,134-137,148-149,151,154,166-167,169-182,217-218,230-242,244-302,318-332,337-339,349-351,354,356-357,362-669,682-683,703,727-730,735-740,745,747-748,760-761,764-774,777-778,798-863,867-869,881,901-912,923,988-1160,1165-1168,1174,1177-1181,1183,1185-1188,1190-1193,1197-1239,1245-1250,1253-1254,1259-1282,1285-1295,1297-1301,1308-1333
+lib/mutineer/minitest_failure_report.rb
+  s_86a462b1b4a1b2::t_d1e0056236bd90 1-63
+lib/mutineer/minitest_integration.rb
+  s_86a462b1b4a1b2::t_849e2d033fa07e 3-5,28-37,40,81,102-103,107-111,113-116
+lib/mutineer/minitest_integration/file_order.rb
+  s_86a462b1b4a1b2::t_e4cfe3b33c94bc 1-56
+lib/mutineer/minitest_integration/in_test_database_error.rb
+  s_86a462b1b4a1b2::t_a1526df21f210d 4,16-22,51-54,67-100,102-104,109-115,128-129,139,142-148,154-157,159,161-170,172,177-178,185,190,211-222,224-290,295-372
+lib/mutineer/mutant_id.rb
+  s_86a462b1b4a1b2::t_d23db0d2dd4dfa 113-116,126-128
+lib/mutineer/mutation.rb
+  s_86a462b1b4a1b2::t_7d721efba4ce2e 16-21,24-25,28,30
+lib/mutineer/mutator_registry.rb
+  s_86a462b1b4a1b2::t_e61a792260479e 24,57-58,67,91-92
+lib/mutineer/mutators/collection_method.rb
+  s_86a462b1b4a1b2::t_5e0414bec2cfbc 11-24,39-106,108-110,118-127,131-434
+lib/mutineer/mutators/literal_mutation.rb
+  s_86a462b1b4a1b2::t_85e9caaba0bb10 23-37,43,49-65
+lib/mutineer/mutators/range_literal.rb
+  s_86a462b1b4a1b2::t_7c1f1491d4eafe 15-23,28-30,44-45,54-55,64-65,74-75,85,109-113,118,125-132,134,136-147,149-178
+lib/mutineer/mutators/rescue_body.rb
+  s_86a462b1b4a1b2::t_a6cfcb675a7fd0 1-126
+lib/mutineer/mutators/return_nil.rb
+  s_86a462b1b4a1b2::t_b24a35db54691f 48-56,59-63,65-73
+lib/mutineer/output_filter.rb
+  s_86a462b1b4a1b2::t_be4ec4fc280ea4 1-451
+lib/mutineer/pairing.rb
+  s_86a462b1b4a1b2::t_812273fed964f6 7,10-19,26-32,48-50,54-55,57-58,62-64,67-87,92-376,401,403-408,430-436,445-517,524-556,606-609,616,636-640,698,700,703-706,716-721,731-733,735-740,757-761,763-776,778-782,784-827,839,853,857-858
+lib/mutineer/parser.rb
+  s_86a462b1b4a1b2::t_9e295eb4bc2776 4,29-41,50-88,97-106
+lib/mutineer/project.rb
+  s_86a462b1b4a1b2::t_b0e7fd578174be 20,24,30-649,827-831,834,858-859,881-884,889-901,992-996,1003-1007,1018-1019,1027-1050,1085-1088
+lib/mutineer/project_path.rb
+  s_86a462b1b4a1b2::t_c5a3fcf5511e52 3-4,23-27,29,38-39,46-47,49,59,61
+lib/mutineer/rails_worker_db.rb
+  s_86a462b1b4a1b2::t_d9594a94bba26d 57-59,293,307-311,326-346,350,353-356,367-373,382-395,428-528,536-542,554-556,586,603,849-851,888-897,945-947,953-956,1024-1315,1352-1355,1363-1369,1380-1383,1385-1390,1545-1546,1601-1602,1608-1611,1686-1692,1713-1717,1785-1791,1931,1938-1939,2491-2501
+lib/mutineer/reach_probe.rb
+  s_86a462b1b4a1b2::t_41e527dc7b8594 1-432
+lib/mutineer/redaction.rb
+  s_86a462b1b4a1b2::t_b86b3d534cbf0b 8-16,21-40,48-50,52-74,78-96,99-107,111,113,115,117-126,130-157,163-332,352-355,361-363
+lib/mutineer/reload_guards.rb
+  s_86a462b1b4a1b2::t_15758073b41f64 1-1388
+lib/mutineer/reporter.rb
+  s_86a462b1b4a1b2::t_4fdbad8d7c885b 6,8-10,21-40,43-46,54-55,61-65,69-73,83-86,89-108,110-118,121-123,125-126,129-131,145-149,151,155-158,160,165-167,177-179,182-185,194-196,200-202,204-206,212-216,220-221,223,234-236,238-239,241-245,250,256,269-273,275-276,294-296,301-309,325-327,331-333,335,341-342,351-354,358-370,374-380,388-389,392-394,402-403,421-430,437,446-453,483,493-494,498,506-512,517-519,521-522,524-531,570,594,601-621,763,803,811-812,825-830,848-858,867-869,876-879,881-1058,1064-1065,1072-1074,1114-1116,1122-1141,1143-1145,1148,1150-1197,1199,1214-1221,1228-1230,1233,1236-1240,1242-1245,1248-1251,1253-1326,1334-1338,1340,1357-1359,1363-1370,1373-1388,1402,1408,1416-1440,1444-1445,1448,1451-1453,1456,1459-1461,1464-1465,1467-1486,1489-1499,1502,1505-1519,1528-1532,1570-1572,1577-1587,1597-1607,1611-1668,1699-1748,1767,1772,1776-1780,1786-1831,1842,1852
+lib/mutineer/result.rb
+  s_86a462b1b4a1b2::t_a846f9a3d35294 13-16,30-41,49-52,55-61,73-74,86-92,97-101,110-113,189-190,218-230,253-254,263-268,270-271,292-337
+lib/mutineer/run_seed.rb
+  s_86a462b1b4a1b2::t_8df929c242d9bd 1-16
+lib/mutineer/runner.rb
+  s_86a462b1b4a1b2::t_83992e5b045827 19,23-24,36-41,44,46,49,67-72,86-88,91-103,114-119,124-127,131-140,143-163,165-168,171-201,227-233,237,239,246,253-254,259-260,268-269,271,277-278,280,284-286,290-296,308,315,327-328,331-332,335-338,380-381,392-400,410-425,429,433-434,439-440,444,456-458,460-462,464,466-469,471,485,524,528,540-559,561-587,589-596,662-677,696-734,743-745,749,765-771
+lib/mutineer/source_bytes.rb
+  s_86a462b1b4a1b2::t_001017e05ded05 1-187
+lib/mutineer/statement_lines.rb
+  s_86a462b1b4a1b2::t_beae04b4c7810d 3-4,32-79,83-84,86-88,90-98,101-166,168-182,186-187,189
+lib/mutineer/subject.rb
+  s_86a462b1b4a1b2::t_fbb8acc23a5193 27-50,52-53,74-80,85-88
+lib/mutineer/test_runners.rb
+  s_86a462b1b4a1b2::t_7ec517174b4e1d 12-14
+lib/mutineer/test_runners/rspec.rb
+  s_86a462b1b4a1b2::t_24205de947b05b 4-5,7-8,19-22,24-30,46,62-67,71,73,80-93,99-105,110-130,132-164,169-170,334-335,399-417,420-421
+lib/mutineer/test_runners/rspec_seed.rb
+  s_86a462b1b4a1b2::t_e88f9d09377176 1-151
+lib/mutineer/triage.rb
+  s_86a462b1b4a1b2::t_70898a4b877096 8-11,35,63-64,66-71,73,77-91,109-120,133,141-154
+lib/mutineer/version.rb
+  s_86a462b1b4a1b2::t_b8ded91b85332b 5
+lib/mutineer/work_tree.rb
+  s_86a462b1b4a1b2::t_d31a13b2458d2f 1-180
+rake/docs_contract.rb
+  s_86a462b1b4a1b2::t_5b4070443368d4 18,22,24-25,28-29,36-37,49,53,55-56,59-60,383-386,530
+rake/fizzy_sample.json
+  s_86a462b1b4a1b2::t_7fb995ea404f99 1-57
+rake/fizzy_sample.rb
+  s_86a462b1b4a1b2::t_4b74f4090d287d 1-393
+rake/site_docs.rb
+  s_86a462b1b4a1b2::t_36c0a8cbe2d4e2 29,50-66
+skills/mutineer/SKILL.md
+  s_86a462b1b4a1b2::t_f18ef7e5a033a3 21,30-34,56-59,70,73-77,86-87
+test/action_harness_test.rb
+  s_86a462b1b4a1b2::t_abe48fa500194f 13-16,28,31-37,43-60,64-68,70-80,104-129,150-160
+test/baseline_test.rb
+  s_86a462b1b4a1b2::t_a6ec73353ac89e 38-39,72-146,326-329,332,444-622,637-814
+test/binary_failure_message_test.rb
+  s_86a462b1b4a1b2::t_538afc5464fe4b 1-207
+test/boot_mode_test.rb
+  s_86a462b1b4a1b2::t_1f9d631780ccb9 5,136-161
+test/browser/site.spec.js
+  s_86a462b1b4a1b2::t_111ba614f8ac4f 10,25,74,114,120-131
+test/call_superclass_reload_test.rb
+  s_86a462b1b4a1b2::t_0287b1bbf78b22 1-887
+test/child_cause_test.rb
+  s_86a462b1b4a1b2::t_afb6f832b48a94 1-192
+test/class_macro_load_test.rb
+  s_86a462b1b4a1b2::t_863b9c8a07f3cc 1-481
+test/cli_daemon_test.rb
+  s_86a462b1b4a1b2::t_e6617a55c77eaa 6-7,120-137
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_e3239831bb67ff 23,25-30,96-105,115-121,217,257,447-471,501-516,600-602,605-608,610-614,768-793,801-946,1053-1058,1068-1095,1185,1187-1241,1282-1359,1454-1465,1488-1531,1588,1592-1598,1600-1605,1609-1611,1614-1625,1627-1637,1641-1651,1655-2082,2126,2155-2332,2346-2419,2471-2648,2661-2834,2956-2994,3061-3248,3358-3367,3582-4176
+test/concern_blocks_test.rb
+  s_86a462b1b4a1b2::t_1c27459355df54 138-164,260-262,267
+test/config_test.rb
+  s_86a462b1b4a1b2::t_1467b624248d89 123-165,327-429,548-552,778,784-787
+test/continuation_survivor_test.rb
+  s_86a462b1b4a1b2::t_8ca5a41d2715fa 1-173
+test/coverage_map_test.rb
+  s_86a462b1b4a1b2::t_bc20e44d8fd6c1 4,91-93,111,113-114,118-225,229-241,413-416,420-463,571-573,575-593,595-608,657-796,850-852,870,888-893,915-960,1016-1933,1951-1952,2033-2036,2038-2041,2043-2047,2049,2051-2052,2055,2057-2066,2117-2118,2161-2194,2255-2276,2338,2615-2616,2621-2724,2992-3140,3242-3276,3297,3353-3456
+test/coverage_map_work_tree_test.rb
+  s_86a462b1b4a1b2::t_412d5d688ac42c 1-867
+test/daemon_backend_contract_test.rb
+  s_86a462b1b4a1b2::t_727f858b8bb139 8-10,23-48,128-132,139-159,171-200,211,269-310,369-480,510,533-553,613-699,728-729,764-848,1023-1025,1031,1051-1083,1355-1357,1359,1366,1371-1413,1415-1445,1463-1570,1620,1628-1643
+test/daemon_client_deadline_test.rb
+  s_86a462b1b4a1b2::t_34034cb0abf553 52-61
+test/daemon_client_env_test.rb
+  s_86a462b1b4a1b2::t_8a4c34d7b46420 8,244-334
+test/daemon_client_test.rb
+  s_86a462b1b4a1b2::t_3923c57ee44b59 75-77
+test/daemon_coverage_test.rb
+  s_86a462b1b4a1b2::t_46f28a84d0e781 8,190-247,256-282
+test/daemon_isolation_test.rb
+  s_86a462b1b4a1b2::t_b179e440fe2666 1-237
+test/daemon_mysql_test.rb
+  s_86a462b1b4a1b2::t_caade865a111a0 4,15-16,340-402,441,448,453,456
+test/daemon_postgres_test.rb
+  s_86a462b1b4a1b2::t_2c4ef8b5b05eb4 4,15-16,159,190-231,274-336,374,381,386,389
+test/daemon_redaction_test.rb
+  s_86a462b1b4a1b2::t_19bbd1f67cc40a 60-122,186-187,194-213,215-218,261-266,268,274-328,337-352,360-363,402-451
+test/daemon_seed_test.rb
+  s_86a462b1b4a1b2::t_ef563a6e5b4e9b 9-11,14,33-62
+test/daemon_server_hook_def_test.rb
+  s_86a462b1b4a1b2::t_eca396a8fecd97 40-53,94-131
+test/daemon_shared_databases_test.rb
+  s_86a462b1b4a1b2::t_6b1b5e5d14c794 19-20,36-46,52-56,78-89,94,98,103,120-126,129,133,153-192
+test/daemon_worker_db_test.rb
+  s_86a462b1b4a1b2::t_a0b46486bda772 4,6-8,21-22,24,27-29,683-1015
+test/database_urls_test.rb
+  s_86a462b1b4a1b2::t_7b656f6c2fe091 1-152
+test/docs_contract_test.rb
+  s_86a462b1b4a1b2::t_072cbbf6ba093f 4,107-125,132-133,137,195-206
+test/encoding_test.rb
+  s_86a462b1b4a1b2::t_8e440e5430666a 1-421
+test/equivalent_mutant_test.rb
+  s_86a462b1b4a1b2::t_9cf282fe4d6ba6 5,38-142,414
+test/external_backend_test.rb
+  s_86a462b1b4a1b2::t_66651aded02b7a 4,6,59-117,127-131,138,140-144,146-225,229-261,268,271-274,279-316,424-516,531,533-625,628-630,632-635,640-772
+test/fixtures/action_harness.sh
+  s_86a462b1b4a1b2::t_b94bf67fa81811 15,19-24,30-40,86-128,150-153,172,196,227,273-572
+test/fixtures/binary_body.rb
+  s_86a462b1b4a1b2::t_b02cd163f72211 1-13
+test/fixtures/binary_body_boot.rb
+  s_86a462b1b4a1b2::t_6d9b0e25039be6 1-9
+test/fixtures/binary_body_spec.rb
+  s_86a462b1b4a1b2::t_b723ae5a228fe3 1-12
+test/fixtures/binary_body_test.rb
+  s_86a462b1b4a1b2::t_05d2cf1c5de513 1-17
+test/fixtures/builder_alias_block.rb
+  s_86a462b1b4a1b2::t_0ec884d6537f17 1-12
+test/fixtures/builder_alias_block_test.rb
+  s_86a462b1b4a1b2::t_727695b03197c5 1-11
+test/fixtures/builder_constant.rb
+  s_86a462b1b4a1b2::t_90c3e545cb3d77 1-9
+test/fixtures/builder_constant_holders.rb
+  s_86a462b1b4a1b2::t_a1eb352314e003 1-9
+test/fixtures/builder_constant_identity_test.rb
+  s_86a462b1b4a1b2::t_bb5a0304478975 1-12
+test/fixtures/builder_constant_subclass_test.rb
+  s_86a462b1b4a1b2::t_3931947dcf2f20 1-16
+test/fixtures/builder_reopened_alias.rb
+  s_86a462b1b4a1b2::t_ad23dedda1f7d3 1-14
+test/fixtures/builder_reopened_alias_test.rb
+  s_86a462b1b4a1b2::t_ce9e853068cec9 1-11
+test/fixtures/call_superclass.rb
+  s_86a462b1b4a1b2::t_ad8734557b00aa 1-15
+test/fixtures/call_superclass_holder_eq_test.rb
+  s_86a462b1b4a1b2::t_538d854c9a361e 1-12
+test/fixtures/call_superclass_holders.rb
+  s_86a462b1b4a1b2::t_e52ab9aa617265 1-9
+test/fixtures/call_superclass_shapes.rb
+  s_86a462b1b4a1b2::t_8d64310704eb32 1-39
+test/fixtures/call_superclass_shapes_test.rb
+  s_86a462b1b4a1b2::t_63ddfa66daab54 1-41
+test/fixtures/call_superclass_subclass_test.rb
+  s_86a462b1b4a1b2::t_f49a4dd4cf5a3c 1-12
+test/fixtures/call_superclass_test.rb
+  s_86a462b1b4a1b2::t_21e37ca6353b8e 1-20
+test/fixtures/concern_namespace/app/models/concerns/storage/totaled.rb
+  s_86a462b1b4a1b2::t_67174765132227 1-9
+test/fixtures/concern_namespace/test/models/storage/totaled_test.rb
+  s_86a462b1b4a1b2::t_bb3839bb6436fd 1-12
+test/fixtures/const_superclass.rb
+  s_86a462b1b4a1b2::t_6fd52d1a2028d0 1-22
+test/fixtures/const_superclass_holders.rb
+  s_86a462b1b4a1b2::t_9b8a29915f5e3a 1-9
+test/fixtures/const_superclass_subclass_test.rb
+  s_86a462b1b4a1b2::t_97c15e55b9c790 1-19
+test/fixtures/const_superclass_test.rb
+  s_86a462b1b4a1b2::t_a2369f92af101c 1-25
+test/fixtures/constant_reload.rb
+  s_86a462b1b4a1b2::t_41735024848222 1-10
+test/fixtures/constant_reload_test.rb
+  s_86a462b1b4a1b2::t_07fff122b2458e 1-12
+test/fixtures/continuation_load.rb
+  s_86a462b1b4a1b2::t_9c381b0f8ca06f 1-11
+test/fixtures/continuation_load_miss_test.rb
+  s_86a462b1b4a1b2::t_14f02a1bcba31b 1-11
+test/fixtures/continuation_load_test.rb
+  s_86a462b1b4a1b2::t_f96f8664482e52 1-11
+test/fixtures/continuation_reach.rb
+  s_86a462b1b4a1b2::t_354fe15e1b1800 1-41
+test/fixtures/continuation_reach_miss_test.rb
+  s_86a462b1b4a1b2::t_2963127b4faf17 1-33
+test/fixtures/continuation_reach_test.rb
+  s_86a462b1b4a1b2::t_3a8c5469ad2694 1-41
+test/fixtures/day_lookup.rb
+  s_86a462b1b4a1b2::t_f69bd0ef411bce 1-11
+test/fixtures/day_lookup_test.rb
+  s_86a462b1b4a1b2::t_ee3a13b2836395 1-16
+test/fixtures/encoding/eucjp.rb
+  s_86a462b1b4a1b2::t_ff4c4fdec4e1d7 1-6
+test/fixtures/encoding/eucjp_test.rb
+  s_86a462b1b4a1b2::t_c1234ac94c4dea 1-11
+test/fixtures/in_test_db_error_anon_parallel_test.rb
+  s_86a462b1b4a1b2::t_7c1efd71905b79 1-57
+test/fixtures/in_test_db_error_nested_parallel_test.rb
+  s_86a462b1b4a1b2::t_e9b8c6376cfd38 1-49
+test/fixtures/in_test_db_error_parallel_test.rb
+  s_86a462b1b4a1b2::t_9e837e1189fd42 1-98
+test/fixtures/load_time/apply_boot.rb
+  s_86a462b1b4a1b2::t_dd6adf95071012 1-5
+test/fixtures/load_time/greetable_boot.rb
+  s_86a462b1b4a1b2::t_aef6c91d7dfad1 1-5
+test/fixtures/load_time/greeter_boot.rb
+  s_86a462b1b4a1b2::t_7866caf0a65f89 1-5
+test/fixtures/load_time/language_eager_boot.rb
+  s_86a462b1b4a1b2::t_ebaee8565dd04f 1-6
+test/fixtures/load_time/language_lazy_boot.rb
+  s_86a462b1b4a1b2::t_73c905dd45cb37 1-6
+test/fixtures/load_time/lib/apply_each.rb
+  s_86a462b1b4a1b2::t_d94ebbb000463c 1-17
+test/fixtures/load_time/lib/greetable.rb
+  s_86a462b1b4a1b2::t_2dc052038d1ff0 1-9
+test/fixtures/load_time/lib/greeter.rb
+  s_86a462b1b4a1b2::t_8b2ba5ca022589 1-10
+test/fixtures/load_time/lib/language_product.rb
+  s_86a462b1b4a1b2::t_25a1fb6b31d1c6 1-11
+test/fixtures/load_time/lib/language_record.rb
+  s_86a462b1b4a1b2::t_5aa43f470a737a 1-27
+test/fixtures/load_time/spec/language_product_spec.rb
+  s_86a462b1b4a1b2::t_857439ba47af3c 1-20
+test/fixtures/load_time/test/apply_each_empty_test.rb
+  s_86a462b1b4a1b2::t_ad2e70b6597347 1-11
+test/fixtures/load_time/test/apply_each_test.rb
+  s_86a462b1b4a1b2::t_dc07d25a40699d 1-11
+test/fixtures/load_time/test/greetable_test.rb
+  s_86a462b1b4a1b2::t_7830b276b820e0 1-10
+test/fixtures/load_time/test/language_product_test.rb
+  s_86a462b1b4a1b2::t_4a41843ac721c2 1-22
+test/fixtures/local_read_superclass.rb
+  s_86a462b1b4a1b2::t_b851ec9727ca26 1-12
+test/fixtures/local_read_superclass_test.rb
+  s_86a462b1b4a1b2::t_a154eff19bca23 1-15
+test/fixtures/local_superclass.rb
+  s_86a462b1b4a1b2::t_07b990dd430596 1-13
+test/fixtures/local_superclass_test.rb
+  s_86a462b1b4a1b2::t_f7b771b82a3abd 1-19
+test/fixtures/or_constant.rb
+  s_86a462b1b4a1b2::t_023ce5f50fc2e9 1-36
+test/fixtures/or_constant_test.rb
+  s_86a462b1b4a1b2::t_35dabcddc7d6a9 1-21
+test/fixtures/order_dependent/ledger.rb
+  s_86a462b1b4a1b2::t_9d5f79c043856f 1-20
+test/fixtures/order_dependent/ledger_test.rb
+  s_86a462b1b4a1b2::t_9913ac32e4a369 1-21
+test/fixtures/packs_layout/packs/billing/app/models/invoice.rb
+  s_86a462b1b4a1b2::t_def7ed2e9deebf 1-8
+test/fixtures/packs_layout/packs/catalog/app/models/item.rb
+  s_86a462b1b4a1b2::t_586d57f9f604b6 1-9
+test/fixtures/packs_layout/packs/catalog/test/models/item_test.rb
+  s_86a462b1b4a1b2::t_cb24dc2b0dee9d 1-11
+test/fixtures/path_anchor/anchor_test.rb
+  s_86a462b1b4a1b2::t_353d9306150676 1-20
+test/fixtures/path_anchor/lib/anchor.rb
+  s_86a462b1b4a1b2::t_000f44242b52c4 1-20
+test/fixtures/path_anchor/lib/anchor.txt
+  s_86a462b1b4a1b2::t_e16328356efa91 1
+test/fixtures/path_anchor/lib/sibling.rb
+  s_86a462b1b4a1b2::t_c4ef38b2e05c98 1-6
+test/fixtures/prompt_text.rb
+  s_86a462b1b4a1b2::t_be7cf4a4f7f115 1-20
+test/fixtures/prompt_text_test.rb
+  s_86a462b1b4a1b2::t_a4b8a03dc30e68 1-18
+test/fixtures/rails_app/.gitignore
+  s_86a462b1b4a1b2::t_fead0ab18ba886 6
+test/fixtures/rails_app/app/models/concerns/own_stamps.rb
+  s_86a462b1b4a1b2::t_22082f79b1a695 1-10
+test/fixtures/rails_app/app/models/concerns/stamps.rb
+  s_86a462b1b4a1b2::t_b03eea1a5bb4cb 1-10
+test/fixtures/rails_app/app/models/concerns/trackable.rb
+  s_86a462b1b4a1b2::t_caed4b301a32c4 1-25
+test/fixtures/rails_app/app/models/express_postage.rb
+  s_86a462b1b4a1b2::t_06ca969a446fc4 1-8
+test/fixtures/rails_app/app/models/free_postage.rb
+  s_86a462b1b4a1b2::t_7390a47b3b5abf 1-8
+test/fixtures/rails_app/app/models/grid_point.rb
+  s_86a462b1b4a1b2::t_ab99f3ba75d4d2 1-7
+test/fixtures/rails_app/app/models/helper_chain_note.rb
+  s_86a462b1b4a1b2::t_d08f0bf78470b1 1-20
+test/fixtures/rails_app/app/models/inclusion_value.rb
+  s_86a462b1b4a1b2::t_8b57d4036d5215 1-8
+test/fixtures/rails_app/app/models/inline_record.rb
+  s_86a462b1b4a1b2::t_4a83ab93ca343e 1-14
+test/fixtures/rails_app/app/models/ledger_row.rb
+  s_86a462b1b4a1b2::t_12ee58c40b3660 1-16
+test/fixtures/rails_app/app/models/note_base.rb
+  s_86a462b1b4a1b2::t_5172211c2efc76 1-13
+test/fixtures/rails_app/app/models/own_chain_note.rb
+  s_86a462b1b4a1b2::t_bf059a462897f0 1-21
+test/fixtures/rails_app/app/models/parcel.rb
+  s_86a462b1b4a1b2::t_692a7cec60005a 1-20
+test/fixtures/rails_app/app/models/pinned_grid_point.rb
+  s_86a462b1b4a1b2::t_b9c90f60fc0004 1-6
+test/fixtures/rails_app/app/models/postage.rb
+  s_86a462b1b4a1b2::t_2087b31a405fb8 1-20
+test/fixtures/rails_app/app/models/quiet_note.rb
+  s_86a462b1b4a1b2::t_c722b4c3256116 1-14
+test/fixtures/rails_app/app/models/shipment.rb
+  s_86a462b1b4a1b2::t_5bcd85f4c910d8 1-16
+test/fixtures/rails_app/app/models/shipping_quote.rb
+  s_86a462b1b4a1b2::t_9182f3321257ea 1-9
+test/fixtures/rails_app/app/models/shipping_record.rb
+  s_86a462b1b4a1b2::t_ffc12b50d5ab2b 1-14
+test/fixtures/rails_app/app/models/stamped_note.rb
+  s_86a462b1b4a1b2::t_48af3810c4435a 1-13
+test/fixtures/rails_app/app/models/worker_slot.rb
+  s_86a462b1b4a1b2::t_2e5b081f42982c 1-13
+test/fixtures/rails_app/bin/dogfood
+  s_86a462b1b4a1b2::t_1f6430d2ae0e0a 64-67,78-131
+test/fixtures/rails_app/config/application.rb
+  s_86a462b1b4a1b2::t_f18a96361dc2e4 15-17,20-21
+test/fixtures/rails_app/config/database.yml
+  s_86a462b1b4a1b2::t_b358936d39daa7 4-45
+test/fixtures/rails_app/config/initializers/grid_point.rb
+  s_86a462b1b4a1b2::t_9292ee1a936f0e 1-5
+test/fixtures/rails_app/config/initializers/inline_pool.rb
+  s_86a462b1b4a1b2::t_18f019596bb383 1-10
+test/fixtures/rails_app/db/schema.rb
+  s_86a462b1b4a1b2::t_ee4063782ce1f9 13-19
+test/fixtures/rails_app/extra_load_path/load_path_probe.rb
+  s_86a462b1b4a1b2::t_12b5105dee1487 1-8
+test/fixtures/rails_app/extra_tests/load_path_probe_test.rb
+  s_86a462b1b4a1b2::t_abaa6dbcbc2069 1-16
+test/fixtures/rails_app/test/integration/shipping_quote_flow_test.rb
+  s_86a462b1b4a1b2::t_67a1752c7a8693 1-9
+test/fixtures/rails_app/test/models/concerns/trackable_test.rb
+  s_86a462b1b4a1b2::t_6740d86b63bbc3 1-10
+test/fixtures/rails_app/test/models/grid_point_test.rb
+  s_86a462b1b4a1b2::t_0dbcb117f7c7ab 1-11
+test/fixtures/rails_app/test/models/helper_chain_note_test.rb
+  s_86a462b1b4a1b2::t_f119cc6fa61cb2 1-13
+test/fixtures/rails_app/test/models/inclusion_value_test.rb
+  s_86a462b1b4a1b2::t_bd9b0b9b6d9066 1-10
+test/fixtures/rails_app/test/models/inline_use_test.rb
+  s_86a462b1b4a1b2::t_c7eeaea4536911 1-19
+test/fixtures/rails_app/test/models/ledger_row_test.rb
+  s_86a462b1b4a1b2::t_cbb9ee356490aa 1-16
+test/fixtures/rails_app/test/models/own_chain_note_test.rb
+  s_86a462b1b4a1b2::t_d983d02fd9c88b 1-14
+test/fixtures/rails_app/test/models/parcel_test.rb
+  s_86a462b1b4a1b2::t_539db87270e6c6 1-17
+test/fixtures/rails_app/test/models/postage_test.rb
+  s_86a462b1b4a1b2::t_e6174826d656b6 1-17
+test/fixtures/rails_app/test/models/price_list_test.rb
+  s_86a462b1b4a1b2::t_07494b3b811650 8
+test/fixtures/rails_app/test/models/quiet_note_test.rb
+  s_86a462b1b4a1b2::t_851e643f6c7f1c 1-14
+test/fixtures/rails_app/test/models/shipment_test.rb
+  s_86a462b1b4a1b2::t_18de023f53d393 1-18
+test/fixtures/rails_app/test/models/shipment_weak_test.rb
+  s_86a462b1b4a1b2::t_88907b75c3daff 1-20
+test/fixtures/rails_app/test/models/stamped_note_test.rb
+  s_86a462b1b4a1b2::t_61883a1659b8a2 1-10
+test/fixtures/rails_app/test/models/worker_slot_test.rb
+  s_86a462b1b4a1b2::t_919cfea1634848 1-53
+test/fixtures/range_key.rb
+  s_86a462b1b4a1b2::t_88f882454f5086 1-9
+test/fixtures/range_key_test.rb
+  s_86a462b1b4a1b2::t_ecf3ea5f043da6 1-11
+test/fixtures/rspec/database_error_spec.rb
+  s_86a462b1b4a1b2::t_5c27e62d0c6747 1-58
+test/fixtures/shared_capture/beta_test.rb
+  s_86a462b1b4a1b2::t_0267814c7432db 11
+test/fixtures/singleton/hook_load_time.rb
+  s_86a462b1b4a1b2::t_abec461d4ff165 1-33
+test/fixtures/singleton/hook_load_time_test.rb
+  s_86a462b1b4a1b2::t_c7838eb79395ed 1-16
+test/fixtures/source_needs_boot/lib/shop.rb
+  s_86a462b1b4a1b2::t_b4461ceca145b0 1-5
+test/fixtures/source_needs_boot/lib/shop/cart.rb
+  s_86a462b1b4a1b2::t_dc367f2f044916 1-10
+test/fixtures/source_needs_boot/lib/shop/price.rb
+  s_86a462b1b4a1b2::t_9823d3a0d95c39 1-8
+test/fixtures/source_needs_boot/test/test_cart.rb
+  s_86a462b1b4a1b2::t_efde5b8eec8164 1-8
+test/fixtures/stale_superclass_constant.rb
+  s_86a462b1b4a1b2::t_02b4dcc9cc5728 1-13
+test/fixtures/stale_superclass_constant_test.rb
+  s_86a462b1b4a1b2::t_e94952762395bc 1-12
+test/fixtures/stale_superclass_literal.rb
+  s_86a462b1b4a1b2::t_a9c5f49fc2d22b 1-13
+test/fixtures/stale_superclass_literal_identity_test.rb
+  s_86a462b1b4a1b2::t_e5bef9e42f7215 1-12
+test/fixtures/stale_superclass_literal_test.rb
+  s_86a462b1b4a1b2::t_1ed4348fd086bc 1-12
+test/fixtures/stale_superclass_local.rb
+  s_86a462b1b4a1b2::t_9aa7c5d7171558 1-11
+test/fixtures/stale_superclass_local_test.rb
+  s_86a462b1b4a1b2::t_51513ffa128bfe 1-12
+test/fixtures/stale_superclass_method.rb
+  s_86a462b1b4a1b2::t_5ba5d46ae55cd8 1-13
+test/fixtures/stale_superclass_method_test.rb
+  s_86a462b1b4a1b2::t_179dcec6b68719 1-13
+test/fixtures/test_map/app/controllers/boards_controller.rb
+  s_86a462b1b4a1b2::t_9a46a4b0fcabc9 1-11
+test/fixtures/test_map/app/controllers/concerns/authentication.rb
+  s_86a462b1b4a1b2::t_092cdbde6d68cf 1-8
+test/fixtures/test_map/app/controllers/concerns/board_scoped.rb
+  s_86a462b1b4a1b2::t_4290943d8db5f9 1-9
+test/fixtures/test_map/app/models/board.rb
+  s_86a462b1b4a1b2::t_30ff5f90a67f7d 1-7
+test/fixtures/test_map/test/controllers/boards_controller_test.rb
+  s_86a462b1b4a1b2::t_627229172b4b2c 1-11
+test/fixtures/test_map/test/controllers/concerns/authentication_test.rb
+  s_86a462b1b4a1b2::t_dedaa0dcc6970e 1-14
+test/fixtures/test_map/test/models/board_test.rb
+  s_86a462b1b4a1b2::t_8a2f81debf5f05 1-10
+test/fizzy_sample_test.rb
+  s_86a462b1b4a1b2::t_f5c7573413766d 1-209
+test/html_reporter_test.rb
+  s_86a462b1b4a1b2::t_699411fca6fb88 28,30,52-63,69-90,96-110,197-232,248-305
+test/integration_test.rb
+  s_86a462b1b4a1b2::t_b063d8bea3cf0b 70-114,184-203
+test/isolation_test.rb
+  s_86a462b1b4a1b2::t_e0b2b01e7cd1d1 31-44,187-203,561,565-591
+test/json_reporter_test.rb
+  s_86a462b1b4a1b2::t_8f7335a7ae130b 13-26,43-47,55-61,85-416,418-419,427-654,658,661-670,677,686-696,699,708,726-729,733-757,763,792,842-907,993,996,1026,1040,1053,1067-1069,1071-1073,1075-1078,1161,1170,1174-1217
+test/load_path_test.rb
+  s_86a462b1b4a1b2::t_473912cab79f9b 1-268
+test/load_time_test.rb
+  s_86a462b1b4a1b2::t_6309cfcf0e31bd 21-23,34-40,42-43,48,63,66-67,72,75-76,113-114,128-131,140-206
+test/merge_gate_ruleset_test.rb
+  s_86a462b1b4a1b2::t_6cb3ad13bc5e33 1-81
+test/mutant_id_test.rb
+  s_86a462b1b4a1b2::t_25d1d8113c5f4e 35-49,104
+test/mutation_test.rb
+  s_86a462b1b4a1b2::t_29d94c9ec199df 31-41
+test/mutator_registry_test.rb
+  s_86a462b1b4a1b2::t_04438fb4300866 76-79,88
+test/mutators/call_to_receiver_test.rb
+  s_86a462b1b4a1b2::t_622442327dec87 97-102
+test/mutators/collection_method_test.rb
+  s_86a462b1b4a1b2::t_b6fe92fcb155c9 47-1861
+test/mutators/literal_mutation_test.rb
+  s_86a462b1b4a1b2::t_e4dcb39fc99183 60-113
+test/mutators/operator_assignment_test.rb
+  s_86a462b1b4a1b2::t_c5e3b251a32f3e 24-33,152
+test/mutators/range_literal_test.rb
+  s_86a462b1b4a1b2::t_423a1528bfed4c 45-54,57,59-61,67,81,84-101,113,117,121-132,152,155-263
+test/mutators/rescue_body_test.rb
+  s_86a462b1b4a1b2::t_79543e68f12aaf 1-155
+test/mutators/return_nil_test.rb
+  s_86a462b1b4a1b2::t_40fa6c8d3cae10 84-129
+test/output_filter_test.rb
+  s_86a462b1b4a1b2::t_c11c831605bbc1 1-560
+test/pairing_test.rb
+  s_86a462b1b4a1b2::t_ee05ade8330e5c 172-246,363-386,503-1143
+test/parallel_strategy_test.rb
+  s_86a462b1b4a1b2::t_bab9a962c83ade 85-88,109-111,118-119,124-126,130-132,137-138,145-148,151,231-270
+test/parse_error_metamorphic_test.rb
+  s_86a462b1b4a1b2::t_33f54ae55424f4 1-115
+test/parser_test.rb
+  s_86a462b1b4a1b2::t_14268fa7d2044c 4,29-80
+test/path_anchor_test.rb
+  s_86a462b1b4a1b2::t_81c1c093edbcac 1-286
+test/prism_errors_test.rb
+  s_86a462b1b4a1b2::t_946b53fc99ee8d 1-113
+test/project_test.rb
+  s_86a462b1b4a1b2::t_232a3dbe0e4f83 1576-1912
+test/rails_callback_restore_test.rb
+  s_86a462b1b4a1b2::t_1a73758558510b 1-66
+test/rails_dogfood_daemon_test.rb
+  s_86a462b1b4a1b2::t_97bae5d43945a5 6-7,168-384
+test/rails_worker_db_test.rb
+  s_86a462b1b4a1b2::t_340418a1fc7efd 6,25-45,441-443,1075-1203,1205-1206,1211,1213,1215-1216,1221-1223,1230-1231,1244-1245,1279-1411,1431-1433,1441-1443,1620-2069,2131-2254,2344-2381
+test/reach_probe_test.rb
+  s_86a462b1b4a1b2::t_cf0a684e7f33a7 1-407
+test/redaction_test.rb
+  s_86a462b1b4a1b2::t_8797bea1365395 122-146,150,156-157,225-226,230-231,239-366,416-435
+test/release_workflow_test.rb
+  s_86a462b1b4a1b2::t_9f158071fd85d6 514,520,538-552
+test/reload_guards_test.rb
+  s_86a462b1b4a1b2::t_575573d9b2f33a 1-1741
+test/reporter_test.rb
+  s_86a462b1b4a1b2::t_28b4cf32aed488 5-6,13-37,261-263,268-269,285-326,476-509,668-669,691-832,846-896,913-928
+test/result_test.rb
+  s_86a462b1b4a1b2::t_02562f55186818 4,117-179
+test/rspec_integration_test.rb
+  s_86a462b1b4a1b2::t_fb148a460ffc0c 102,104-107
+test/run_lock_helpers.rb
+  s_86a462b1b4a1b2::t_76c543dac4ab03 1-114
+test/runner_daemon_parallel_test.rb
+  s_86a462b1b4a1b2::t_a5faa16cb33ef9 62-77
+test/runner_daemon_test.rb
+  s_86a462b1b4a1b2::t_8ed3a8448aa58a 5-7,64-78,90-178
+test/runner_external_test.rb
+  s_86a462b1b4a1b2::t_56b8b8f529f605 48-65,91-162,237-317,328-372,389-625,674-690
+test/runner_test.rb
+  s_86a462b1b4a1b2::t_252d97023ea4b9 46-118,277-292,330-395,467-634,666-668,670,675-676,679,683-686,730-839,916-995,1000-1012,1081-1084,1104,1148-1149,1371-1452,1524-1678,1685-1748,1768-1986,1989-2005,2016-2021
+test/seed_contract_test.rb
+  s_86a462b1b4a1b2::t_ffac5afff63ffc 1-394
+test/since_empty_run_test.rb
+  s_86a462b1b4a1b2::t_b6dadd2c46c131 1-395
+test/since_test_scope_test.rb
+  s_86a462b1b4a1b2::t_075e4a4dc6328c 1-286
+test/singleton_redefine_test.rb
+  s_86a462b1b4a1b2::t_cd7f53a269b1f3 267,274-289
+test/site_docs_test.rb
+  s_86a462b1b4a1b2::t_98f0d7bc2a1ea5 98-110,121-172
+test/statement_coverage_test.rb
+  s_86a462b1b4a1b2::t_f46ce7a6a702cd 69-71
+test/statement_lines_test.rb
+  s_86a462b1b4a1b2::t_dd99194a777f2d 4-5,8-14,97-122,371-412
+test/support/rails_callback_restore_probe.rb
+  s_86a462b1b4a1b2::t_9597d6188f7dd3 1-294
+test/test_helper.rb
+  s_86a462b1b4a1b2::t_81850dd35186df 91-92,95-113
+test/test_runners/minitest_test.rb
+  s_86a462b1b4a1b2::t_128e886ff2b296 31-33,261-267,504,511,525-535,594,600,685-757
+test/test_runners/rspec_test.rb
+  s_86a462b1b4a1b2::t_24cbd181c63b0e 21-22,105-107,111-113,117-119,482-487,497-615
+test/triage_test.rb
+  s_86a462b1b4a1b2::t_9f32f8d2399b0e 102-137,203-282
+test/work_tree_test.rb
+  s_86a462b1b4a1b2::t_233cccdf3da074 1-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6be7cba3694670d212ea84b923d182e48b8f4e62",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
