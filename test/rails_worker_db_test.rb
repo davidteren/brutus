@@ -757,6 +757,9 @@ class RailsWorkerDbTest < Minitest::Test
       assert db.primary_moved?, "the primary class is off its copy (#621)"
       db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
       refute db.primary_moved?, "a primary class still on its own database has not moved"
+      db.stub(:primary_db_config, -> { raise "no connection" }) do
+        refute db.primary_moved?, "a failed lookup only drops the hint, never replaces the cause"
+      end
       db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
 
       fake.pools[0] = worker
