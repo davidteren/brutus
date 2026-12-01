@@ -767,6 +767,18 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # A used replica pool of the primary class is an outside use, but it does
+  # not move ActiveRecord::Base, so the error names no #621 cause.
+  def test_a_used_primary_replica_is_outside_but_does_not_move_the_primary
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      fake.pools << fake.pool("primary_replica", "storage/test_replica.sqlite3", "ActiveRecord::Base", connected: true)
+      db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
+      assert_equal ["ActiveRecord::Base (storage/test_replica.sqlite3)"], db.touched_outside_databases
+      refute db.primary_moved?
+    end
+  end
+
   # Only the pools of ActiveRecord::Base on a declared database are routed.
   def test_unrouted_pools_is_empty_for_declared_databases
     with_fake_pools { |_fake, db| assert_empty db.unrouted_pools }

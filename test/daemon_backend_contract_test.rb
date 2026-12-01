@@ -207,7 +207,7 @@ class DaemonBackendContractTest < Minitest::Test
 
     assert_equal 1, count
     assert_includes err, "this app has 2 databases; Mutineer runs one worker. Parallel runs support one database."
-    assert_includes err, "under shared_databases: cable."
+    assert_includes err, "under shared_databases (Rails 7.1 or later): cable."
   end
 
   def test_shared_databases_lifts_the_one_worker_limit

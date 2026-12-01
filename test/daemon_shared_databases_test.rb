@@ -185,10 +185,6 @@ class DaemonSharedDatabasesTest < Minitest::Test
 
     FakeWorkerDb.outside = ["InlineRecord (storage/inline.sqlite3)"]
     refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
-
-    FakeWorkerDb.outside = ["ActiveRecord::Base (storage/test_replica.sqlite3)"]
-    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621",
-                    "a replica pool of the primary class did not move it"
   end
 
   def test_a_used_shared_database_raises_so_the_mutant_scores_error
