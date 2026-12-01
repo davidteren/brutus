@@ -2,11 +2,38 @@
 
 require_relative "test_helper"
 require "json"
+require "open3"
+require "rbconfig"
 require "stringio"
 
 class ReporterTest < Minitest::Test
   SRC = "class Pricing\n  def total(price)\n    if price >= 100\n    end\n  end\nend\n"
   FILE = "pricing.rb"
+
+  # #593: the file requires what it uses, so it loads on its own. The child
+  # builds a dry-run document (AggregateResult) and a survivor diff (Parser,
+  # MutantId) with nothing else loaded.
+  def test_reporter_loads_alone_and_runs_its_own_constants
+    lib = File.expand_path("../lib", __dir__)
+    script = <<~'RUBY'
+      require "mutineer/reporter"
+      require "mutineer/subject" # test data only: the reporter takes a subject, it never builds one
+      require "stringio"
+      src = "def f(a) = a + 1\n"
+      node = Prism.parse(src).value.statements.body.first
+      subject = Mutineer::Subject.new(file: "f.rb", namespace: [], name: :f, singleton: false, def_node: node)
+      mutation = Mutineer::Mutation.new(start_offset: 13, end_offset: 14, replacement: "-", operator: :arithmetic)
+      Mutineer::Reporter.dry_run_json([[subject, mutation, "id1"]], { "f.rb" => src })
+      survived = Mutineer::Result.survived.with(subject: subject, mutation: mutation)
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([survived]), { "f.rb" => src })
+                        .report(out: out, err: StringIO.new, format: "json")
+      print Mutineer::MutantId.name
+    RUBY
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    assert status.success?, err
+    assert_equal "Mutineer::MutantId", out
+  end
 
   def survivor_result
     def_node = Mutineer::Parser.parse_string(SRC).value.statements.body.first.body.body.first
@@ -231,13 +258,15 @@ class ReporterTest < Minitest::Test
 
   # --- rendering / streams ---
 
-  # Errors are out of the score, so a run without --threshold exits 0 however
-  # many mutants errored. Say so, and name the flag that fails CI on them.
+  # Errors are out of the score, so a run that no gate fails on completeness
+  # exits 0 however many mutants errored. Say so, and name the flags
+  # (--threshold, --baseline) that fail CI on them.
   def test_errors_without_a_threshold_point_at_the_threshold_flag
     results = [Mutineer::Result.error("boom"), Mutineer::Result.error("boom"), Mutineer::Result.killed]
     err = StringIO.new
     reporter(results).report(out: StringIO.new, err: err)
-    assert_includes err.string, "2 mutants errored. Errors are not in the score, so they do not fail a run without a positive --threshold."
+    assert_includes err.string, "2 mutants errored. Errors are not in the score, so they do not fail a run on their own. " \
+                                "With a positive --threshold, or with --baseline, the run fails"
     assert_includes err.string, "more than one mutant has no verdict and they exceed 10% of those attempted"
 
     err = StringIO.new
@@ -251,6 +280,48 @@ class ReporterTest < Minitest::Test
     err = StringIO.new
     reporter([Mutineer::Result.killed]).report(out: StringIO.new, err: err)
     refute_includes err.string, "errored"
+  end
+
+  # A Baseline::Delta for the stderr-note tests; only `incomplete` matters to them.
+  def delta(incomplete:)
+    Mutineer::Baseline::Delta.new(new_survivors: [], fixed_survivors: [], score_before: nil, score_after: nil,
+                                  score_drop: false, score_comparable: false, regressed: false,
+                                  incomplete: incomplete)
+  end
+
+  def half_errored = [Mutineer::Result.error("boom"), Mutineer::Result.error("boom"),
+                      Mutineer::Result.killed, Mutineer::Result.killed]
+
+  # #283: --baseline alone fails an incomplete run, so stderr must say which gate.
+  def test_baseline_without_threshold_explains_an_incomplete_run
+    err = StringIO.new
+    reporter(half_errored).report(out: StringIO.new, err: err, threshold: 0, baseline: delta(incomplete: true))
+    assert_includes err.string, "2 of 4 attempted mutants produced no verdict"
+    assert_includes err.string, "so the --baseline gate fails"
+    refute_includes err.string, "do not fail a run on their own"
+  end
+
+  def test_threshold_and_baseline_name_both_gates
+    err = StringIO.new
+    reporter(half_errored).report(out: StringIO.new, err: err, threshold: 80, baseline: delta(incomplete: true))
+    assert_includes err.string, "so the --threshold and --baseline gates fail"
+  end
+
+  def test_baseline_names_its_gate_when_nothing_could_be_scored
+    err = StringIO.new
+    reporter([Mutineer::Result.error("boom")])
+      .report(out: StringIO.new, err: err, threshold: 0, baseline: delta(incomplete: true))
+    assert_includes err.string, "nothing could be scored (1 errored), so the --baseline gate fails"
+  end
+
+  # AE4: a complete --baseline run still gets the errored-count note.
+  def test_baseline_on_a_complete_run_keeps_the_errored_count_note
+    results = [Mutineer::Result.error("boom"), *Array.new(50) { Mutineer::Result.killed }]
+    err = StringIO.new
+    reporter(results).report(out: StringIO.new, err: err, threshold: 0, baseline: delta(incomplete: false))
+    assert_includes err.string, "1 mutant errored."
+    assert_includes err.string, "With a positive --threshold, or with --baseline"
+    refute_includes err.string, "gate fails"
   end
 
   # The CLI explains an empty run (see CLI.warn_empty_run), once, for every
@@ -400,6 +471,40 @@ class ReporterTest < Minitest::Test
     assert_match(/^Ran at load:  1 .*--test-command/, s)
     assert_includes s, "1 ran at load"
     assert_includes s, "Mutation score: 50.0%"
+  end
+
+  # #286: the human report has a tested row under Ran at load, at 0 too.
+  def test_human_report_counts_ran_at_load_that_survived_their_tests
+    tested = Mutineer::Result.survived.with(status: :ran_at_load, tested_at_load: true)
+    out = StringIO.new
+    reporter([Mutineer::Result.killed, tested]).report(out: out, err: StringIO.new)
+    assert_match(/^  tested:     1 +\(of those: survived their tests before the load rule moved them/, out.string)
+
+    out = StringIO.new
+    reporter([Mutineer::Result.killed, Mutineer::Result.ran_at_load]).report(out: out, err: StringIO.new)
+    assert_match(/^  tested:     0 /, out.string)
+  end
+
+  def test_html_counts_tested_ran_at_load
+    tested = Mutineer::Result.survived.with(status: :ran_at_load, tested_at_load: true)
+    out = StringIO.new
+    reporter([Mutineer::Result.killed, tested]).report(out: out, err: StringIO.new, format: "html")
+    assert_includes out.string, "<span><strong>1</strong> ran_at_load (tested)</span>"
+  end
+
+  # #286 (R7): the mark changes no score, attempted count, no_verdict count or exit code.
+  def test_tested_ran_at_load_changes_no_score_or_exit_code
+    [true, false].each do |tested|
+      results = [Mutineer::Result.killed, Mutineer::Result.survived] +
+                Array.new(3) { Mutineer::Result.survived.with(status: :ran_at_load, tested_at_load: tested) }
+      rep = reporter(results)
+      assert_equal 50.0, aggregate(results).mutation_score, "tested=#{tested}"
+      assert_equal 0, rep.exit_code(threshold: 50.0), "tested=#{tested}"
+      assert_equal 1, rep.exit_code(threshold: 51.0), "tested=#{tested}"
+      # The JSON summary writes these two counts as they are.
+      assert_equal [2, 0], [aggregate(results).attempted_count, aggregate(results).no_verdict_count],
+                   "tested=#{tested}"
+    end
   end
 
   def test_na_score_warns_on_stderr
@@ -560,6 +665,8 @@ class ReporterTest < Minitest::Test
     assert_includes err, "(2 skipped (invalid); 50.0%"
     assert_includes err, "did not re-parse"
     assert_includes err, "https://github.com/davidteren/mutineer/issues"
+    # #392: the parser version decides validity, so the report must name it.
+    assert_includes err, "with the source file and these versions: Ruby #{RUBY_VERSION}, Prism #{Prism::VERSION}."
     refute_includes err, "unplaceable"
   end
 
@@ -581,6 +688,148 @@ class ReporterTest < Minitest::Test
     assert_equal 0, reporter(killed_and_unplaceable(2, 3)).exit_code(threshold: 80.0)
   end
 
+  # #286: ran_at_load mutants join the unrun share, and the warning names how
+  # many of them survived their tests.
+  def ran_at_load_rows(count, tested: 0)
+    Array.new(count) { |i| Mutineer::Result.survived.with(status: :ran_at_load, tested_at_load: i < tested) }
+  end
+
+  def test_unrun_warning_names_ran_at_load_and_the_tested_part
+    err = unrun_err(Array.new(2) { Mutineer::Result.killed } + ran_at_load_rows(3, tested: 2))
+    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run or were classed as ran at load"
+    assert_includes err, "(3 ran at load of which 2 survived their tests; 60.0%, limit 10%)"
+    assert_includes err, "does not change the exit code"
+    assert_includes err, "ran_at_load[]"
+    # The block rule (#493) moves mutants whose own line did not run at load.
+    assert_includes err, "on a line that ran while the app or its class loaded, or in a block whose call did"
+    refute_includes err, "unplaceable"
+  end
+
+  def test_unrun_warning_lists_ran_at_load_after_unplaceable
+    err = unrun_err(killed_and_unplaceable(2, 1) + ran_at_load_rows(2))
+    assert_includes err, "(1 unplaceable, 2 ran at load of which 0 survived their tests; 60.0%"
+  end
+
+  # AE7: the rule is "more than 10%" and "more than 1".
+  def test_ran_at_load_share_uses_the_same_limits
+    assert_empty unrun_err(Array.new(18) { Mutineer::Result.killed } + ran_at_load_rows(2))
+    assert_includes unrun_err(Array.new(17) { Mutineer::Result.killed } + ran_at_load_rows(2)), "2 of the 19 mutants"
+    assert_empty unrun_err([Mutineer::Result.killed] + ran_at_load_rows(1))
+  end
+
+  # R11: the warning prints on JSON and under --threshold, and keeps the exit code.
+  def test_ran_at_load_warning_keeps_the_exit_code
+    results = Array.new(2) { Mutineer::Result.killed } + ran_at_load_rows(3, tested: 2)
+    assert_includes unrun_err(results, format: "json", threshold: 80.0), "classed as ran at load"
+    assert_equal 0, reporter(results).exit_code(threshold: 80.0)
+  end
+
+  # KTD7: with no ran_at_load mutant the lead stays "were not run".
+  def test_unrun_lead_without_ran_at_load_is_unchanged
+    err = unrun_err(killed_and_unplaceable(2, 3))
+    assert_includes err, "were not run ("
+    refute_includes err, "classed as"
+  end
+
+  def test_ran_at_load_and_unpaired_share_the_warning
+    results = Array.new(2) { Mutineer::Result.killed } + ran_at_load_rows(2)
+    _text, err = unpaired_report(results, { "lib/a.rb" => 2 })
+    assert_includes err, "4 of the 6 mutants"
+    assert_includes err, "(2 ran at load of which 0 survived their tests, 2 in sources with no paired test; 66.7%"
+    _text, err = unpaired_report(results, { "lib/a.rb" => 2 }, fail_fast: true)
+    assert_includes err, "(2 ran at load of which 0 survived their tests; 50.0%"
+    refute_includes err, "no paired test"
+  end
+
+  def test_human_summary_has_an_unpaired_line
+    text = unpaired_report(Array.new(2) { Mutineer::Result.killed }, { "lib/b.rb" => 1, "lib/a.rb" => 1 }).first
+    assert_match(
+      /Unpaired:\s+2\s+\(mutants not run; 2 sources have no paired test; 50\.0% of the mutants in scope\)/,
+      text
+    )
+  end
+
+  def test_scope_share_leaves_out_ignored_rows
+    text, = unpaired_report(
+      Array.new(2) { Mutineer::Result.killed } + [Mutineer::Result.ignored],
+      { "lib/a.rb" => 2 }
+    )
+    assert_includes text, "50.0% of the mutants in scope"
+    refute_includes text, "40.0%"
+  end
+
+  def test_scope_share_is_absent_under_fail_fast
+    text, = unpaired_report(Array.new(2) { Mutineer::Result.killed }, { "lib/a.rb" => 2 }, fail_fast: true)
+    line = text.lines.grep(/Unpaired:/).first
+    assert line
+    refute_includes line, "%"
+  end
+
+  def test_empty_human_report_keeps_the_unpaired_line
+    text, err = unpaired_report([], { "lib/a.rb" => 2 })
+    assert_match(/\AUnpaired:\s+2\s+\(mutants not run; 1 source has no paired test; 100\.0% of the mutants in scope\)\n\z/, text)
+    assert_empty err
+  end
+
+  def test_score_line_lists_unpaired
+    text, = unpaired_report([Mutineer::Result.killed], { "lib/a.rb" => 2 })
+    assert_includes text, "2 unpaired"
+    assert_includes text, "Mutation score: 100.0%"
+  end
+
+  def test_unpaired_mutants_join_the_unrun_share
+    _text, err = unpaired_report(Array.new(2) { Mutineer::Result.killed }, { "lib/a.rb" => 3 })
+    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run"
+    assert_includes err, "(3 in sources with no paired test; 60.0%, limit 10%)"
+    assert_includes err, "unpaired_sources[]"
+    assert_includes err, "run those sources in a separate command with --test"
+    refute_includes err, "or pass --test"
+    refute_includes err, "unplaceable[]"
+    refute_includes err, "re-parse"
+  end
+
+  def test_fail_fast_leaves_unpaired_out_of_the_unrun_share
+    out, err, doc = unpaired_json(Array.new(2) { Mutineer::Result.killed }, { "lib/a.rb" => 3 }, fail_fast: true)
+    refute_includes err, "were not run"
+    assert_equal 3, doc["summary"]["unpaired_mutants"]
+    refute_includes out, "were not run"
+  end
+
+  def test_no_unrun_warning_when_no_result_exists
+    _text, err = unpaired_report([], { "lib/a.rb" => 3 })
+    refute_includes err, "were not run"
+  end
+
+  def test_unrun_share_adds_unpaired_to_unplaceable
+    _text, err = unpaired_report(
+      Array.new(2) { Mutineer::Result.killed } + [Mutineer::Result.unplaceable],
+      { "lib/a.rb" => 2 }
+    )
+    assert_includes err, "3 of the 5"
+    assert_includes err, "(1 unplaceable, 2 in sources with no paired test; 60.0%, limit 10%)"
+  end
+
+  def test_no_unrun_warning_for_unpaired_under_the_limit_or_the_floor
+    _text, over = unpaired_report(Array.new(20) { Mutineer::Result.killed }, { "lib/a.rb" => 2 })
+    _text, floor = unpaired_report([Mutineer::Result.killed], { "lib/a.rb" => 1 })
+    refute_includes over, "were not run"
+    refute_includes floor, "were not run"
+  end
+
+  def test_unpaired_warning_keeps_the_exit_code_and_the_json
+    out = StringIO.new
+    err = StringIO.new
+    reporter = Mutineer::Reporter.new(
+      aggregate(Array.new(2) { Mutineer::Result.killed }),
+      { FILE => SRC },
+      unpaired: { "lib/a.rb" => 3 }
+    )
+    reporter.report(out: out, err: err, format: "json", threshold: 80.0)
+    assert_includes err.string, "were not run"
+    assert JSON.parse(out.string)
+    assert_equal 0, reporter.exit_code(threshold: 80.0)
+  end
+
   # --- declined candidates (#291) ---
 
   def test_human_summary_has_a_declined_line
@@ -592,6 +841,57 @@ class ReporterTest < Minitest::Test
     out = StringIO.new
     reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, scoped: true, declined: { "range" => 2 })
     assert_match(/Declined:\s+2 .*not narrowed by --since/, out.string)
+  end
+
+  # --- methods with no mutants (#386) ---
+
+  def test_human_summary_has_a_no_mutants_line
+    entries = [{ subject: "A#a", file: "a.rb", line: 1 }, { subject: "A#b", file: "a.rb", line: 2 }]
+    out = StringIO.new
+    reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, subjects: 5, unmutated_subjects: entries)
+    assert_includes out.string, "No mutants:   2       (methods of 5 that the selected operators did not mutate; " \
+                                "--dry-run --verbose and the JSON report list them)\n"
+
+    out = StringIO.new
+    reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, scoped: true, subjects: 5,
+                                               unmutated_subjects: entries)
+    # #420: --since already narrowed the counts; the row does not say otherwise.
+    assert_includes out.string, "list them)\n"
+    refute_includes out.string.split("No mutants:").last, "not narrowed by --since"
+  end
+
+  # #374: the summary counts dropped repeats, including zero.
+  def test_human_summary_counts_dropped_copies
+    out = StringIO.new
+    reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new)
+    assert_match(/Dropped:\s+0\s+\(repeats of a kept mutant; see --format json\)/, out.string)
+
+    kept = survivor_result.with(id: "kept00000001")
+    out = StringIO.new
+    reporter([kept]).report(out: out, err: StringIO.new, copies: { "kept00000001" => %w[drop00000001 drop00000002] })
+    assert_match(/Dropped:\s+2\s+\(repeats of a kept mutant; see --format json\)/, out.string)
+  end
+
+  # #495: the Time line gives the total and each phase; n/a for a phase the
+  # run did not have. No timing, no line.
+  def test_human_summary_has_a_time_line
+    out = StringIO.new
+    timing = { total_seconds: 12.3456, boot_seconds: nil, coverage_seconds: 3.4, clean_check_seconds: 0.8,
+               mutants_seconds: 6.1 }
+    reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, timing: timing)
+    assert_includes out.string, "Time:         12.346s  (boot n/a, coverage 3.400s, clean check 0.800s, " \
+                                "mutants 6.100s; phases do not add up to the total)\n"
+
+    out = StringIO.new
+    reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new)
+    refute_includes out.string, "Time:"
+  end
+
+  def test_human_summary_leaves_out_the_no_mutants_row_when_counts_are_unknown
+    out = StringIO.new
+    reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new)
+    refute_includes out.string, "No mutants:"
+    assert_includes out.string, "Declined:"
   end
 
   private
@@ -609,5 +909,21 @@ class ReporterTest < Minitest::Test
 
   def reporter(results)
     Mutineer::Reporter.new(aggregate(results), { FILE => SRC })
+  end
+
+  def unpaired_report(results, unpaired, fail_fast: false)
+    out = StringIO.new
+    err = StringIO.new
+    Mutineer::Reporter.new(aggregate(results), { FILE => SRC }, unpaired: unpaired, fail_fast: fail_fast)
+                      .report(out: out, err: err)
+    [out.string, err.string]
+  end
+
+  def unpaired_json(results, unpaired, fail_fast: false)
+    out = StringIO.new
+    err = StringIO.new
+    Mutineer::Reporter.new(aggregate(results), { FILE => SRC }, unpaired: unpaired, fail_fast: fail_fast)
+                      .report(out: out, err: err, format: "json")
+    [out.string, err.string, JSON.parse(out.string)]
   end
 end

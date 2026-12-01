@@ -54,6 +54,9 @@ module Mutineer
     ].freeze
     # Infix that keeps a worker database off Rails' own `<base>-<n>` names.
     WORKER_NAME_MARK = "-mutineer-"
+    # Suffix of the SQLite run lock beside the base database file.
+    # The file stays. The kernel frees the lock when the last holder exits.
+    SQLITE_LOCK_SUFFIX = "-mutineer.lock"
     # Database we connect to while the test database is a template. Advisory
     # locks are per database, so every run must take them here, not on a slot.
     MAINTENANCE_DATABASE = "postgres"
@@ -287,7 +290,7 @@ module Mutineer
     end
 
     # Create each worker database before any worker daemon starts.
-    # SQLite checks configured pools; the file is copied on first use. Postgres drops and
+    # SQLite takes the run lock and copies files on first use. Postgres drops and
     # recreates each exact slot name from the test database. MySQL creates each
     # slot, loads the schema, and copies rows. The caller must be the only
     # daemon connected to that test database.
@@ -301,8 +304,11 @@ module Mutineer
 
       count = Integer(slots)
       return if count < 1
-      verify_configured_pools!
-      return if sqlite_adapter?(current_adapter)
+      if sqlite_adapter?(current_adapter)
+        verify_configured_pools!
+        provision_sqlite
+        return
+      end
 
       if postgres_adapter?(current_adapter)
         provision_postgres(count)
@@ -317,15 +323,37 @@ module Mutineer
             "worker-DB isolation does not support adapter #{current_adapter.inspect} yet."
     end
 
-    # Take the shared run lock and drop this process's connection to the test
-    # database. Worker daemons call this at boot. They do not create databases.
-    # SQLite has no lock here. The file copy still happens in {after_fork}.
+    # Take the SQLite run lock for this process.
+    # Ask for it alone, then share it so worker daemons can join.
+    # A failed share raises the same message as a failed exclusive request.
+    #
+    # @return [void]
+    # @raise [RuntimeError] when another run holds the lock.
+    # @raise [SystemCallError] when the lock file cannot be opened.
+    def self.provision_sqlite
+      config = primary_db_config
+      base = sqlite_lock_base(config)
+      return unless base
+
+      lock = "#{base}#{SQLITE_LOCK_SUFFIX}"
+      hold_sqlite_lock(lock, base, shared: false)
+      hold_sqlite_lock(lock, base, shared: true)
+    end
+
+    # Take the shared run lock. Worker daemons call this at boot. They do not
+    # create databases. Postgres and MySQL also drop this process's connection
+    # to the test database. SQLite only takes the lock: the file copy still
+    # happens in {after_fork}.
     #
     # @return [void]
     # @raise [RuntimeError] when another run holds the exclusive lock.
+    # @raise [SystemCallError] when the SQLite lock file cannot be opened.
     def self.prepare_worker!
       return unless available?
-      return if sqlite_adapter?(current_adapter)
+      if sqlite_adapter?(current_adapter)
+        prepare_sqlite_worker!
+        return
+      end
 
       if mysql_adapter?(current_adapter)
         prepare_mysql_worker!
@@ -336,13 +364,33 @@ module Mutineer
       hash = current_config_hash
       base = source_database_name!(hash)
       conn = open_maintenance_connection(hash, base)
-      unless try_lock(conn, base, shared: true)
+      begin
+        locked = try_lock(conn, base, shared: true)
+      rescue StandardError
+        close_quietly(conn)
+        raise
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
 
       @lock_connection = conn
       disconnect_app!
+    end
+
+    # Take the shared SQLite run lock. A worker daemon calls this at boot.
+    # No file means there is nothing to lock (blank, `:memory:`, or a memory URI).
+    #
+    # @return [void]
+    # @raise [RuntimeError] when another run holds the exclusive lock.
+    # @raise [SystemCallError] when the lock file cannot be opened.
+    def self.prepare_sqlite_worker!
+      config = primary_db_config
+      base = sqlite_lock_base(config)
+      return unless base
+
+      hold_sqlite_lock("#{base}#{SQLITE_LOCK_SUFFIX}", base, shared: true)
     end
 
     # Point this process at one worker database. Postgres and MySQL only connect.
@@ -377,11 +425,119 @@ module Mutineer
       { "names" => configs.map(&:name), "primary" => primary, "copied" => copied }
     end
 
+    # Labels of the registered pools that a worker cannot point at its own
+    # copy (#337): a pool of another class whose database is the primary's
+    # (a second class on the primary config), or is no declared test
+    # database (an inline `establish_connection` hash or URL). The label is
+    # `<class> (<database>)`, with the config's database value; the tool
+    # hides a password in it before it prints the label. A pool of
+    # `ActiveRecord::Base` in another role is not listed: a replica of the
+    # primary is not used in a transactional test, and
+    # {touched_outside_databases} scores a fork that used one.
+    #
+    # No rescue: the daemon reports a failure, and the tool then keeps one worker.
+    #
+    # @return [Array<String>]
+    def self.unrouted_pools
+      primary = database_key(primary_db_config)
+      # Replica configs count as declared: a replica of a shared database is
+      # covered by its class in touched_shared_databases, and any other
+      # replica a parallel fork uses scores error in touched_outside_databases.
+      declared = test_configs.map { |config| database_key(config) }
+      all_pools.filter_map do |pool|
+        next if pool_owner(pool) == "ActiveRecord::Base" || private_database?(pool.db_config)
+
+        key = database_key(pool.db_config)
+        "#{pool_owner(pool)} (#{pool.db_config.database})" if key == primary || !declared.include?(key)
+      end.uniq
+    end
+
+    # Every registered pool, in every role. Rails 7.0 lists every pool for a
+    # nil role and reads `:all` as a role name.
+    #
+    # @return [Array<ActiveRecord::ConnectionAdapters::ConnectionPool>]
+    def self.all_pools
+      role = ActiveRecord.version < Gem::Version.new("7.1") ? nil : :all
+      ActiveRecord::Base.connection_handler.connection_pool_list(role)
+    end
+
+    # What a config connects to: the adapter and the database, with a plain
+    # SQLite file as its absolute path, and a server database with its
+    # endpoint (host, port, socket), so one name on another server is another
+    # database. Compared by value, because `establish_connection` with a hash
+    # gives the pool a new config object.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Array<String>]
+    def self.database_key(config)
+      return [config.adapter.to_s, sqlite_file(config)] if sqlite_file_config?(config)
+
+      hash = config.configuration_hash
+      [config.adapter.to_s, *%i[host port socket].map { |key| hash[key].to_s }, config.database.to_s]
+    end
+
+    # Labels of the pools this fork used that are not on its own worker
+    # database (#337). Run in a parallel fork after its tests. The own
+    # database is the one {after_fork} routed `ActiveRecord::Base` to, so a
+    # test that later points that class at the base database is still seen.
+    # A pool counts as used when it is still connected, or when it ran SQL
+    # since {watch_sql}. Same label as {unrouted_pools}.
+    #
+    # No rescue: a failed check must raise (scored `error`), never read as clean.
+    # shortcut: a connection made outside Active Record (a raw driver) is not
+    # seen, #616.
+    #
+    # @return [Array<String>]
+    def self.touched_outside_databases
+      return [] unless available?
+
+      own = @own_database || database_key(primary_db_config)
+      used = all_pools.select(&:connected?) | (@sql_pools&.keys || [])
+      used.filter_map do |pool|
+        config = pool.db_config
+        next if private_database?(config)
+
+        "#{pool_owner(pool)} (#{config.database})" unless database_key(config) == own
+      end.uniq
+    end
+
+    # True when `ActiveRecord::Base` is no longer on the database
+    # {after_fork} routed it to: a `connects_to` ran in this fork (#621). A
+    # replica pool of the primary class does not move it. It only picks the
+    # hint text, so a failed lookup (a test removed the connection) is false
+    # and the cause of the error stays the outside-database one.
+    #
+    # @return [Boolean]
+    def self.primary_moved?
+      return false unless available? && @own_database
+
+      database_key(primary_db_config) != @own_database
+    rescue StandardError
+      false
+    end
+
+    # True for a SQLite database that each process opens on its own: in
+    # memory, a blank name, or a URI that opens no file. No two workers can
+    # share it, so the checks of #337 skip it.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.private_database?(config)
+      sqlite_adapter?(config.adapter.to_s) && sqlite_lock_base(config).nil?
+    end
+
     # The config name each worker copies: the one `ActiveRecord::Base` uses.
     #
     # @return [String]
     def self.primary_database_name
       ActiveRecord::Base.connection_db_config.name
+    end
+
+    # The database config `ActiveRecord::Base` is using.
+    #
+    # @return [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    def self.primary_db_config
+      ActiveRecord::Base.connection_db_config
     end
 
     # The test environment's database configs, hidden ones and replicas included.
@@ -395,7 +551,9 @@ module Mutineer
 
     # Child-side (after fork): route this process's ActiveRecord at the worker's
     # own database and confirm it is reachable, so a routing failure reads as
-    # `error` rather than a false verdict.
+    # `error` rather than a false verdict. It then records that database, so
+    # {touched_outside_databases} still knows it when a test later connects
+    # `ActiveRecord::Base` somewhere else.
     #
     # SQLite gives the worker its own copy of every test database file on
     # Rails 7.1 or later (see {route_sqlite_configs}). Rails 7.0 copies only
@@ -425,6 +583,7 @@ module Mutineer
         connect(worker)
         verify_routing!(*@routing)
         verify_connection!
+        @own_database = database_key(primary_db_config)
         return
       end
 
@@ -441,6 +600,7 @@ module Mutineer
       load_other_schemas(primary, routed: @routing.first) if seed
       verify_routing!(*@routing)
       verify_connection!
+      @own_database = database_key(primary_db_config)
     end
 
     # Run the routing check again after the tests. A pool that a test or an
@@ -647,26 +807,6 @@ module Mutineer
       end
     end
 
-    # True for a SQLite config with a database file: not `:memory:`, not a
-    # `file:` URI, not blank.
-    #
-    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
-    # @return [Boolean]
-    def self.sqlite_file_config?(config)
-      database = config.database.to_s
-      sqlite_adapter?(config.adapter.to_s) && !database.empty? && database != ":memory:" && !database.start_with?("file:")
-    end
-
-    # Absolute path of a SQLite config's file, resolved as the Rails adapter
-    # does: against `Rails.root` when it is set.
-    #
-    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
-    # @return [String]
-    def self.sqlite_file(config)
-      root = defined?(Rails.root) && Rails.root
-      root ? File.expand_path(config.database, root.to_s) : File.expand_path(config.database)
-    end
-
     # Copy a base SQLite file into a worker file with the SQLite online backup
     # API: one consistent snapshot of the committed data (WAL included) that
     # replaces whatever the worker file held (an earlier run, or a copy a
@@ -706,6 +846,9 @@ module Mutineer
     # @param schema_path [String] absolute path to the app's Ruby schema file.
     # @return [Boolean]
     def self.schema_current?(schema_path)
+      # UTF-8, not Parser.read. This file loads in the app's Ruby, which may
+      # not ship Prism. A require of parser.rb would disable worker-database
+      # routing (#346). Rails writes schema.rb as UTF-8.
       text    = File.read(schema_path, encoding: "UTF-8")
       version = schema_file_version(text)
       conn = ActiveRecord::Base.connection
@@ -740,6 +883,16 @@ module Mutineer
         connection = payload[:connection]
         @sql_pools[connection.pool] = true if connection.respond_to?(:pool)
       end
+    end
+
+    # Turns off Rails' pending-migration check in this mutant fork (#385).
+    # `rails/test_help` runs it when the tests load, and it queries every
+    # database, shared ones too, so {touched_shared_databases} would flag every
+    # mutant. The clean check still runs it, before any mutant.
+    #
+    # @return [void]
+    def self.skip_schema_check!
+      ActiveRecord.maintain_test_schema = false if ActiveRecord.respond_to?(:maintain_test_schema=)
     end
 
     # Names from `shared` whose database this fork used. Run in a fork after
@@ -789,13 +942,18 @@ module Mutineer
     end
 
     # The class a pool belongs to, by name. `connects_to` registers a class's
-    # writer and replica pools under it. Rails 8 keeps it in a descriptor.
+    # writer and replica pools under it. Rails 8 keeps it in a descriptor,
+    # Rails 7.1 and 7.2 in `connection_name`, Rails 7.0 in
+    # `connection_specification_name`.
     #
     # @param pool [ActiveRecord::ConnectionAdapters::ConnectionPool]
     # @return [String]
     def self.pool_owner(pool)
       config = pool.pool_config
-      config.respond_to?(:connection_descriptor) ? config.connection_descriptor.name : config.connection_name
+      return config.connection_descriptor.name if config.respond_to?(:connection_descriptor)
+      return config.connection_name if config.respond_to?(:connection_name)
+
+      config.connection_specification_name # Rails 7.0
     end
 
     # The Ruby schema file a SQLite worker loads over an out-of-date copy, as
@@ -863,6 +1021,298 @@ module Mutineer
       adapter.start_with?("sqlite")
     end
 
+    # True for a SQLite config whose database name is a plain file path:
+    # not `:memory:`, not a `file:` URI, not blank.
+    # A `file:` URI is resolved by {sqlite_lock_base}, not by this predicate.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Boolean]
+    def self.sqlite_file_config?(config)
+      database = config.database.to_s
+      sqlite_adapter?(config.adapter.to_s) && !database.empty? && database != ":memory:" && !database.start_with?("file:")
+    end
+
+    # Absolute path of a plain SQLite config's file, resolved as the Rails
+    # adapter does: against `Rails.root` when it is set.
+    # Rails rewrites a plain name before SQLite opens it. A `file:` URI is
+    # not rewritten; {sqlite_uri_file} resolves that name the way SQLite does.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [String]
+    def self.sqlite_file(config)
+      root = defined?(Rails.root) && Rails.root
+      root ? File.expand_path(config.database, root.to_s) : File.expand_path(config.database)
+    end
+
+    # Absolute path of the SQLite file this config locks, or nil when the
+    # database is not a shared file. Blank names, `:memory:`, a memory URI,
+    # and a URI SQLite rejects before opening a file have no lock.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [String, nil]
+    def self.sqlite_lock_base(config)
+      database = config.database.to_s
+      if database.start_with?("file:")
+        return unless sqlite_adapter?(config.adapter.to_s)
+
+        sqlite_uri_file(database)
+      else
+        return unless sqlite_file_config?(config)
+
+        sqlite_file(config)
+      end
+    end
+
+    # Absolute path of the SQLite run lock, or nil when {sqlite_lock_base}
+    # finds no shared file.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [String, nil]
+    def self.sqlite_lock_path(config)
+      base = sqlite_lock_base(config)
+      return unless base
+
+      "#{base}#{SQLITE_LOCK_SUFFIX}"
+    end
+
+    # Absolute path of the file a `file:` URI opens, or nil when that URI
+    # does not open a shared file.
+    #
+    # SQLite opens a relative URI path from the working directory. Rails does
+    # not rewrite a `file:` name, so this does not use `Rails.root`. The
+    # daemon has already changed to the project root, which is `Rails.root`
+    # for a run started in the app. A plain name for that same file then
+    # locks the same path. Extra leading slashes are collapsed so
+    # `file:////tmp/db.sqlite3` locks `/tmp/db.sqlite3`. The filesystem root
+    # is not a database file, so a path of `/` has no lock.
+    #
+    # @param uri [String] a database name that starts with `file:`.
+    # @return [String, nil]
+    def self.sqlite_uri_file(uri)
+      parsed = sqlite_uri_parts(uri)
+      return unless parsed
+
+      path, memory = parsed
+      return if memory || path.empty? || path == ":memory:"
+
+      expanded = File.expand_path(path).sub(%r{\A/{2,}}, "/")
+      # `/` is not a database file. The lock name would be `/-mutineer.lock`.
+      return if expanded == "/"
+
+      expanded
+    end
+
+    # Path and memory flag of a `file:` URI, or nil when SQLite rejects it.
+    #
+    # The steps match SQLite's `file:` parser. The authority is empty or
+    # `localhost`. `%HH` is decoded. `%00` ends the part being read. A raw
+    # `?` starts the query and `#` starts a fragment, which is ignored.
+    # `mode=memory` is in-memory. Any other `mode` or `cache` value makes
+    # SQLite refuse the open, so there is no shared file to lock.
+    # `vfs` and the other query keys do not change the path.
+    #
+    # @param uri [String] a database name that starts with `file:`.
+    # @return [Array(String, Boolean), nil] the decoded path and whether
+    #   `mode=memory` won, or nil when the URI is rejected.
+    def self.sqlite_uri_parts(uri)
+      bytes = uri.b.bytes
+      index = 5
+      if bytes[index] == 0x2f && bytes[index + 1] == 0x2f
+        index += 2
+        auth_at = index
+        index += 1 while index < bytes.length && bytes[index] != 0x2f
+        authority = bytes[auth_at...index].pack("C*")
+        return if !authority.empty? && authority != "localhost"
+      end
+
+      path = []
+      name = []
+      value = []
+      state = :path
+      options = { mode: nil, cache: nil }
+      while index < bytes.length
+        byte = bytes[index]
+        break if byte == 0x23 # #
+
+        index += 1
+        if byte == 0x25 && sqlite_uri_hex?(bytes[index]) && sqlite_uri_hex?(bytes[index + 1]) # %
+          octet = bytes[index, 2].pack("C*").to_i(16)
+          index += 2
+          if octet.zero?
+            index = sqlite_uri_skip_null(bytes, index, state)
+            next
+          end
+          byte = octet
+        elsif state == :name && (byte == 0x26 || byte == 0x3d) # & or =
+          if name.empty?
+            index = sqlite_uri_skip_empty_option(bytes, index)
+            next
+          end
+          if byte == 0x26
+            return unless sqlite_uri_option(name, [], options)
+
+            name = []
+            next
+          end
+          state = :value
+          value = []
+          next
+        elsif (state == :path && byte == 0x3f) || (state == :value && byte == 0x26) # ? or &
+          if state == :value
+            return unless sqlite_uri_option(name, value, options)
+
+            name = []
+            value = []
+          end
+          state = :name
+          next
+        end
+        case state
+        when :path then path << byte
+        when :name then name << byte
+        when :value then value << byte
+        end
+      end
+      if state == :name && !name.empty?
+        return unless sqlite_uri_option(name, [], options)
+      elsif state == :value
+        return unless sqlite_uri_option(name, value, options)
+      end
+
+      memory = (options[:open_flags].to_i & 0x80) != 0
+      [sqlite_uri_text(path), memory]
+    end
+
+    # Advance to the delimiter that ends the part a `%00` truncated.
+    # The delimiter itself stays, so the caller can parse it.
+    #
+    # @param bytes [Array<Integer>]
+    # @param index [Integer]
+    # @param state [Symbol] `:path`, `:name`, or `:value`.
+    # @return [Integer]
+    def self.sqlite_uri_skip_null(bytes, index, state)
+      while index < bytes.length
+        byte = bytes[index]
+        break if byte == 0x23 # #
+        break if state == :path && byte == 0x3f # ?
+        break if state == :name && (byte == 0x3d || byte == 0x26) # = or &
+        break if state == :value && byte == 0x26 # &
+
+        index += 1
+      end
+      index
+    end
+
+    # Advance past the value of a query parameter whose name was empty.
+    # SQLite ignores that parameter. `index` already points at the next byte.
+    #
+    # @param bytes [Array<Integer>]
+    # @param index [Integer]
+    # @return [Integer]
+    def self.sqlite_uri_skip_empty_option(bytes, index)
+      index += 1 while index < bytes.length && bytes[index] != 0x23 && bytes[index - 1] != 0x26
+      index
+    end
+
+    # Record one query parameter. `mode` and `cache` are the keys that decide
+    # whether a file opens. An unknown value is a URI SQLite rejects.
+    # A later `mode` replaces the earlier one only when SQLite allows it.
+    # Adding write or create after a narrower mode is refused.
+    #
+    # @param name [Array<Integer>] parameter name bytes.
+    # @param value [Array<Integer>] parameter value bytes.
+    # @param options [Hash] `:open_flags` and `:cache`, updated in place.
+    # @return [Boolean] false when SQLite would reject this parameter.
+    def self.sqlite_uri_option(name, value, options)
+      key = sqlite_uri_text(name)
+      text = sqlite_uri_text(value)
+      case key
+      when "mode"
+        return false unless sqlite_uri_mode(text, options)
+      when "cache"
+        return false unless %w[shared private].include?(text)
+
+        options[:cache] = text
+      end
+      true
+    end
+
+    # Apply one `mode` value to the open flags SQLite starts with.
+    # The default is read-write and create, as in `sqlite3_open`.
+    # SQLite refuses a later mode whose non-memory bits are greater than the
+    # flags still set, for example `mode=ro&mode=rw`. `mode=memory` then
+    # `mode=rw` is a disk file again. The memory bit is `0x80`.
+    #
+    # @param text [String] the mode value.
+    # @param options [Hash] `:open_flags` is updated in place.
+    # @return [Boolean] false when the value is unknown or not allowed.
+    def self.sqlite_uri_mode(text, options)
+      readonly = 0x01
+      readwrite = 0x02
+      create = 0x04
+      memory = 0x80
+      bits = {
+        "ro" => readonly,
+        "rw" => readwrite,
+        "rwc" => readwrite | create,
+        "memory" => memory
+      }[text]
+      return false unless bits
+
+      mask = readonly | readwrite | create | memory
+      flags = options[:open_flags] ||= readwrite | create
+      return false if (bits & ~memory) > (mask & flags)
+
+      options[:open_flags] = (flags & ~mask) | bits
+      true
+    end
+
+    # @param bytes [Array<Integer>]
+    # @return [String] UTF-8 when the bytes are valid text, otherwise binary.
+    def self.sqlite_uri_text(bytes)
+      text = bytes.pack("C*")
+      utf8 = text.dup.force_encoding(Encoding::UTF_8)
+      return utf8 if utf8.valid_encoding?
+
+      text.force_encoding(Encoding::ASCII_8BIT)
+    end
+
+    # @param byte [Integer, nil]
+    # @return [Boolean]
+    def self.sqlite_uri_hex?(byte)
+      return false if byte.nil?
+
+      (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66)
+    end
+
+    # Open the SQLite run lock once and take it.
+    # A second open in this process would fight the first, so the same file is reused.
+    # Never unlocks the file. The kernel frees the lock when the last holder exits.
+    #
+    # @param lock_path [String] absolute path of the lock file.
+    # @param base [String] absolute database path, named in the stop message.
+    # @param shared [Boolean] shared lock when true, exclusive when false.
+    # @return [void]
+    # @raise [ArgumentError] when this process already has the lock open for another path.
+    # @raise [RuntimeError] when another run holds a conflicting lock.
+    # @raise [SystemCallError] when the lock file cannot be opened.
+    def self.hold_sqlite_lock(lock_path, base, shared:)
+      file = @sqlite_lock_file
+      if file && !file.closed?
+        current = file.path
+        unless current == lock_path
+          raise ArgumentError, "sqlite run lock is already open for #{current}, not #{lock_path}"
+        end
+      else
+        file = File.open(lock_path, File::RDONLY | File::CREAT, 0o644)
+        @sqlite_lock_file = file
+      end
+      mode = shared ? File::LOCK_SH : File::LOCK_EX
+      return if file.flock(mode | File::LOCK_NB)
+
+      raise "another Mutineer run is using #{base}"
+    end
+
     # @param adapter [String]
     # @return [Boolean]
     def self.postgres_adapter?(adapter)
@@ -899,8 +1349,10 @@ module Mutineer
     end
 
     # Drop and recreate slots `0...count` from the booted test database.
-    # Holds the exclusive advisory lock only for the copy, then a shared lock
-    # for the rest of this process so a second run cannot drop those databases.
+    # Holds the exclusive advisory lock for the copy. Then takes the shared
+    # lock on the same session and only after that releases the exclusive one.
+    # The lock is never free in between, so a second run cannot drop those
+    # databases (#556). The shared lock stays for the rest of this process.
     #
     # @param count [Integer]
     # @return [void]
@@ -908,7 +1360,13 @@ module Mutineer
       hash = current_config_hash
       base = source_database_name!(hash)
       conn = open_maintenance_connection(hash, base)
-      unless try_lock(conn, base, shared: false)
+      begin
+        locked = try_lock(conn, base, shared: false)
+      rescue StandardError => e
+        close_quietly(conn) # The first lock request raised, as on a lost session (#587).
+        raise provision_wrapped?(e) ? e : provision_failure(base, base, e.message)
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -919,17 +1377,21 @@ module Mutineer
           name = postgres_worker_database(base, slot)
           recreate_from_template(conn, name, base)
         end
-      rescue StandardError => e
+        # Share first, then release. The locks one session holds do not
+        # conflict, and the unlock frees only the exclusive lock (#556).
+        raise "another Mutineer run is using #{base}" unless try_lock(conn, base, shared: true)
+
         unlock(conn, base)
+      rescue StandardError => e
+        begin
+          unlock(conn, base)
+        rescue StandardError
+          nil # A lost session holds no lock. Close it and report the first error.
+        end
         conn.close
         raise provision_wrapped?(e) ? e : provision_failure(base, base, e.message)
       end
 
-      unlock(conn, base)
-      unless try_lock(conn, base, shared: true)
-        conn.close
-        raise "another Mutineer run is using #{base}"
-      end
       @lock_connection = conn
       warn "[mutineer] provisioned #{count} postgres worker database(s) from #{base}"
     end
@@ -1080,7 +1542,8 @@ module Mutineer
       conn.exec_params(sql, [k1, k2]).getvalue(0, 0) == "t"
     end
 
-    # Release one advisory lock this session holds for `base`.
+    # Release the exclusive advisory lock this session holds for `base`.
+    # A shared lock that the same session holds stays.
     #
     # @param conn [PG::Connection]
     # @param base [String]
@@ -1135,11 +1598,17 @@ module Mutineer
 
     # The child inherited the parent's lock session. Drop the Ruby wrapper
     # without sending a disconnect, so the parent's locks stay held.
+    # Close the SQLite lock file when it is open. Never unlock it.
+    # A second call in this process does nothing for that file.
     # Clearing the held-name list stops the child from sending RELEASE_LOCK
     # on that shared session.
     #
     # @return [void]
     def self.forget_lock_connection_after_fork!
+      file = @sqlite_lock_file
+      @sqlite_lock_file = nil
+      file.close if file && !file.closed?
+
       @mysql_held_locks = []
       conn = @lock_connection
       @lock_connection = nil
@@ -1214,7 +1683,13 @@ module Mutineer
         conn.close
         raise "could not provision #{base}: #{refusal}"
       end
-      unless try_mysql_lock(conn, base, shared: false)
+      begin
+        locked = try_mysql_lock(conn, base, shared: false)
+      rescue StandardError => e
+        close_quietly(conn) # The first lock request raised, as on a lost session (#587).
+        raise provision_wrapped?(e) ? e : provision_failure(base, base, e.message)
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -1235,7 +1710,11 @@ module Mutineer
         end
         raise "another Mutineer run is using #{base}" unless downgrade_mysql_lock_to_shared(conn, base)
       rescue StandardError => e
-        release_held_mysql_locks(conn)
+        begin
+          release_held_mysql_locks(conn)
+        rescue StandardError
+          nil # A lost session holds no GET_LOCK name. Close it and report the first error (#571).
+        end
         conn.close
         raise e if provision_wrapped?(e)
 
@@ -1303,7 +1782,13 @@ module Mutineer
       hash = current_config_hash
       base = hash[:database].to_s
       conn = open_mysql_connection(hash, base)
-      unless try_mysql_lock(conn, base, shared: true)
+      begin
+        locked = try_mysql_lock(conn, base, shared: true)
+      rescue StandardError
+        close_quietly(conn)
+        raise
+      end
+      unless locked
         conn.close
         raise "another Mutineer run is using #{base}"
       end
@@ -1443,13 +1928,15 @@ module Mutineer
     end
 
     # Release the GET_LOCK names this session took for the current run.
+    # Clears the list even when a release raises, so a lost session leaves no stale names (#571).
     #
     # @param conn [Mysql2::Client, Trilogy]
     # @return [void]
     def self.release_held_mysql_locks(conn)
       Array(@mysql_held_locks).each { |name| mysql_release_lock(conn, name) }
-      @mysql_held_locks = []
       nil
+    ensure
+      @mysql_held_locks = []
     end
 
     # One GET_LOCK name per worker daemon. The digest keeps each name inside 64
@@ -1999,6 +2486,17 @@ module Mutineer
       raise ArgumentError, "database name contains a null" if name.include?("\0")
 
       "`#{name.to_s.gsub('`', '``')}`"
+    end
+
+    # Close a session after a failure without letting a close error replace
+    # the failure the caller is about to report.
+    #
+    # @param conn [#close]
+    # @return [void]
+    def self.close_quietly(conn)
+      conn.close
+    rescue StandardError
+      nil # The session is already lost. The caller reports the first error.
     end
 
     # True when `error` is already a provision failure this module raised.

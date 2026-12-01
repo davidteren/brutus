@@ -18,6 +18,28 @@ bundle install
 RAILS_ENV=test bundle exec mutineer init --rails
 ```
 
+`init` leaves an existing `.mutineer.yml` unchanged unless you pass `--force`. Generated config:
+
+```yaml
+# Mutineer config. Command-line flags override this file.
+# These operators are the default set.
+operators:
+  - arithmetic
+  - comparison
+  - boolean_connector
+  - boolean_literal
+  - statement_removal
+
+# since: origin/main
+# Leave this commented so the first run is a full scan.
+
+rails: true
+
+# daemon: true
+# Leave this commented until the support matrix says the daemon fits.
+# The matrix is on https://davidteren.github.io/mutineer/rails.html#daemon
+```
+
 Exclude the coverage cache in `.gitignore`, but keep the baseline you add in step 6:
 
 ```gitignore
@@ -40,11 +62,10 @@ Set up Mutineer in this Rails app. Add gem "mutineer", group: :test, require: fa
 
 ## 2. First run on one file
 
-Choose a small model with passing tests. Count mutants. With `--rails`, dry runs skip test pairing and require `--test`:
+Choose a small model with passing tests. Count mutants. With `--rails`, dry runs skip test pairing and need no `--test`:
 
 ```sh
-RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --dry-run \
-  --test test/models/order_test.rb
+RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --dry-run
 ```
 
 Run:
@@ -54,6 +75,8 @@ RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails
 ```
 
 Mutineer pairs `app/models/order.rb` with `test/models/order_test.rb` or `spec/models/order_spec.rb`.
+In a `packs/` layout, a source under a pack's `app/` or `lib/` folder with no test found by the rules above, such as `packs/catalog/app/models/item.rb`, pairs by the same rules inside its pack, such as `packs/catalog/test/models/item_test.rb`.
+`mutineer run packs` leaves out each pack's `test/` and `spec/` folder that sits beside the pack's `app/` or `lib/` folder, and prints one stderr line with the count. Type a test folder to keep its files.
 Override with `--test` per file:
 
 ```sh
@@ -86,7 +109,9 @@ RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --format jso
 bundle exec mutineer triage report.json --reason "x / 1 equals x * 1 for numbers" --id ID
 ```
 
-`triage` edits nothing. Paste its output into `.mutineer.yml`:
+`triage` edits nothing. Paste its output into `.mutineer.yml`.
+When the survivor has `copies` in the report, the output includes those ids too.
+Paste every entry. An entry ignores only its own id.
 
 ```yaml
 ignore:
@@ -94,11 +119,7 @@ ignore:
     reason: x / 1 equals x * 1 for numbers
 ```
 
-**Prompt for your coding agent**
-
-```text
-Run RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --format json --output report.json. For each entry in survivors[], read the diff and write a test that passes on the original code and fails on the mutant. Do not edit the source file. If you believe a mutant is equivalent, do not write a test: explain why and propose an ignore: entry with a reason. Re-run Mutineer and report the new score.
-```
+For a coding-agent prompt that fixes each survivor in `report.json`, see [Reading results: what to do with a survivor](results.md#what-to-do-with-a-survivor).
 
 ## 5. Widen the run
 
@@ -143,72 +164,14 @@ Use matching sources, tests, and operators in CI.
 
 ## 7. Check only new and changed code in CI
 
-Add `.github/workflows/mutineer.yml`:
+Add `.github/workflows/mutineer.yml` from the [CI guide: Rails workflow](ci.md#rails-workflow).
+For PostgreSQL, add the database service, `DATABASE_URL` and the `bin/rails db:prepare` step from [Rails with PostgreSQL](ci.md#rails-with-postgresql).
 
-```yaml
-name: Mutineer
-on: pull_request
-
-jobs:
-  mutineer:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: ruby/setup-ruby@v1
-        with: { bundler-cache: true }
-      - uses: davidteren/mutineer@v1
-        env:
-          RAILS_ENV: test
-        with:
-          sources: app/models
-          rails: "true"
-          use-bundler: "true"
-          baseline: .mutineer/baseline.json
-          extra-args: "--no-fail-fast"
-```
-
-On `pull_request`, the Action tests changed lines. With `baseline:` set, only new survivors fail.
+On `pull_request`, the Action tests changed lines. With `baseline:` set, only new survivors or an incomplete run fail.
 
 Changed-lines runs miss weakened tests for unchanged code.
 For any PR that changes tests, including one that also changes source, scan fully with `since: none`
 (see [Rails rollout: report-only CI](rails.md#report-only-in-ci)).
-
-For PostgreSQL, add a database service and prepare the schema before the Mutineer step.
-Match names and versions to your test workflow:
-
-```yaml
-jobs:
-  mutineer:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 10s
-          --health-timeout 5s --health-retries 5
-    env:
-      RAILS_ENV: test
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/app_test
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: ruby/setup-ruby@v1
-        with: { bundler-cache: true }
-      - run: bin/rails db:prepare
-      - uses: davidteren/mutineer@v1
-        with:
-          sources: app/models
-          rails: "true"
-          use-bundler: "true"
-          baseline: .mutineer/baseline.json
-          extra-args: "--no-fail-fast"
-```
-
-More options: [CI guide](ci.md).
 
 **Prompt for your coding agent**
 

@@ -1,8 +1,48 @@
 # Default: a file-backed SQLite DB (not :memory:) so the connection survives the
 # fork Mutineer does per mutant. DB=postgres selects Postgres. DB=mysql selects
 # MySQL. MUTINEER_SECOND_DB=1 adds a second SQLite config: each --daemon worker
-# copies both files.
-<% if ENV["MUTINEER_SECOND_DB"] == "1" %>
+# copies both files (#332).
+#
+# MUTINEER_TOPOLOGY (#337) builds a layout with a server database, for the
+# isolation tests: a list joined with `+`, first `primary`, then `extra` and
+# `extra2`. `sqlite` is a file `storage/<name>.sqlite3` (the primary keeps
+# `storage/test.sqlite3`). `server` is the server of DB (postgres or mysql):
+# its base database for the primary, `<base>_extra` for an extra one. The
+# layouts are sqlite+server, server+sqlite, server+server and
+# server+sqlite+sqlite. MUTINEER_SECOND_DB stays the switch for two SQLite files.
+<% if !ENV["MUTINEER_TOPOLOGY"].to_s.empty? %>
+<%=
+  pg = ENV["DB"] == "postgres"
+  base = pg ? ENV.fetch("PGDATABASE", "mutineer_rails_test") : ENV.fetch("MYSQL_DATABASE", "mutineer_rails_test")
+  server =
+    if pg
+      { "adapter" => "postgresql", "encoding" => "unicode", "username" => ENV["PGUSER"],
+        "password" => ENV["PGPASSWORD"], "host" => ENV["PGHOST"], "port" => ENV["PGPORT"] }
+    elsif ENV["DB"] == "mysql"
+      { "adapter" => ENV.fetch("MYSQL_ADAPTER", "mysql2"), "encoding" => "utf8mb4", "username" => ENV["MYSQL_USER"],
+        "password" => ENV["MYSQL_PASSWORD"], "host" => ENV["MYSQL_HOST"], "port" => ENV["MYSQL_PORT"] }
+    else
+      raise "MUTINEER_TOPOLOGY needs DB=postgres or DB=mysql"
+    end
+  server = server.reject { |_key, value| value.to_s.empty? }
+  server["port"] = Integer(server["port"]) if server["port"]
+  names = %w[primary extra extra2]
+  configs = ENV["MUTINEER_TOPOLOGY"].split("+").each_with_index.to_h do |kind, index|
+    name = names.fetch(index)
+    config =
+      case kind
+      when "sqlite"
+        { "adapter" => "sqlite3", "database" => "storage/#{name == "primary" ? "test" : name}.sqlite3", "timeout" => 5000 }
+      when "server"
+        server.merge("database" => name == "primary" ? base : "#{base}_#{name}")
+      else
+        raise "unknown MUTINEER_TOPOLOGY entry #{kind.inspect}"
+      end
+    [name, config.merge("pool" => 5)]
+  end
+  { "test" => configs }.to_yaml.delete_prefix("---\n")
+%>
+<% elsif ENV["MUTINEER_SECOND_DB"] == "1" %>
 test:
   primary:
     adapter: sqlite3

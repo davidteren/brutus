@@ -3,6 +3,7 @@
 require_relative "test_helper"
 require "minitest/mock"
 require "mutineer/rails_worker_db"
+require "open3"
 require "tmpdir"
 
 # #26/U5 — zero-dep unit coverage for the pure parts of the worker-DB adapter. The
@@ -19,6 +20,27 @@ class RailsWorkerDbTest < Minitest::Test
 
   def test_worker_database_path_handles_a_bare_name
     assert_equal "mydb-1", Mutineer::RailsWorkerDb.worker_database_path("mydb", 1)
+  end
+
+  # The daemon loads this file on the app's Ruby. That Ruby may be older
+  # than 3.4 and have no Prism. Requiring parser.rb raises LoadError, and
+  # the daemon then runs parallel workers on one database (#346).
+  def test_loads_when_prism_cannot_be_required
+    lib = File.expand_path("../lib", __dir__)
+    script = <<~RUBY
+      module Kernel
+        alias_method :require_without_block, :require
+        def require(path)
+          raise LoadError, "prism blocked" if path == "prism"
+          require_without_block(path)
+        end
+      end
+      require "mutineer/rails_worker_db"
+      puts Mutineer::RailsWorkerDb.name
+    RUBY
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", "-e", script)
+    assert_equal 0, status.exitstatus, err
+    assert_equal "Mutineer::RailsWorkerDb", out.strip
   end
 
   # R10: the adapter must never touch AR unless the app loaded it. In the zero-dep
@@ -416,6 +438,9 @@ class RailsWorkerDbTest < Minitest::Test
 
   def teardown
     db = Mutineer::RailsWorkerDb
+    file = db.instance_variable_get(:@sqlite_lock_file)
+    file.close if file && !file.closed?
+    db.instance_variable_set(:@sqlite_lock_file, nil)
     db.forget_mysql_base_config
     db.instance_variable_set(:@mysql_held_locks, nil)
     db.instance_variable_set(:@lock_connection, nil)
@@ -1047,32 +1072,163 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # The own database wins over the pool's config at check time: a test that
+  # points ActiveRecord::Base back at the base file is a use of another
+  # database, even though that pool is the primary pool.
+  def test_a_primary_pool_moved_off_the_worker_file_is_an_outside_use
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      worker = fake.pool("primary", "storage/test-1.sqlite3", "ActiveRecord::Base", connected: true, declared: false)
+      db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
+      assert_equal ["ActiveRecord::Base (storage/test.sqlite3)"], db.touched_outside_databases
+
+      assert db.primary_moved?, "the primary class is off its copy (#621)"
+      db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
+      refute db.primary_moved?, "a primary class still on its own database has not moved"
+      db.stub(:primary_db_config, -> { raise "no connection" }) do
+        refute db.primary_moved?, "a failed lookup only drops the hint, never replaces the cause"
+      end
+      db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
+
+      fake.pools[0] = worker
+      assert_empty db.touched_outside_databases, "the pool on the worker file is the worker's own"
+    end
+  end
+
+  # A used replica pool of the primary class is an outside use, but it does
+  # not move ActiveRecord::Base, so the error names no #621 cause.
+  def test_a_used_primary_replica_is_outside_but_does_not_move_the_primary
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      fake.pools << fake.pool("primary_replica", "storage/test_replica.sqlite3", "ActiveRecord::Base", connected: true)
+      db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
+      assert_equal ["ActiveRecord::Base (storage/test_replica.sqlite3)"], db.touched_outside_databases
+      refute db.primary_moved?
+    end
+  end
+
+  # Only the pools of ActiveRecord::Base on a declared database are routed.
+  def test_unrouted_pools_is_empty_for_declared_databases
+    with_fake_pools { |_fake, db| assert_empty db.unrouted_pools }
+  end
+
+  # An inline establish_connection hash names a database no config declares.
+  def test_unrouted_pools_lists_a_pool_on_an_undeclared_database
+    with_fake_pools do |fake, db|
+      fake.pools << fake.pool("inline", "storage/inline.sqlite3", "InlineRecord", connected: false, declared: false)
+      assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+    end
+  end
+
+  # A second class on the primary's database stays on the base file in a
+  # worker. A replica of ActiveRecord::Base is left to the tripwire.
+  def test_unrouted_pools_lists_a_second_class_on_the_primary_only
+    with_fake_pools do |fake, db|
+      fake.pools << fake.pool("primary", "storage/test.sqlite3", "TwinRecord", connected: true)
+      fake.pools << fake.pool("primary_replica", "storage/test.sqlite3", "ActiveRecord::Base", connected: true)
+      assert_equal ["TwinRecord (storage/test.sqlite3)"], db.unrouted_pools
+    end
+  end
+
+  # A replica config counts as declared: a replica pool of a class whose
+  # writer is in shared_databases must not force one worker. A fork that uses
+  # another replica scores error through touched_outside_databases.
+  def test_a_replica_pool_is_not_unrouted_but_is_an_outside_use
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      fake.pools << fake.pool("queue_replica", "storage/queue_replica.sqlite3", "QueueRecord", connected: true)
+      assert_empty db.unrouted_pools
+      assert_equal ["QueueRecord (storage/queue_replica.sqlite3)"], db.touched_outside_databases
+    end
+  end
+
+  # A SQLite database in memory is private to each process, so no two
+  # workers can share it: neither check counts it.
+  def test_a_private_sqlite_database_is_not_counted
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      [":memory:", "file::memory:", "file:x?mode=memory", ""].each_with_index do |name, i|
+        fake.pools << fake.pool("mem#{i}", name, "MemRecord#{i}", connected: true, declared: false)
+      end
+      assert_empty db.unrouted_pools
+      assert_empty db.touched_outside_databases
+    end
+  end
+
+  # Rails 7.0 lists every pool for a nil role and names the class in
+  # connection_specification_name. Without the nil role the inventory lists no
+  # pool, so an unrouted pool goes unseen and the run stays parallel. Without
+  # connection_specification_name the lookup raises, so every 7.0 app gets one worker.
+  def test_unrouted_pools_on_rails_70
+    with_fake_pools(version: "7.0.8") do |fake, db|
+      assert_empty db.unrouted_pools
+      fake.pools << fake.pool("inline", "storage/inline.sqlite3", "InlineRecord", connected: false, declared: false)
+      assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+    end
+  end
+
+  # A pool counts when it is connected after the tests, or ran SQL during
+  # them. A pool that never connected does not.
+  def test_touched_outside_databases_lists_used_pools_on_other_databases
+    with_fake_pools do |fake, db|
+      cable = fake.pools.find { |p| p.db_config.name == "cable" }
+      cable.connected = false
+      assert_empty db.touched_outside_databases, "only the primary pool is connected"
+
+      cable.connected = true
+      assert_equal ["CableRecord (storage/cable.sqlite3)"], db.touched_outside_databases
+
+      cable.connected = false
+      db.instance_variable_set(:@sql_pools, { cable => true })
+      assert_equal ["CableRecord (storage/cable.sqlite3)"], db.touched_outside_databases, "it ran SQL, then disconnected"
+    end
+  end
+
+  # One SQLite file has one key, whatever the path form. One name on two
+  # adapters is two databases.
+  def test_database_key_compares_by_adapter_and_database
+    with_fake_pools do |fake, db|
+      relative = fake.pool("a", "storage/test.sqlite3", "A", connected: false).db_config
+      absolute = fake.pool("b", File.expand_path("storage/test.sqlite3"), "B", connected: false).db_config
+      assert_equal db.database_key(relative), db.database_key(absolute)
+
+      pg = fake.pool("c", "app_test", "C", connected: false, adapter: "postgresql").db_config
+      my = fake.pool("d", "app_test", "D", connected: false, adapter: "mysql2").db_config
+      refute_equal db.database_key(pg), db.database_key(my)
+
+      other_host = fake.pool("e", "app_test", "E", connected: false, adapter: "postgresql", host: "db2").db_config
+      refute_equal db.database_key(pg), db.database_key(other_host), "one name on another server is another database"
+    end
+  end
+
   # Fake Active Record pools for the tripwire tests: primary and cable
-  # connected, queue idle. Yields the fake and RailsWorkerDb.
+  # connected, queue idle. Yields the fake and RailsWorkerDb. A pool with
+  # `declared: false` has no config in config/database.yml.
   def with_fake_pools(version: "7.2.3")
     db = Mutineer::RailsWorkerDb
     saved_routing = db.instance_variable_get(:@routing)
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
-    config = Struct.new(:name, :database) do
+    config = Struct.new(:name, :database, :adapter, :host) do
       def replica? = name.end_with?("_replica")
-      def adapter = "sqlite3"
-      def configuration_hash = { adapter: adapter, database: database }
+      def configuration_hash = { adapter: adapter, database: database, host: host }.compact
     end
-    owner = Struct.new(:connection_name)
+    rails70 = Gem::Version.new(version) < Gem::Version.new("7.1")
+    owner = rails70 ? Struct.new(:connection_specification_name) : Struct.new(:connection_name)
     pool_struct = Struct.new(:db_config, :pool_config, :connected) do
       def connected? = connected
     end
     fake = Struct.new(:pools, :configs, :config).new([], [], config)
-    fake.define_singleton_method(:pool) do |name, database, klass, connected:|
-      db_config = config.new(name, database)
-      configs << db_config unless configs.any? { |c| c.name == name }
+    fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true, adapter: "sqlite3", host: nil|
+      db_config = config.new(name, database, adapter, host)
+      configs << db_config if declared && configs.none? { |c| c.name == name }
       pool_struct.new(db_config, owner.new(klass), connected)
     end
     fake.pools.push(fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true),
                     fake.pool("cable", "storage/cable.sqlite3", "CableRecord", connected: true),
                     fake.pool("queue", "storage/queue.sqlite3", "QueueRecord", connected: false))
     handler = Object.new
-    handler.define_singleton_method(:connection_pool_list) { |role| role == :all ? fake.pools : [] }
+    # Rails 7.0 reads :all as a role name and lists every pool for nil.
+    handler.define_singleton_method(:connection_pool_list) { |role| role == (rails70 ? nil : :all) ? fake.pools : [] }
     configs = Object.new
     configs.define_singleton_method(:configs_for) { |env_name:, include_hidden:| fake.configs }
     base = Class.new
@@ -1085,6 +1241,8 @@ class RailsWorkerDbTest < Minitest::Test
     yield fake, db
   ensure
     db.instance_variable_set(:@routing, saved_routing)
+    Mutineer::RailsWorkerDb.instance_variable_set(:@own_database, nil)
+    Mutineer::RailsWorkerDb.instance_variable_set(:@sql_pools, nil)
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
   end
@@ -1118,6 +1276,139 @@ class RailsWorkerDbTest < Minitest::Test
     assert Mutineer::RailsWorkerDb.try_mysql_lock(LockMysql.new(box, :fifth), base, shared: false)
   end
 
+  # #556: the Postgres run lock is never free while provision moves from
+  # exclusive to shared, so no second run can start a copy in between.
+  def test_postgres_provision_never_frees_the_run_lock
+    box = PgLockBox.new
+    conn = LockPg.new(box, :first)
+    db = Mutineer::RailsWorkerDb
+    base = "app_test"
+    capture_io { provision_postgres_on(conn, base, slots: 2) }
+    refute box.went_free?, "the run lock was free between the exclusive and the shared lock"
+    assert_equal [{ exclusive: 1, shared: 0 }], conn.held_at_copy.uniq, "a copy statement ran without the exclusive lock"
+    assert_equal({ exclusive: 0, shared: 1 }, box.held_by(:first))
+    assert_same conn, db.instance_variable_get(:@lock_connection), "the lock session is not kept"
+    assert db.try_lock(LockPg.new(box, :worker), base, shared: true), "a worker daemon could not join"
+    refute db.try_lock(LockPg.new(box, :second_run), base, shared: false), "a second run got the lock"
+  ensure
+    db.instance_variable_set(:@lock_connection, nil)
+  end
+
+  # A shared request that is refused, or that raises, closes the session.
+  # That frees the exclusive lock, so the next run is not blocked. Postgres 16
+  # refuses the request while another session waits for the exclusive lock.
+  def test_postgres_provision_frees_the_lock_when_the_share_fails
+    db = Mutineer::RailsWorkerDb
+    { refuse: "another Mutineer run is using app_test",
+      raise: "could not provision app_test from app_test: the query was cancelled",
+      lose: "could not provision app_test from app_test: the connection was lost" }.each do |on_shared, message|
+      box = PgLockBox.new
+      conn = LockPg.new(box, :first, on_shared: on_shared)
+      db.instance_variable_set(:@lock_connection, nil)
+      error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+      assert_equal message, error.message
+      assert conn.closed?, "#{on_shared}: the session stays open"
+      assert box.free?, "#{on_shared}: the failed run still holds the lock"
+      assert_nil db.instance_variable_get(:@lock_connection)
+    end
+  end
+
+  # The copy fails, then RELEASE_LOCK raises in the cleanup as on a lost session.
+  # The first error must win and the session must still close (#571).
+  def test_provision_mysql_closes_a_lost_session_and_reports_the_first_error
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    error = nil
+    db.stub(:routing_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) do
+        db.stub(:disconnect_app!, nil) do
+          error = assert_raises(RuntimeError) { db.provision_mysql(1) }
+        end
+      end
+    end
+    assert_equal "could not provision app_test-mutineer-0 from app_test: the copy failed", error.message
+    assert conn.closed?
+    assert(conn.queries.any? { |sql| sql.include?("RELEASE_LOCK") }, "the cleanup never tried to release the locks")
+    assert_empty db.instance_variable_get(:@mysql_held_locks)
+  end
+
+  # The first exclusive lock request raises, as on a lost session. The session
+  # must close and the error must carry the provision message (#587).
+  def test_postgres_provision_closes_the_session_when_the_first_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+    assert_equal "could not provision app_test from app_test: the connection was lost", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  def test_provision_mysql_closes_the_session_when_the_first_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    conn.define_singleton_method(:query) do |sql|
+      raise "Lost connection to MySQL server during query" if sql.include?("GET_LOCK")
+
+      sql.include?("VERSION()") ? HashRows.new([{ "version" => "8.0.36" }]) : HashRows.new([])
+    end
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    error = nil
+    db.stub(:routing_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) do
+        error = assert_raises(RuntimeError) { db.provision_mysql(1) }
+      end
+    end
+    assert_equal "could not provision app_test from app_test: Lost connection to MySQL server during query", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  # A close that raises after a lost session must not hide the lock error (#587).
+  def test_a_close_error_does_not_replace_the_first_lock_error
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+    assert_equal "could not provision app_test from app_test: the connection was lost", error.message
+  end
+
+  # A worker that cannot take the shared lock at boot closes its session and
+  # keeps the client error (#587).
+  def test_prepare_worker_closes_the_session_when_the_shared_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    db.instance_variable_set(:@lock_connection, nil)
+    error = nil
+    db.stub(:available?, true) do
+      db.stub(:current_adapter, "postgresql") do
+        db.stub(:current_config_hash, { adapter: "postgresql", database: "app_test" }) do
+          db.stub(:open_maintenance_connection, conn) { error = assert_raises(RuntimeError) { db.prepare_worker! } }
+        end
+      end
+    end
+    assert_equal "the connection was lost", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  def test_prepare_mysql_worker_closes_the_session_when_the_shared_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    conn.define_singleton_method(:query) { |sql| raise "Lost connection to MySQL server during query" if sql.include?("GET_LOCK") }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    db.instance_variable_set(:@lock_connection, nil)
+    error = nil
+    db.stub(:current_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) { error = assert_raises(RuntimeError) { db.prepare_mysql_worker! } }
+    end
+    assert_equal "Lost connection to MySQL server during query", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
   def test_a_fork_child_forgets_mysql_lock_names_without_releasing_them
     conn = Object.new
     Mutineer::RailsWorkerDb.instance_variable_set(:@lock_connection, conn)
@@ -1137,9 +1428,9 @@ class RailsWorkerDbTest < Minitest::Test
     db.stub(:available?, true) do
       db.stub(:current_adapter, "mysql2") do
         db.stub(:connect, ->(_slot) { seen = db.instance_variable_get(:@lock_connection) }) do
-          db.stub(:test_configs, []) do
-            db.stub(:verify_routing!, nil) do
-              db.stub(:verify_connection!, nil) { db.after_fork(0) }
+          db.stub(:verify_connection!, nil) do
+            db.stub(:primary_db_config, :worker_config) do
+              db.stub(:database_key, ->(config) { ["mysql2", config.to_s] }) { db.after_fork(0) }
             end
           end
         end
@@ -1147,6 +1438,9 @@ class RailsWorkerDbTest < Minitest::Test
     end
     assert_nil seen
     assert_empty db.instance_variable_get(:@mysql_held_locks)
+    assert_equal %w[mysql2 worker_config], db.instance_variable_get(:@own_database), "after_fork records the routed database"
+  ensure
+    db.instance_variable_set(:@own_database, nil)
   end
 
   def test_mysql_recreate_copies_the_test_database_collation
@@ -1323,6 +1617,456 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  def test_sqlite_lock_path_expands_a_relative_file
+    config = sqlite_db_config("storage/test.sqlite3")
+    expected = "#{File.expand_path('storage/test.sqlite3')}-mutineer.lock"
+    assert_equal expected, Mutineer::RailsWorkerDb.sqlite_lock_path(config)
+  end
+
+  def test_sqlite_lock_path_keeps_an_absolute_file
+    config = sqlite_db_config("/tmp/app/storage/test.sqlite3")
+    assert_equal "/tmp/app/storage/test.sqlite3-mutineer.lock", Mutineer::RailsWorkerDb.sqlite_lock_path(config)
+  end
+
+  def test_sqlite_lock_path_is_nil_without_a_database_file
+    ["", ":memory:"].each do |name|
+      assert_nil Mutineer::RailsWorkerDb.sqlite_lock_path(sqlite_db_config(name)), name
+    end
+  end
+
+  # The table is SQLite's file: rule (authority, escapes, query, fragment).
+  # `opened` is the file that name opens, or nil when it opens no shared file.
+  # test_sqlite_file_uri_lock_matches_the_file_sqlite_opens compares a sample
+  # with the file the sqlite3 CLI opens.
+  def test_sqlite_file_uri_lock_follows_the_opened_file
+    root = Dir.pwd
+    {
+      "file:storage/test.sqlite3" => "storage/test.sqlite3",
+      "file:storage/test.sqlite3?mode=ro" => "storage/test.sqlite3",
+      "file:storage/test.sqlite3?mode=rw&cache=shared" => "storage/test.sqlite3",
+      "file:storage/test.sqlite3?vfs=unix" => "storage/test.sqlite3",
+      "file:storage/test.sqlite3#fragment" => "storage/test.sqlite3",
+      "file:storage/test.sqlite3?mode=rw#fragment" => "storage/test.sqlite3",
+      "file:storage/my%20db.sqlite3" => "storage/my db.sqlite3",
+      "file:storage/bad%zz.sqlite3" => "storage/bad%zz.sqlite3",
+      "file:storage/bad%.sqlite3" => "storage/bad%.sqlite3",
+      "file:foo/../bar.sqlite3" => "bar.sqlite3",
+      "file:./rel.sqlite3" => "rel.sqlite3",
+      "file:foo%2Fbar.sqlite3" => "foo/bar.sqlite3",
+      "file:a%00b.sqlite3" => "a",
+      "file:pre%00mid.sqlite3?mode=rw" => "pre",
+      "file:foo.sqlite3?MODE=memory" => "foo.sqlite3",
+      "file:foo.sqlite3?mode=memory&mode=rw" => "foo.sqlite3",
+      "file:foo.sqlite3?mode=rw&mode=ro" => "foo.sqlite3",
+      "file:foo.sqlite3?mode=ro&mode=rw" => nil,
+      "file:foo.sqlite3?mode=ro&mode=rwc" => nil,
+      "file:foo.sqlite3?mode=rw&mode=rwc" => nil,
+      "file:foo.sqlite3?=memory&mode=rw" => "foo.sqlite3",
+      "file:foo.sqlite3?immutable=1" => "foo.sqlite3",
+      "file:/var/app/storage/test.sqlite3" => "/var/app/storage/test.sqlite3",
+      "file:///var/app/storage/test.sqlite3" => "/var/app/storage/test.sqlite3",
+      "file:////var/app/storage/test.sqlite3" => "/var/app/storage/test.sqlite3",
+      "file://localhost/var/app/storage/test.sqlite3" => "/var/app/storage/test.sqlite3",
+      "file://localhost//var/app/storage/test.sqlite3" => "/var/app/storage/test.sqlite3",
+      "file:%2Fvar%2Fapp%2Fdb.sqlite3" => "/var/app/db.sqlite3",
+      "file::memory:" => nil,
+      "file::memory:?cache=shared" => nil,
+      "file:%3Amemory%3A" => nil,
+      "file:memdb1?mode=memory" => nil,
+      "file:memdb1?mode=memory&cache=shared" => nil,
+      "file:/var/app/db.sqlite3?mode=memory" => nil,
+      "file:foo.sqlite3?cache=shared&mode=memory" => nil,
+      "file:foo.sqlite3?mode=rw&mode=memory" => nil,
+      "file:foo.sqlite3?mode=mem%6Fry" => nil,
+      "file:foo.sqlite3?m%6Fde=memory" => nil,
+      "file:a%00b.sqlite3?mode=memory" => nil,
+      "file:" => nil,
+      "file:?mode=rw" => nil,
+      "file:///" => nil,
+      "file://localhost" => nil,
+      "file://localhost/" => nil,
+      "file:///./" => nil,
+      "file:%00hidden.sqlite3" => nil,
+      "file://otherhost/var/app/db.sqlite3" => nil,
+      "file://LocalHost/var/app/db.sqlite3" => nil,
+      "file:foo.sqlite3?mode=MEMORY" => nil,
+      "file:foo.sqlite3?mode" => nil,
+      "file:foo.sqlite3?mode=" => nil,
+      "file:foo.sqlite3?cache=SHARED" => nil
+    }.each do |name, opened|
+      actual = Mutineer::RailsWorkerDb.sqlite_lock_path(sqlite_db_config(name))
+      if opened.nil?
+        assert_nil actual, name
+      else
+        base = opened.start_with?("/") ? opened : File.expand_path(opened, root)
+        assert_equal "#{base}-mutineer.lock", actual, name
+      end
+    end
+  end
+
+  # The fixed table above states the rule. This asks SQLite which file it
+  # opened, so a parser drift fails here. It skips when the CLI is absent.
+  # The table still runs.
+  def test_sqlite_file_uri_lock_matches_the_file_sqlite_opens
+    sqlite3 = sqlite3_cli
+    skip "sqlite3 CLI is not installed" unless sqlite3
+
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "storage"))
+      abs = File.join(dir, "app.sqlite3")
+      bare = abs.delete_prefix("/")
+      Dir.chdir(dir) do
+        [
+          "file:storage/test.sqlite3?mode=rwc",
+          "file:storage/my%20db.sqlite3?mode=rwc",
+          "file:storage/test.sqlite3?vfs=unix&mode=rwc",
+          "file:a%00b.sqlite3?mode=rwc",
+          "file:foo/../bar.sqlite3?mode=rwc",
+          "file:./rel.sqlite3?mode=rwc",
+          "file:pre%00mid.sqlite3?mode=rwc",
+          "file:caf%C3%A9.sqlite3?mode=rwc",
+          "file:#{abs}?mode=rwc",
+          "file:///#{bare}?mode=rwc",
+          "file:////#{bare}?mode=rwc",
+          "file://localhost/#{bare}?mode=rwc",
+          "file://localhost//#{bare}?mode=rwc",
+          "file::memory:",
+          "file:memdb1?mode=memory&cache=shared",
+          "file:",
+          "file:///",
+          "file://otherhost/#{bare}?mode=rwc",
+          "file:named.sqlite3?mode=rwc&mode=memory",
+          "file:named.sqlite3?MODE=memory&mode=rwc",
+          "file:widen.sqlite3?mode=ro&mode=rw",
+          "file:widen.sqlite3?mode=rw&mode=rwc"
+        ].each do |uri|
+          opened = sqlite_cli_opened_file(sqlite3, uri)
+          got = Mutineer::RailsWorkerDb.sqlite_uri_file(uri)
+          if opened.nil?
+            assert_nil got, uri
+          else
+            assert_equal sqlite_real_path(opened), sqlite_real_path(got), uri
+          end
+        end
+      end
+    end
+  end
+
+  # The memory flag is a Boolean, not nil, when the URI has no mode.
+  def test_sqlite_uri_parts_memory_flag_is_a_boolean
+    db = Mutineer::RailsWorkerDb
+
+    assert_equal ["a.sqlite3", false], db.sqlite_uri_parts("file:a.sqlite3")
+    assert_equal ["a.sqlite3", false], db.sqlite_uri_parts("file:a.sqlite3?mode=rwc")
+    assert_equal ["a.sqlite3", true], db.sqlite_uri_parts("file:a.sqlite3?mode=memory")
+  end
+
+  def test_sqlite_file_uri_and_plain_path_share_a_lock_in_the_app_root
+    Dir.mktmpdir do |tmp|
+      # Rails.root is a real path, and so is the working directory after chdir.
+      # The tmpdir is /var/... on macOS, which is a symlink to /private/var/...
+      dir = File.realpath(tmp)
+      Dir.chdir(dir) do
+        saved = Object.send(:remove_const, :Rails) if Object.const_defined?(:Rails)
+        rails = Module.new
+        rails.define_singleton_method(:root) { dir }
+        Object.const_set(:Rails, rails)
+        begin
+          plain = Mutineer::RailsWorkerDb.sqlite_lock_path(sqlite_db_config("storage/test.sqlite3"))
+          uri = Mutineer::RailsWorkerDb.sqlite_lock_path(sqlite_db_config("file:storage/test.sqlite3?mode=rwc"))
+          expected = "#{File.join(dir, 'storage', 'test.sqlite3')}-mutineer.lock"
+          assert_equal expected, plain
+          assert_equal plain, uri
+        ensure
+          Object.send(:remove_const, :Rails) if Object.const_defined?(:Rails)
+          Object.const_set(:Rails, saved) if saved
+        end
+      end
+    end
+  end
+
+  def test_sqlite_file_uri_does_not_use_rails_root
+    saved = Object.send(:remove_const, :Rails) if Object.const_defined?(:Rails)
+    rails = Module.new
+    rails.define_singleton_method(:root) { "/apps/shop" }
+    Object.const_set(:Rails, rails)
+    db = Mutineer::RailsWorkerDb
+    assert_equal "#{File.expand_path('storage/test.sqlite3')}-mutineer.lock",
+                 db.sqlite_lock_path(sqlite_db_config("file:storage/test.sqlite3"))
+    assert_equal "/apps/shop/storage/test.sqlite3-mutineer.lock",
+                 db.sqlite_lock_path(sqlite_db_config("storage/test.sqlite3"))
+    assert_equal "/var/app/storage/test.sqlite3-mutineer.lock",
+                 db.sqlite_lock_path(sqlite_db_config("file:/var/app/storage/test.sqlite3"))
+  ensure
+    Object.send(:remove_const, :Rails) if Object.const_defined?(:Rails)
+    Object.const_set(:Rails, saved) if saved
+  end
+
+  def test_sqlite_file_expands_against_rails_root
+    saved = Object.send(:remove_const, :Rails) if Object.const_defined?(:Rails)
+    rails = Module.new
+    rails.define_singleton_method(:root) { "/apps/shop" }
+    Object.const_set(:Rails, rails)
+    assert_equal "/apps/shop/storage/test.sqlite3",
+                 Mutineer::RailsWorkerDb.sqlite_file(sqlite_db_config("storage/test.sqlite3"))
+  ensure
+    Object.send(:remove_const, :Rails) if Object.const_defined?(:Rails)
+    Object.const_set(:Rails, saved) if saved
+  end
+
+  def test_sqlite_exclusive_lock_stops_when_another_process_holds_shared
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      lock = "#{base}-mutineer.lock"
+      pid = spawn_sqlite_holder(lock, File::LOCK_SH)
+      error = assert_raises(RuntimeError) do
+        Mutineer::RailsWorkerDb.hold_sqlite_lock(lock, base, shared: false)
+      end
+      assert_equal "another Mutineer run is using #{base}", error.message
+      assert Mutineer::RailsWorkerDb.provision_wrapped?(error)
+    ensure
+      stop_sqlite_holder(pid)
+    end
+  end
+
+  def test_sqlite_exclusive_then_shared_lets_another_shared_lock_in
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      lock = "#{base}-mutineer.lock"
+      db = Mutineer::RailsWorkerDb
+      db.hold_sqlite_lock(lock, base, shared: false)
+      db.hold_sqlite_lock(lock, base, shared: true)
+      out, status = sqlite_lock_probe(lock)
+      assert_equal 0, status.exitstatus, out
+      assert_includes out, "shared=0 exclusive=false"
+    end
+  end
+
+  def test_sqlite_second_path_names_both_paths
+    Dir.mktmpdir do |dir|
+      first = File.join(dir, "a.sqlite3-mutineer.lock")
+      second = File.join(dir, "b.sqlite3-mutineer.lock")
+      db = Mutineer::RailsWorkerDb
+      db.hold_sqlite_lock(first, File.join(dir, "a.sqlite3"), shared: false)
+      error = assert_raises(ArgumentError) do
+        db.hold_sqlite_lock(second, File.join(dir, "b.sqlite3"), shared: false)
+      end
+      assert_includes error.message, first
+      assert_includes error.message, second
+    end
+  end
+
+  def test_sqlite_fork_close_keeps_the_parent_lock
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      lock = "#{base}-mutineer.lock"
+      db = Mutineer::RailsWorkerDb
+      db.hold_sqlite_lock(lock, base, shared: true)
+      child = fork do
+        db.forget_lock_connection_after_fork!
+        exit!(db.instance_variable_get(:@sqlite_lock_file).nil? ? 0 : 1)
+      end
+      _, status = Process.wait2(child)
+      assert_equal 0, status.exitstatus
+      out, probe = sqlite_lock_probe(lock)
+      assert_equal 0, probe.exitstatus, out
+      assert_includes out, "exclusive=false"
+    end
+  end
+
+  def test_sqlite_forget_twice_in_one_fork_keeps_the_parent_lock
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      lock = "#{base}-mutineer.lock"
+      db = Mutineer::RailsWorkerDb
+      db.hold_sqlite_lock(lock, base, shared: true)
+      child = fork do
+        db.forget_lock_connection_after_fork!
+        db.forget_lock_connection_after_fork!
+        exit! 0
+      rescue StandardError
+        exit! 1
+      end
+      _, status = Process.wait2(child)
+      assert_equal 0, status.exitstatus
+      out, probe = sqlite_lock_probe(lock)
+      assert_equal 0, probe.exitstatus, out
+      assert_includes out, "exclusive=false"
+    end
+  end
+
+  def test_sqlite_lock_in_an_unwritable_directory_names_the_path
+    skip "root ignores directory write permission" if Process.euid.zero?
+
+    Dir.mktmpdir do |dir|
+      locked = File.join(dir, "ro")
+      Dir.mkdir(locked)
+      File.chmod(0o555, locked)
+      path = File.join(locked, "test.sqlite3-mutineer.lock")
+      error = assert_raises(Errno::EACCES) do
+        Mutineer::RailsWorkerDb.hold_sqlite_lock(path, File.join(locked, "test.sqlite3"), shared: false)
+      end
+      assert_includes error.message, path
+    ensure
+      File.chmod(0o755, locked) if locked && File.directory?(locked)
+    end
+  end
+
+  def test_sqlite_existing_read_only_lock_file_opens
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      lock = "#{base}-mutineer.lock"
+      File.write(lock, "")
+      File.chmod(0o444, lock)
+      Mutineer::RailsWorkerDb.hold_sqlite_lock(lock, base, shared: false)
+      held = Mutineer::RailsWorkerDb.instance_variable_get(:@sqlite_lock_file)
+      assert_equal lock, held.path
+      refute held.closed?
+    end
+  end
+
+  def test_sqlite_provision_takes_the_lock
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      config = sqlite_db_config(base)
+      db = Mutineer::RailsWorkerDb
+      db.stub(:available?, true) do
+        db.stub(:current_adapter, "sqlite3") do
+          db.stub(:primary_db_config, config) { db.provision(2) }
+        end
+      end
+      out, status = sqlite_lock_probe("#{base}-mutineer.lock")
+      assert_equal 0, status.exitstatus, out
+      assert_includes out, "shared=0 exclusive=false"
+    end
+  end
+
+  def test_sqlite_provision_of_memory_takes_no_lock
+    [":memory:", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared"].each do |name|
+      config = sqlite_db_config(name)
+      db = Mutineer::RailsWorkerDb
+      db.stub(:available?, true) do
+        db.stub(:current_adapter, "sqlite3") do
+          db.stub(:primary_db_config, config) { db.provision(2) }
+        end
+      end
+      assert_nil db.instance_variable_get(:@sqlite_lock_file), name
+    end
+  end
+
+  def test_sqlite_provision_of_a_file_uri_locks_that_file
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      config = sqlite_db_config("file:#{base}?mode=rwc")
+      db = Mutineer::RailsWorkerDb
+      db.stub(:available?, true) do
+        db.stub(:current_adapter, "sqlite3") do
+          db.stub(:primary_db_config, config) { db.provision(2) }
+        end
+      end
+      out, status = sqlite_lock_probe("#{base}-mutineer.lock")
+      assert_equal 0, status.exitstatus, out
+      assert_includes out, "shared=0 exclusive=false"
+    end
+  end
+
+  def test_sqlite_file_uri_stops_when_the_plain_file_is_locked
+    Dir.mktmpdir do |dir|
+      base = File.join(dir, "test.sqlite3")
+      pid = spawn_sqlite_holder("#{base}-mutineer.lock", File::LOCK_SH)
+      config = sqlite_db_config("file:#{base}?mode=ro")
+      db = Mutineer::RailsWorkerDb
+      error = assert_raises(RuntimeError) do
+        db.stub(:available?, true) do
+          db.stub(:current_adapter, "sqlite3") do
+            db.stub(:primary_db_config, config) { db.provision(1) }
+          end
+        end
+      end
+      assert_equal "another Mutineer run is using #{base}", error.message
+      assert db.provision_wrapped?(error)
+    ensure
+      stop_sqlite_holder(pid)
+    end
+  end
+
+  # A stand-in for an ActiveRecord SQLite config with this database name.
+  def sqlite_db_config(database)
+    Struct.new(:adapter, :database).new("sqlite3", database)
+  end
+
+  # Start a plain Ruby process that holds `mode` on `lock_path` until stopped.
+  def spawn_sqlite_holder(lock_path, mode)
+    read, write = IO.pipe
+    pid = Process.spawn(RbConfig.ruby, "-e", <<~RUBY, out: write)
+      file = File.open(#{lock_path.inspect}, File::RDONLY | File::CREAT, 0o644)
+      ok = file.flock(File::LOCK_NB | #{mode})
+      abort("busy") unless ok
+      $stdout.puts "HELD"
+      $stdout.flush
+      sleep 60
+    RUBY
+    write.close
+    line = read.gets
+    read.close
+    flunk("holder did not lock #{lock_path}: #{line.inspect}") unless line&.start_with?("HELD")
+    pid
+  end
+
+  # Stop a holder from spawn_sqlite_holder and reap it.
+  def stop_sqlite_holder(pid)
+    return unless pid
+
+    Process.kill("TERM", pid)
+    Process.wait(pid)
+  rescue Errno::ESRCH, Errno::ECHILD
+    nil
+  end
+
+  # Absolute path of sqlite3 on PATH, or nil. The URI oracle skips when this
+  # is nil. The path is absolute so a later chdir cannot lose a relative PATH entry.
+  def sqlite3_cli
+    ENV["PATH"].split(File::PATH_SEPARATOR).each do |dir|
+      bin = File.expand_path(File.join(dir, "sqlite3"))
+      return bin if File.executable?(bin) && !File.directory?(bin)
+    end
+    nil
+  end
+
+  # `path` with symlinks in its directory resolved. SQLite reports the real
+  # path of a file it opened (/private/var/... for a /var/... tmpdir on macOS),
+  # and the working directory is the real path too, while an absolute path
+  # given as-is keeps its symlinks. The file, and its directory, may not exist
+  # yet, so resolve the nearest directory that does and keep the rest.
+  def sqlite_real_path(path)
+    existing = File.dirname(path)
+    existing = File.dirname(existing) until File.directory?(existing)
+    File.join(File.realpath(existing), path.delete_prefix(existing))
+  end
+
+  # The file SQLite opened for `uri`, or nil when it opened no shared file.
+  # `quote(file)` wraps the path in single quotes. An empty quote is no file.
+  def sqlite_cli_opened_file(sqlite3, uri)
+    out, status = Open3.capture2e(sqlite3, uri, "SELECT quote(file) FROM pragma_database_list WHERE name='main';")
+    return nil unless status.success?
+
+    quoted = out.strip
+    return nil if quoted.empty? || quoted == "''"
+    return nil unless quoted.start_with?("'") && quoted.end_with?("'")
+
+    quoted[1..-2].gsub("''", "'")
+  end
+
+  # From another process, try a shared then an exclusive lock; return what each gave.
+  def sqlite_lock_probe(lock_path)
+    Open3.capture2(RbConfig.ruby, "-e", <<~RUBY)
+      file = File.open(#{lock_path.inspect}, File::RDONLY)
+      shared = file.flock(File::LOCK_SH | File::LOCK_NB)
+      exclusive = file.flock(File::LOCK_EX | File::LOCK_NB)
+      $stdout.puts "shared=\#{shared.inspect} exclusive=\#{exclusive.inspect}"
+    RUBY
+  end
+
   # Rows from a client that only implements trilogy's each_hash.
   class HashRows
     def initialize(rows)
@@ -1381,6 +2125,130 @@ class RailsWorkerDbTest < Minitest::Test
       else
         []
       end
+    end
+  end
+
+  # Run provision_postgres with `conn` as the maintenance session and no app.
+  def provision_postgres_on(conn, base, slots:)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:current_config_hash, { adapter: "postgresql", database: base }) do
+      db.stub(:open_maintenance_connection, conn) do
+        db.stub(:disconnect_app!, nil) { db.provision_postgres(slots) }
+      end
+    end
+  end
+
+  # In-memory session advisory locks for one key, so two sessions can race
+  # without Postgres. It models sessions that never wait, as Mutineer's are:
+  # the locks one session holds do not conflict, and each unlock releases one
+  # lock of one mode.
+  class PgLockBox
+    def initialize
+      @held = Hash.new { |hash, session| hash[session] = { exclusive: 0, shared: 0 } }
+      @went_free = false
+    end
+
+    def try(session, mode)
+      others = @held.reject { |who, _counts| who == session }.values
+      return false if others.any? { |counts| counts[:exclusive].positive? }
+      return false if mode == :exclusive && others.any? { |counts| counts[:shared].positive? }
+
+      @held[session][mode] += 1
+      true
+    end
+
+    def unlock(session, mode)
+      return false unless @held[session][mode].positive?
+
+      @held[session][mode] -= 1
+      @went_free = true if free?
+      true
+    end
+
+    # A closed session loses its locks. This is not counted as a free moment.
+    def close(session)
+      @held.delete(session)
+    end
+
+    def held_by(session)
+      @held[session].dup
+    end
+
+    def free?
+      @held.values.all? { |counts| counts.values.sum.zero? }
+    end
+
+    def went_free?
+      @went_free
+    end
+  end
+
+  # One session against a {PgLockBox}. Answers the advisory lock calls of
+  # RailsWorkerDb and records the locks it holds at each copy statement.
+  # `on_shared` makes the shared request fail: `:refuse`, `:raise`, or `:lose`
+  # (the session is gone, so every later statement raises too).
+  class LockPg
+    attr_reader :held_at_copy
+
+    Row = Struct.new(:value) do
+      def getvalue(_row, _column)
+        value
+      end
+    end
+
+    def initialize(box, id, on_shared: nil)
+      @box = box
+      @id = id
+      @on_shared = on_shared
+      @closed = false
+      @held_at_copy = []
+    end
+
+    def exec_params(sql, _params)
+      raise "the connection was lost" if @lost
+
+      got =
+        case sql
+        when /pg_try_advisory_lock_shared\(/ then try_shared
+        when /pg_try_advisory_lock\(/ then @box.try(@id, :exclusive)
+        when /pg_advisory_unlock\(/ then @box.unlock(@id, :exclusive)
+        else raise "unexpected statement: #{sql}"
+        end
+      Row.new(got ? "t" : "f")
+    end
+
+    def exec(_sql)
+      @held_at_copy << @box.held_by(@id)
+      nil
+    end
+
+    def escape_literal(value)
+      "'#{value}'"
+    end
+
+    def close
+      @closed = true
+      @box.close(@id)
+    end
+
+    def closed?
+      @closed
+    end
+
+    private
+
+    def try_shared
+      raise "the query was cancelled" if @on_shared == :raise
+      lose_session if @on_shared == :lose
+
+      @on_shared != :refuse && @box.try(@id, :shared)
+    end
+
+    # A lost session holds no lock, as when the server ends it.
+    def lose_session
+      @lost = true
+      @box.close(@id)
+      raise "the connection was lost"
     end
   end
 
@@ -1456,6 +2324,44 @@ class RailsWorkerDbTest < Minitest::Test
         HashRows.new([{ "version" => @version }])
       elsif sql.include?("GET_LOCK")
         HashRows.new([{ "got" => "0" }])
+      else
+        HashRows.new([])
+      end
+    end
+
+    def escape(value)
+      value.to_s.gsub("'", "''")
+    end
+
+    def close
+      @closed = true
+    end
+
+    def closed?
+      @closed
+    end
+  end
+
+  # Grants every GET_LOCK, fails the worker database copy, and raises on
+  # RELEASE_LOCK the way a lost MySQL session does. Records each query and whether it was closed.
+  class LostSessionMysql
+    attr_reader :queries
+
+    def initialize
+      @closed = false
+      @queries = []
+    end
+
+    def query(sql)
+      @queries << sql
+      if sql.include?("VERSION()")
+        HashRows.new([{ "version" => "8.0.36" }])
+      elsif sql.include?("GET_LOCK")
+        HashRows.new([{ "got" => "1" }])
+      elsif sql.include?("RELEASE_LOCK")
+        raise "Lost connection to MySQL server during query"
+      elsif sql.match?(/information_schema|DROP DATABASE|CREATE DATABASE/)
+        raise "the copy failed"
       else
         HashRows.new([])
       end

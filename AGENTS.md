@@ -11,10 +11,16 @@ Conventions for any agent or contributor changing this repo. (Usage docs for
   `load`s a tempfile snippet instead — don't reintroduce `eval`.
 - **Least astonishment.** Names match behaviour, no hidden side effects, explicit
   failures over silent ones. Match the surrounding code's idiom.
-- **Never release, tag, or publish.** Do not push a `v*` tag, merge a release
-  PR, run a release workflow, or `gem push`. A release needs a human
-  collaborator with maintain or admin permission. The procedure is "Releasing"
-  below.
+- **Never release without a maintainer's yes.** Do not push a `v*` tag, merge
+  a release PR, run a release workflow, or `gem push` on your own. You may
+  suggest a release. Cut it only after a maintainer agrees to that release,
+  and then do only steps 1 to 4 of the release procedure in "Releasing".
+- **Repo exceptions to the shared baseline** (at the end of this file).
+  The checks in this file need local installs (`bundle install`, `npm ci`,
+  Playwright), and those are allowed. The website video
+  `docs/assets/mutineer-explainer.mp4` (4.9 MB) is the one file over the
+  1 MB cap. Keep every new file under 1 MB. The git workflow is the pull
+  request flow in "PR review gate".
 
 ## Before every commit (local gate)
 
@@ -30,6 +36,15 @@ integration, also run the suite on Minitest 6:
 ```sh
 BUNDLE_GEMFILE=gemfiles/minitest6.gemfile bundle install
 BUNDLE_GEMFILE=gemfiles/minitest6.gemfile bundle exec rake test
+```
+
+Ruby 3.4 and 4.0 ship Prism 1. For changes to parsing or parse errors, also
+run the suite on Prism 2. The variable makes a skipped Prism 2 test fail:
+
+```sh
+bundle install                                 # root bundle, for the child test commands
+BUNDLE_GEMFILE=gemfiles/prism2.gemfile bundle install
+MUTINEER_REQUIRE_PRISM_ERRORS=1 BUNDLE_GEMFILE=gemfiles/prism2.gemfile bundle exec rake test
 ```
 
 - **`yard:strict` requires 100% documentation, including private methods AND
@@ -64,7 +79,17 @@ independent of Node and Playwright. CI runs these checks in `website browser tes
 
 ## CI gates that block merge
 
-`yard:strict` · `test` (×2 OS) · `test (minitest 6)` · `rails dogfood` + daemon integration · `website browser tests` · socket/gitguardian.
+`yard:strict` · `test` (×2 OS) · `test (minitest 6)` · `test (ruby 3.4, prism 2)` · `rails dogfood` + daemon integration · `website browser tests` · socket/gitguardian.
+
+Today branch protection on `main` requires only `test (ruby 3.4 on
+ubuntu-latest)`, `test (ruby 3.4 on macos-latest)`, `yard strict (ruby 3.4)`
+and `rails dogfood (ruby 3.4)`, and admins can merge past it. The proposed ruleset
+`.github/rulesets/main-merge-gate.json` requires every `ci.yml` job plus
+Socket and GitGuardian on an up-to-date head, and resolved review threads,
+with no bypass. A maintainer applies it by hand (issue #355):
+`docs/plans/2026-11-22-355-merge-gate-ruleset.md`. When you rename or add a
+`ci.yml` job, update the ruleset JSON in the same pull request. Once the
+ruleset is applied, a maintainer re-applies the JSON before the merge (see the doc).
 
 ## PR review gate (before any merge)
 
@@ -76,16 +101,28 @@ Only a maintainer may waive a step, in writing on that pull request.
 On the exact pull request head commit:
 
 1. Run "Before every commit" checks, plus website checks for site changes.
-2. Review your diff against the pull request base (`main`, or the lower pull
-   request in a stack). Verify every claim and number against its source.
+2. Review your diff against the pull request base (`main`, `integration/v2.0`,
+   or the lower pull request in a stack). Verify every claim and number against its source.
 3. Never push or open a pull request with a red suite.
+4. Before the first push, run the author self-check skill
+   (`.claude/skills/author-self-check/SKILL.md`; Codex and Grok see the same
+   copy under `.agents/skills/` and `.grok/skills/`). It catches the defect
+   kinds review bots found most often here, such as doc sentences that hold
+   only in the common case and doc copies left stale.
 
-After another commit, repeat these checks on the new head.
+After another commit, run the test checks again in full, and review only the
+new commits. Review all of the pull request again when the new commits touch a
+code file the first review did not see, change more than about 50 lines of
+code, change a public contract (a CLI flag, a config key, the JSON schema, an
+exit code or an Action input), or rewrite the branch history. A full review
+again after a small fix only reviews lines that did not change.
 
 ### Labels
 
-Label every pull request, except the release pull requests that
-`release-pr.yml` opens:
+GitHub lets only people with triage access or higher set labels, so a
+maintainer labels a pull request from a contributor who cannot. A person with
+that access, or an agent that uses that person's account, labels every pull
+request, except the release pull requests that `release-pr.yml` opens:
 
 | Category | Required |
 |---|---|
@@ -95,21 +132,73 @@ Label every pull request, except the release pull requests that
 
 Use existing labels only (`gh label list`). Ask a maintainer before adding a new label.
 
+**Issues get their labels when they are created.** Labelling is part of
+filing an issue, not a later pass. Pass them to `gh issue create` with
+`--label`. Every issue gets all four:
+
+| Category | Required |
+|---|---|
+| Type | `bug`, `enhancement`, `documentation`, `dependencies`, or `github_actions` |
+| Priority | `priority: high`, `priority: medium`, or `priority: low` |
+| Risk | `risk: high`, `risk: medium`, or `risk: low` |
+| Target | A version label, such as `v1.10.0` or `v2.0`. Use `backlog` when no release is planned for it. |
+
+`gh label list` gives the meaning of each priority and risk label. Add
+`needs decision` when work cannot start until a maintainer decides. An issue
+template sets only the type label. A person who cannot set labels files the
+issue without the rest, and a maintainer adds them. An older plan in
+`docs/plans/` can show an issue command with fewer labels. This rule applies
+to that command too: add the missing labels when you file the issue.
+
+### Fix it in the pull request, or file an issue?
+
+An issue filed for later is not a substitute for a fix. Before you file an
+issue for something a pull request found, ask what caused it:
+
+- **New code in this pull request gives a silent wrong result** (a false
+  survivor, a false kill, a wrong score or exit code, with no error or
+  warning): fix it in this pull request, or take that code out. Do not file
+  it for later, unless a maintainer accepts it in writing on the pull request.
+- **The defect is older than this pull request**, or the user sees an error
+  or a warning, or a maintainer accepted the limit in writing on the pull
+  request: file an issue, with its labels, and name its number in the change
+  (see "Shift-left rules" below).
+
 ### After the pull request is open
 
 1. Wait for CI, review bots (cubic and Qodo), and other required checks to finish on the head commit.
 2. Read every human and bot review comment. Fix valid findings or explain why they are wrong.
-3. Reply before resolving each thread. Name the fix commit, explain a decline, or name the GitHub issue tracking a deferral. Create that issue if needed.
+3. Reply before resolving each thread. Name the fix commit, explain a decline, or name the GitHub issue tracking a deferral. Create that issue if needed, with its labels. Do not defer a silent wrong result from this pull request's own code unless a maintainer accepts it in writing on the pull request (see "Fix it in the pull request, or file an issue?").
 4. After fixes, push and check the new lines again.
 5. Require green GitHub checks on the head commit.
-6. A person merges. Never merge your own pull request unless a maintainer asks.
+6. A person merges. Never merge your own pull request unless a maintainer asks. A maintainer's yes to a release covers that release's pull request (see "Releasing"). The one standing exception is a pull request into `integration/v2.0` (see "The 2.0 integration branch").
 
 Agents use a person's GitHub account. Start every agent comment or reply with its bold name, such as `**Codex:**`.
 Post findings on the relevant code line, never in a separate summary comment.
 
 **Stacked pull requests:** start at the bottom. When a lower pull request changes, update those above it and recheck new lines.
 
-## Releasing (manual — maintainers only)
+## The 2.0 integration branch
+
+2.0 work goes to the long-lived branch `integration/v2.0`, not to `main`
+(decided by a maintainer on 2026-11-24). It holds changes that
+`main` cannot take before 2.0, such as a changed default.
+
+- A pull request for 2.0 targets `integration/v2.0`. Label it `v2.0`, and
+  `breaking change` when it is one. The whole PR review gate above applies.
+- `ci.yml` runs on pull requests into `integration/v2.0` and on pushes to it.
+  Branch protection does not cover it, so the agent checks the gate itself.
+- An agent may merge its own pull request into `integration/v2.0` when the
+  GitHub checks are green on the head commit and every review thread has a
+  reply. An agent never merges into `main`.
+- After each merge to `main`, merge `main` into `integration/v2.0`. Never
+  merge `integration/v2.0` into `main` before the 2.0 release.
+- 2.0 reaches `main` in one pull request, after the checklist in issue #284
+  is complete. A maintainer merges that pull request.
+- Nothing is released from `integration/v2.0`. The release rules below
+  apply without change.
+
+## Releasing (manual, a maintainer approves each release)
 
 Nothing in this repo releases, tags, or publishes on a schedule or from a bot
 trigger. Pushing a `vX.Y.Z` tag leaves the gem unpublished. v1.7.0 shipped
@@ -126,16 +215,35 @@ The legacy API field `permission` maps the maintain role to `write`, so the
 check uses `user.permissions.maintain`, `user.permissions.admin`, and
 `role_name` of `admin` or `maintain`.
 
-**Agents must never:**
+**Release policy for agents (issue #357):**
 
-- push a `v*` tag, including `vX.Y.Z` and the floating major tags (`v1`, `v2`, …)
-- merge a pull request whose branch is `release/v*`
-- run `.github/workflows/release-pr.yml` or `.github/workflows/release.yml`
-  (`gh workflow run`, the Actions UI, or another workflow)
-- run `gem push`, or create a GitHub Release
+1. An agent never cuts or publishes a release on its own. Release steps are:
+   push a `v*` tag (including the floating major tags `v1`, `v2`, …), merge a
+   `release/v*` pull request, run `.github/workflows/release-pr.yml` or
+   `.github/workflows/release.yml` (`gh workflow run`, the Actions UI, or
+   another workflow), run `gem push`, or create a GitHub Release.
+2. An agent may suggest a release now and then. It does steps 1 to 4 of the
+   release procedure below only after a maintainer agrees in chat to that
+   release. One yes covers one release, not later ones. Step 5 (approve the
+   `rubygems` environment) and
+   step 6 (move the floating major tag) stay with the maintainer.
+   Before step 1, the agent checks that the `rubygems` environment exists,
+   has required reviewers, and does not let administrators bypass them. If
+   not, the agent stops and tells the maintainer, because `release.yml` would
+   refuse to publish and leave the release half done.
+   An agent runs `gh` under a maintainer's account, so the actor check above
+   passes for it. The chat yes is the control for agents, not that check.
+3. For an urgent bug or a security fix, the agent asks a maintainer if the fix
+   should go out in a release now, without waiting for the next batch. It does
+   not release without that answer.
+4. Other work waits for the next batch. Label each pull request with the next
+   version label, such as `v1.8.0` (see "Labels" above).
+5. A breaking change stays a **draft** pull request while it targets
+   `main`. Label it `breaking change` and the possible major version, such as
+   `v2.0`. Better: target `integration/v2.0`, where it can merge (see "The
+   2.0 integration branch").
 
-Tell a maintainer the steps below when a task needs a release. Do not perform
-them. A schedule is not a substitute: GitHub records a cron run's actor as the
+A schedule is not a substitute: GitHub records a cron run's actor as the
 last person who edited the workflow, and that person may be a maintainer, so
 a permission check would not stop a cron. The schedule is deleted. Do not add
 it back, and do not run `gh workflow enable` to restore a Monday release.
@@ -144,7 +252,24 @@ Semver: **new feature → minor bump, fix → patch.** A behavior change to the
 GitHub Action's defaults is a **major** bump: consumers pin `@v<major>`, and a
 default flip must never reach them without opting in.
 
-A maintainer does every step:
+Before step 1, run the Fizzy sample check on a clean checkout of current
+`main` (pull first; issue #402): `bundle exec rake fizzy:sample`. The task
+refuses uncommitted changes. It runs this checkout on a pinned commit of
+Fizzy, a real Rails 8 app, and compares the counts with
+`rake/fizzy_sample.json`. It needs Fizzy's Ruby through rbenv or asdf and
+network access for the first clone and gem install. It writes nothing on
+GitHub, so an agent may run it. If it fails, explain each difference by the
+merged pull request that caused it, in a pull request that runs
+`bundle exec rake fizzy:record`. A difference that no merged pull request
+explains is a bug: file an issue and fix it before the release. A
+`no_verdict` count above 0 also blocks the release. That count is an
+errored mutant, a timeout, or an uncapturable mutant. `fizzy:record`
+refuses it, so it cannot be recorded. Fix the cause and merge that fix.
+Then run `bundle exec rake fizzy:sample` again on the merged `main`.
+It must pass before step 1.
+
+The release procedure. A maintainer owns every step. An agent may do steps
+1 to 4 after that maintainer agrees to this release:
 
 1. Prepare the pull request when they want a batch, from `main`:
    ```sh
@@ -156,9 +281,10 @@ A maintainer does every step:
    `release/vX.Y.Z` from current `main` only when `main` has moved. A run
    that finds the branch already based on current `main` leaves that branch
    as it is. It still dispatches `ci.yml` when
-   the push used `GITHUB_TOKEN` (issue #234). That dispatch runs tests only.
-2. Review and merge that PR. Merging leaves the gem unpublished.
-   Leave repository auto-merge off.
+   the push used `GITHUB_TOKEN`. That dispatch runs tests only.
+2. If the release PR's CI run is parked, approve it (see "CI on the
+   release PR" below). Then review and merge that PR. Merging leaves the gem
+   unpublished. Leave repository auto-merge off.
 3. Tag the merged commit and push the tag:
    ```sh
    git tag vX.Y.Z && git push origin vX.Y.Z
@@ -221,20 +347,36 @@ Safety nets:
   differs from the latest tag, the run warns and opens nothing. If the
   computed `vX.Y.Z` tag already exists on origin, it fails and a maintainer
   resolves it by hand.
-- **CI on the release PR** still needs a dispatch when the branch was pushed
-  with the default `GITHUB_TOKEN`: that push starts no other workflow, so the
-  job dispatches `ci.yml` on the release branch and those runs report the
-  required checks on the PR's head commit. With an optional `RELEASE_PR_TOKEN`
-  PAT secret, the push triggers CI itself and the dispatch is skipped. If the
-  checks are missing, run `gh workflow run ci.yml --ref release/vX.Y.Z`. That
-  command runs CI only.
+- **CI on the release PR needs one approval click** while the optional
+  `RELEASE_PR_TOKEN` secret is unset (issue #234). Without the secret, the
+  job pushes and opens the PR with the default `GITHUB_TOKEN`. That push
+  starts no other workflow, so the job dispatches `ci.yml` on the release
+  branch. The dispatched run is an early signal only. Branch protection
+  counts only checks from runs tied to the PR, and the dispatched run is not
+  tied to it. GitHub does create the PR's own `pull_request` CI run, but it
+  parks that run as "action required" because a bot opened the PR. The PR
+  stays blocked until a maintainer approves that run on the release PR's
+  page, where GitHub shows the waiting workflows and an approve button.
+  `gh run list --workflow ci.yml --branch release/vX.Y.Z --event pull_request`
+  lists the parked run.
+  The required checks then report on the PR's head commit.
+  Do not merge past protection instead. If the dispatched run is missing,
+  run `gh workflow run ci.yml --ref release/vX.Y.Z`. That command runs CI
+  only. With a `RELEASE_PR_TOKEN` secret (a fine-grained PAT with Contents,
+  Pull requests and Workflows write; not a GitHub App installation token,
+  which expires after an hour), the push and the
+  PR come from that identity, CI runs without approval, and the dispatch is
+  skipped. The secret stays optional.
 
 **Settings a maintainer applies by hand.** They live in GitHub and on
-RubyGems, not in this repo. Do them in this order, before the next tag. The
+RubyGems, not in this repo. Apply them in this order. The
 workflow checks hold only for the `release.yml` stored in the tag. A dispatch
 on a tag runs that tag's copy, so a write collaborator could tag a commit
 with an edited copy that skips them. Until these settings exist, nothing
-stops that tag. Issue #354 tracks applying them.
+stops that tag. Issue #354 deferred them on 2026-10-26, so they are not
+applied today. Item 1 is still needed before the next publish: `release.yml`
+refuses to publish while the `rubygems` environment is missing, has no
+required reviewers, or lets administrators bypass them.
 
 A `v*.*.*` tag on a commit whose `release.yml` still triggers on tag push
 (any commit from before this change) still starts that old workflow. This file
@@ -283,16 +425,29 @@ trusted publisher makes that old `gem push` fail, because the old job omits
 
 These rules come from a postmortem of issues #252, #253, and #254 and an
 audit of every merged PR. They stop the defect patterns that reached users.
-The rule text lives in one place: `.expectation-fit/ways-of-working.yaml`.
+The text of these eleven rules lives in one place:
+`.expectation-fit/ways-of-working.yaml`.
 Reviewers who use the expectation-fit plugin apply it with `/fit-review`;
-every other reviewer, human or bot, applies the same file by hand. Score terms
-are defined in "Score-model discipline" below. Issue #282 tracks the remaining
-ordering gaps: RSpec random order and Minitest class order across selected files.
+every other reviewer, human or bot, applies the same file by hand.
+Product facts and checks that reviews taught us live beside it, in
+`.expectation-fit/decisions/`, one line each. Read the file for the area you
+change before you open a pull request. `ways-of-working.yaml` lists that
+folder as a rule source, so the plugin applies those lines too. Other
+reviewers apply those lines by hand. Add a new review rule there by
+hand first. Its README has the full policy. Score terms
+are defined in "Score-model discipline" below. In-process Minitest and RSpec runs
+share one seed (#282). Within a file, that order does not depend on the other
+files. A mutant run still orders its files by coverage (paired, then cheapest),
+and the combined clean check uses the order the tests were given.
+`--test-command` order is issue #368.
 
-The eight rules, by title: **Track every limitation** - **Cover the
+The eleven rules, by title: **Track every limitation** - **Cover the
 siblings** - **Gate on unrounded values** - **Count what you exclude** -
 **Estimate exclusion frequency** - **One seed contract** - **Assert the
-mechanism** - **Repro becomes fixture**.
+mechanism** - **Repro becomes fixture** - **Test the rule, not the
+example** - **Shell passes values, never parses them** - **Pin the
+dependency you test**. The last three come from the review rounds of
+pull requests #393 and #395 (issue #403).
 
 ## Score-model discipline (don't regress this)
 
@@ -300,7 +455,37 @@ mechanism** - **Repro becomes fixture**.
 `skipped`, `errored` are ALL excluded from the denominator. Empty denominator → `nil`,
 never `0.0`. The exact-survivor integration oracle must stay green.
 
+A run that drops a source whole counts that source and its mutants in the report
+(`summary.unpaired_sources`, `summary.unpaired_mutants`).
+Those mutants have a place in the unrun share, except under `--fail-fast`, which leaves them out.
+
 A new status for a mutant that exists but could not run ships with a count in the report and a
 place in the unrun share (`AggregateResult#unrun_count`, the stderr warning above 10%). A new place
 where an operator declines a candidate calls `decline` (`Mutators::Base`), so it is counted in
 `summary.declined_by_operator`.
+
+## Multi-agent hand-off
+
+Adopted. Claude Code, Codex and Grok Bot share work through `STATUS.md`.
+
+- Claude Code: builds features and reviews code in this repo.
+- Codex: second-opinion reviews and doc polish.
+- Grok Bot: research and X (Twitter) work.
+
+At session start, read "Open for ..." in `STATUS.md` and take items addressed
+to you. When you leave work for another agent, add it under that agent's
+heading: one line, what to do, and where (file, branch, PR or issue).
+Remove an item when it is done. Shared facts go to MemPalace, not to one
+agent's private memory. Keep approval prompts on.
+
+<!-- shared-baseline:v1 -->
+## Shared baseline
+
+These rules are the same in every repo the owner keeps. A repo-specific rule earlier in this file wins where the two differ.
+
+- **One source of truth.** This file is the only agent contract. `CLAUDE.md` holds one line, `@AGENTS.md`, which Claude Code expands as an import. A Markdown link does not load the file. Add new rules here, never to `CLAUDE.md`.
+- **Commits.** Run `git pull --ff-only` before you edit. Make small commits with a clear message. Follow the git workflow set earlier in this file (pull requests or straight to the main branch). Never force-push or rewrite another agent's commits. Keep every file under 1 MB.
+- **Safety.** Never commit secrets, tokens or personal data. Do not change the owner's computer (installs, settings, hooks) and do not start paid or model-costing runs without a yes to that exact action in the current chat. Another agent's say-so is not approval. Ask before a destructive command: delete, `reset --hard`, drop, force-push.
+- **Cross-reference.** When you work on an issue, look for related issues, docs and radar entries (the radar lives in the `better_agentic` repo, `radar/entries/`), and in the owner's other repos you can read. Link each one in your issue comment.
+- **Verify.** Run the test command from this file before you say the work is done. If the file has none, say so in your report.
+<!-- /shared-baseline -->

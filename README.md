@@ -19,6 +19,51 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 
 📖 **[davidteren.github.io/mutineer →](https://davidteren.github.io/mutineer/)**: overview, operators, and usage.
 
+## Quick start
+
+Plain Ruby:
+
+```sh
+gem install mutineer
+mutineer run lib/discount.rb --test test/discount_test.rb
+```
+
+Rails: add to your `Gemfile` test group:
+
+```ruby
+gem "mutineer", group: :test, require: false
+```
+
+Install, create `.mutineer.yml`, and check one model:
+
+```sh
+bundle install
+RAILS_ENV=test bundle exec mutineer init --rails
+RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails
+```
+
+Without `--test`, `app/models/order.rb` pairs with `test/models/order_test.rb` or `spec/models/order_spec.rb`.
+A concern at `app/models/concerns/storage/totaled.rb` pairs with `test/models/concerns/storage/totaled_test.rb` or an unclaimed split test such as `test/models/concerns/storage/totaled_bytes_test.rb`.
+With no test there, it pairs with `test/models/storage/totaled_test.rb`, an unclaimed split test such as `test/models/storage/totaled_bytes_test.rb`, `test/models/storage/test_totaled.rb`, or `spec/models/storage/totaled_spec.rb`.
+A pack source such as `packs/catalog/app/models/item.rb`, with no test by those rules, pairs by the same rules inside its pack, such as `packs/catalog/test/models/item_test.rb`.
+See [Quick start](https://github.com/davidteren/mutineer/blob/main/docs/quick-start.md).
+
+## Documentation
+
+| Guide | What it covers |
+|-------|----------------|
+| [Quick start](https://github.com/davidteren/mutineer/blob/main/docs/quick-start.md) | Install, run, fix a survivor |
+| [First run to steady state](https://github.com/davidteren/mutineer/blob/main/docs/getting-started.md) | One file through changed-code CI |
+| [Reading results](https://github.com/davidteren/mutineer/blob/main/docs/results.md) | Reports, survivors, suppression, mutant ids, kill matrix |
+| [Set up Rails, the daemon, and databases](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md) | Rails, daemon, databases, Spring, Bootsnap, Ruby < 3.4 |
+| [Roll out on a Rails app](https://github.com/davidteren/mutineer/blob/main/docs/rails.md) | Four stages from model to CI gate |
+| [CI: changed code and baselines](https://github.com/davidteren/mutineer/blob/main/docs/ci.md) | `--since`, `--baseline`, Action inputs, timeouts |
+| [CLI reference](https://github.com/davidteren/mutineer/blob/main/docs/cli.md) | Flags, defaults, `.mutineer.yml` |
+| [Comparison](https://github.com/davidteren/mutineer/blob/main/docs/comparison.md) | Mutineer, Mutant, other Ruby tools, fit-check prompt |
+| [AI agents and CI](https://davidteren.github.io/mutineer/agentic-coding.html) | Agent loop and CI recipes |
+| [JSON schema](https://davidteren.github.io/mutineer/json-schema.html) | Versioned report contract |
+| [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md) | Release guarantees |
+
 ## Is it production-ready?
 
 Check your database and framework before adding a CI gate.
@@ -57,12 +102,18 @@ job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `fil
   `shared_databases` means one worker. On Rails 7.0, any extra database outside `shared_databases` means one worker.
 - On Rails 7.1 or later, list the databases your tests never use in `shared_databases`, and the workers
   run in parallel. CI tests that row on SQLite. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database).
+  A connection that is not in `config/database.yml` (an inline `establish_connection`), or a second class on the
+  primary database, also gives one worker when the app registers it at boot. When a test first opens it in a
+  parallel run, the mutants whose tests open it score `error`.
 - Postgres worker databases are copied once at the start; MySQL 8 worker databases are created then and the rows copied.
 - A test that commits rows outside a transaction leaves them in that worker's
   database, and the next mutant on that worker sees them. Rails parallel tests have the same limit.
-- RSpec: an example that fails with a database connection error scores
-  `killed`, not `errored`, so the score can read too high
+- RSpec: the first failed example with an Active Record connection or lock
+  error scores `errored`, on the same classes as Minitest
   ([#347](https://github.com/davidteren/mutineer/issues/347)).
+  On Rails 8, `ConnectionNotDefined` is a code error and still scores `killed`.
+  On Rails 7.2 that case raises `ConnectionNotEstablished` and scores `errored`.
+  Other statement errors still score `killed`.
 
 Mutineer sets `PARALLEL_WORKERS=1`, so a `parallelize` call in `test_helper.rb` starts no Rails workers during a mutant run.
 See [Rails parallel tests, Spring, Bootsnap, and Redis](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#rails-parallel-tests-spring-bootsnap-and-redis).
@@ -78,7 +129,8 @@ This path uses one Mutineer worker and no coverage-based test selection by defau
 | SimpleCov gate exit with a failing test | `killed` |
 | Other exit code | `error` |
 | Crash before a test fails | Can score `error` |
-| Only a SimpleCov gate fails, with its gate message and a passing summary | `survived` |
+| Only a SimpleCov gate fails, with its gate message, a passing summary, and at least as many summary lines as the clean run (at the start of a line, when the clean run's summary started one) | `survived` |
+| A SimpleCov gate stops a chain of suites: gate message, all tests passing, and fewer summary lines than the clean run (at the start of a line, when the clean run's summary started one) | `error` |
 
 See [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34)
 and release guarantees in [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md).
@@ -132,53 +184,34 @@ This gap is common in rushed tests and tests written by AI agents.
 1. **Parse.** [Prism](https://github.com/ruby/prism), included in Ruby 3.4, parses source files. Mutineer uses only Prism and the standard library.
 2. **Mutate.** Operators make one change per mutant. Mutineer parses each result again and skips invalid Ruby.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
-   `.mutineer/coverage.json` caches the map; source changes rebuild it. Tests must pass alone and
-   together, including with a cached map. A failure stops the run.
+   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
+   test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
+   alone and together, because a mutant runs only those tests. In a standalone run, a line that runs only
+   while the source loads does not count as coverage of every test. The conventionally paired test still
+   covers that line. A `tests:` map entry does not count. With no conventionally paired test in the run,
+   every test still covers it.
 4. **Run each mutant in a fork.** The parent loads code once, including the app with `--rails`.
+   A source that needs other files loaded first can use `--boot` or `boot:`, or be listed after the file that loads them.
+   Without a boot file, `require:` files load after the sources.
    Children run in parallel on Linux and macOS.
    Each loads the changed file (`reload`) or replaces the changed method (`redefine`).
-   Only covering test files run: paired tests first, then fastest to slowest. In-process runs stop at the first failure unless `--matrix` requests every covering test.
+   Only covering test files run: paired tests first, then fastest to slowest. In-process runs stop at the first failure unless `--matrix` requests every covering test. `--daemon` mutant runs always stop at the first failure: `--matrix` with `--daemon` exits 2.
+   The clean check and each mutant run share one seed: Minitest uses `SEED` or `1`, and a random RSpec order uses seed `1` unless the suite sets one. See the [CLI reference](https://github.com/davidteren/mutineer/blob/main/docs/cli.md#test-order).
 5. **Score.** A failing test kills the mutant; all tests passing means it survived.
    Score: `killed / (killed + survived)`. In coverage-guided runs, timeouts, errors, and uncovered lines count as neither; `--test-command` has no coverage, so a mutant no test reaches survives.
 
 | Alternative backend | Changes to step 4 |
 |---|---|
 | `--daemon` | Boots Rails once in a persistent process; isolates each worker's test database |
-| `--test-command` | Runs tests in another Ruby subprocess; writes mutants to the real file, then restores it |
+| `--test-command` | Runs tests in another Ruby subprocess; writes mutants to the real file, then restores it. Run the tests in a fixed order (`SEED=1 mutineer run ...` for Minitest, `--order defined` for RSpec, with no `--order rand` in `SPEC_OPTS`) |
 
 | At a glance | |
 |---|---|
 | Parser | Prism, with no runtime gem dependencies |
 | Ruby | 3.4 or later; older apps use `--test-command` |
-| Operators | 21 (5 by default, 16 opt-in) |
+| Operators | 22 (5 by default, 17 opt-in) |
 | Isolation | One fork per mutant on Linux and macOS |
 | Report formats | human, JSON (versioned schema), HTML |
-
-## Quick start
-
-Plain Ruby:
-
-```sh
-gem install mutineer
-mutineer run lib/discount.rb --test test/discount_test.rb
-```
-
-Rails: add to your `Gemfile` test group:
-
-```ruby
-gem "mutineer", group: :test, require: false
-```
-
-Install, create `.mutineer.yml`, and check one model:
-
-```sh
-bundle install
-RAILS_ENV=test bundle exec mutineer init --rails
-RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails
-```
-
-Without `--test`, `app/models/order.rb` pairs with `test/models/order_test.rb` or `spec/models/order_spec.rb`.
-See [Quick start](https://github.com/davidteren/mutineer/blob/main/docs/quick-start.md).
 
 ## Usage
 
@@ -187,7 +220,15 @@ mutineer run <source...> [--test <test>...] [options]
 mutineer init [--rails] [--force]
 mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)
 mutineer migrate <source...> [--dry-run] [--operators LIST]
+mutineer config cache_dir|baseline [run options]
 ```
+
+`mutineer triage REPORT.json --reason TEXT` prints `ignore:` entries and does not edit files.
+`--id ID` selects one survivor. Repeat `--id` for several. `--all` selects every survivor.
+A copy id selects that survivor and every id in its `copies`.
+Paste every entry. An entry ignores only its own id.
+
+`migrate --dry-run` lists `ignore:` entries that match no mutant in the sources and operators you pass. It writes nothing and exits 1 when any entry matches nothing. Run it over every source. `run` warns once for each such entry in that run, lists the ids under `summary.unmatched_ignores`, and still exits 0. `--since` does not warn about an entry whose mutant sits outside the diff. A run of some files warns only about entries those files and operators do not match. A source you passed that has no paired test is skipped, but its mutants still count for ignore matching, so `run` and `run --dry-run` agree; they stay out of the score and cannot fail `--threshold` (see [unpaired counts](https://github.com/davidteren/mutineer/blob/main/docs/json-schema.md)). `--only` skips the check. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
 
 ### Options
 
@@ -195,23 +236,25 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 
 | Flag | Meaning |
 |------|---------|
-| `--test FILE` | Repeat per test file; omit to pair tests by convention |
+| `--test PATH` | Test file, directory, or quoted glob. Repeat the flag. Omit it to pair tests by convention and apply any `tests:` map. Unmatched sources are skipped and counted in the report. |
 | `--threshold FLOAT` | Exit 1 when the score is below FLOAT, or when nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted (default: 0 = off) |
 | `--since REF` | Mutate only lines changed since git `REF`, such as `origin/main` |
-| `--baseline FILE` | Exit 1 for new survivors, or score drops on full runs, against a prior JSON report from a full run |
+| `--[no-]since-paired-tests` | With `--since`, run only the tests paired with the sources that have a mutant on a changed line (in-process and `--daemon`; off by default). Not with `--test`, `--test-command`, `--baseline`, or `--coverage-from` on an in-process `--rails` or `--boot` run |
+| `--baseline FILE` | Exit 1 for new survivors, score drops on full runs, or an incomplete run, against a prior JSON report from a full run |
 | `--rails` | Boot `config/environment` once; serial without `--daemon` |
+| `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb`. `require:` files load after this file |
 | `--[no-]daemon` | Enable or disable daemon; isolated worker databases, Minitest only |
 | `--jobs N` | Worker count; default: one per CPU |
 | `--format human\|json\|html` | Report format; default: human |
-| `--dry-run` | List mutants without running tests |
+| `--dry-run` | List mutants without running tests. With `--format json`, print them with their ids |
 
 ### Exit codes
 
 <!-- contract:exit-codes -->
 | Code | Meaning |
 |------|---------|
-| `0` | Score ≥ threshold (or no gate) **and** no baseline regression. |
-| `1` | Score below `--threshold`, OR nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted, OR a `--baseline` regression, OR a runtime error, including a boot, source or `require:` file that raises while loading. |
+| `0` | Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. |
+| `1` | Score below `--threshold`, OR nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted (under `--threshold` or `--baseline`), OR a `--baseline` regression, OR a runtime error, including a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them). |
 | `2` | Usage / invalid-flag error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), or an unreadable baseline. |
 <!-- /contract:exit-codes -->
 
@@ -222,23 +265,21 @@ List with `mutineer --list-operators`. Enable specific operators with `--operato
 | Group | Operators |
 |---|---|
 | Tier 1 (default) | `arithmetic`, `comparison`, `boolean_connector`, `boolean_literal`, `statement_removal` |
-| Tier 2 (opt-in) | `return_nil`, `literal_mutation`, `condition_negation`, `string_literal`, `regex`, `collection_method`, `safe_navigation`, `range`, `negation_removal`, `chain_link`, `call_to_receiver`, `operand_removal`, `array_literal`, `condition_true`, `condition_false`, `operator_assignment` |
+| Tier 2 (opt-in) | `return_nil`, `literal_mutation`, `condition_negation`, `string_literal`, `regex`, `collection_method`, `safe_navigation`, `range`, `negation_removal`, `chain_link`, `call_to_receiver`, `operand_removal`, `array_literal`, `condition_true`, `condition_false`, `operator_assignment`, `rescue_body` |
 
-## Documentation
+The default operators give no mutant to some methods, such as a method whose body is one `if` with a `rescue`.
+The report counts these methods on its `No mutants:` line. `--dry-run --verbose` and the JSON report list them.
+A method listed there is not proven tested. For a method with an `if`, `unless`, ternary or modifier condition,
+add `condition_true` and `condition_false` to force its branches. They do not help an empty method or a `case`.
+The `--operators` list replaces the default set, so name the default operators too:
 
-| Guide | What it covers |
-|-------|----------------|
-| [Quick start](https://github.com/davidteren/mutineer/blob/main/docs/quick-start.md) | Install, run, fix a survivor |
-| [First run to steady state](https://github.com/davidteren/mutineer/blob/main/docs/getting-started.md) | One file through changed-code CI |
-| [Reading results](https://github.com/davidteren/mutineer/blob/main/docs/results.md) | Reports, survivors, suppression, mutant ids, kill matrix |
-| [Rails setup](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md) | Rails, daemon, databases, Spring, Bootsnap, Ruby < 3.4 |
-| [Rails rollout](https://davidteren.github.io/mutineer/rails.html) | Four stages from model to CI gate |
-| [CI: changed code and baselines](https://github.com/davidteren/mutineer/blob/main/docs/ci.md) | `--since`, `--baseline`, Action inputs, timeouts |
-| [CLI reference](https://github.com/davidteren/mutineer/blob/main/docs/cli.md) | Flags, defaults, `.mutineer.yml` |
-| [Comparison](https://github.com/davidteren/mutineer/blob/main/docs/comparison.md) | Mutineer, Mutant, other Ruby tools, fit-check prompt |
-| [AI agents and CI](https://davidteren.github.io/mutineer/agentic-coding.html) | Agent loop and CI recipes |
-| [JSON schema](https://davidteren.github.io/mutineer/json-schema.html) | Versioned report contract |
-| [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md) | Release guarantees |
+```sh
+mutineer run lib --operators arithmetic,comparison,boolean_connector,boolean_literal,statement_removal,condition_true,condition_false
+```
+
+For a `rescue` clause, add `rescue_body`. It replaces each `rescue` body with `nil`, even a one-statement body,
+and turns `x rescue y` into `x rescue nil`. `return_nil` also reaches a method with a def-level `rescue`:
+it gives `nil` for the final expression of the body (or of the `else` clause when there is one) and of each `rescue` clause (#418). A final explicit `begin ... end` block gets the same treatment (#470).
 
 ## For AI agents & pipelines
 

@@ -6,7 +6,7 @@ Compare frameworks, Rails support, CI, and costs. Checked against project README
 
 | Tool | Frameworks | Rails | Parallel | Changed code only | CI | Licence / cost | Maintenance |
 |------|-----------|-------|----------|-------------------|----|----------------|-------------|
-| [mutineer](https://github.com/davidteren/mutineer) 1.7.0 | Minitest, RSpec | `--rails`; `--daemon` isolates worker DBs (Minitest; SQLite, PostgreSQL, MySQL 8) | Yes; Rails requires `--daemon` | `--since`, `--baseline` | Official GitHub Action | MIT, free | Active (Oct 2026) |
+| [mutineer](https://github.com/davidteren/mutineer) 1.8.0 | Minitest, RSpec | `--rails`; `--daemon` isolates worker DBs (Minitest; SQLite, PostgreSQL, MySQL 8); `shared_databases` for unused extra DBs | Yes; Rails requires `--daemon` | `--since`, `--baseline` | Official GitHub Action | MIT, free | Active (Oct 2026) |
 | [mutant](https://github.com/mbj/mutant) 0.17.1 | RSpec, Minitest, Test::Unit | Yes; worker DBs for PostgreSQL, SQLite | Yes | Incremental mode | Documented | Open source: free; commercial: $30/month or $250/year per developer | Active (Oct 2026) |
 | [evilution](https://github.com/marinazzio/evilution) 1.5.1 | RSpec, Minitest, Test::Unit | Fork and preload | `--jobs` (default 1) | `--incremental` cache | Unknown | MIT, free | Active (Oct 2026) |
 | [kimera](https://github.com/giacope/kimera) 0.1.6 | Minitest, RSpec | Worker DBs, `--isolate-db` | Yes | `--since`, `kimera changed` | GitHub Actions recipe | MIT, free | Active, new |
@@ -32,7 +32,7 @@ Compare frameworks, Rails support, CI, and costs. Checked against project README
 | Test frameworks | Minitest, RSpec; one gem | RSpec, Minitest, Test::Unit; separate integration gems |
 | What you mutate | Files: `mutineer run lib/foo.rb --test test/foo_test.rb`; methods: `--only 'Foo#bar'` | Subject expressions: `mutant run 'Foo#bar'`, `'Foo*'` |
 | Which tests run | Files whose coverage reaches the mutated line | Tests declaring the subject through RSpec descriptions or Minitest `cover`, or selected through per-test coverage |
-| Operators | 21 (5 by default, 16 opt-in) | A larger set; the default `light` set applies almost all of it (`full` adds `#==` to `#eql?`) |
+| Operators | 22 (5 by default, 17 opt-in) | A larger set; the default `light` set applies almost all of it (`full` adds `#==` to `#eql?`) |
 | CI gating | `--threshold`, `--baseline` deltas, `--since`, GitHub Action | Incremental mode (`--since`), recorded session history |
 | Machine-readable output | Versioned JSON report schema | Session JSON schema |
 
@@ -50,7 +50,7 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 |---|---|
 | Cost | MIT, free for every use; mutant charges private or commercial apps |
 | Dependencies | No runtime gems |
-| GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors. A full scan (`since: none`) also fails on score drops |
+| GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors or an incomplete run. A full scan (`since: none`) also fails on score drops |
 | Rails isolation | With `--daemon` (Minitest), each parallel worker gets its own test database, including MySQL 8 |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |
 | RSpec | No `--daemon`; Rails runs are serial |
@@ -65,20 +65,20 @@ Check whether the Mutineer gem (https://github.com/davidteren/mutineer) suits th
 
 1. Ruby: read .ruby-version, Gemfile and Gemfile.lock. Mutineer needs Ruby 3.4 or later. On an older Ruby it can still run with --test-command, but serially and with no coverage narrowing.
 2. OS for CI and development: Linux or macOS is required (it forks). Windows is not supported.
-3. Test framework: Minitest or RSpec. Inspect the test files and Gemfile; paths such as test/**/*_test.rb, test/**/test_*.rb and spec/**/*_spec.rb are examples. Both work. With RSpec: no --daemon, so Rails runs are serial, and a spec that fails on a database connection error counts as killed (issue #347).
-4. Rails: is it a Rails app (config/application.rb)? Note the Rails version. If config/database.yml has several databases, note that an app with more than one database runs one worker, so --daemon gives no parallelism.
+3. Test framework: Minitest or RSpec. Inspect the test files and Gemfile; paths such as test/**/*_test.rb, test/**/test_*.rb and spec/**/*_spec.rb are examples. Both work. With RSpec: no --daemon, so Rails runs are serial. A spec whose first failure is an Active Record connection or lock error scores errored, on the same classes as Minitest.
+4. Rails: is it a Rails app (config/application.rb)? Note the Rails version. If config/database.yml has several databases, note that an app with more than one database runs one worker, unless shared_databases in .mutineer.yml lists each database the tests never use (Rails 7.1 or later).
 5. Test database adapter (config/database.yml, test env):
    - sqlite3 with a file path, postgresql, or mysql2/trilogy on MySQL 8.0: parallel runs work with --daemon (Minitest only).
    - sqlite3 :memory:: serial only.
    - MySQL older than 8.0: --daemon refuses to run.
    - MariaDB or MySQL 9+: not tested; runs with a warning.
    - Any other adapter: --daemon is not supported.
-6. Suite shape: does the full suite pass now? Mutineer stops if the unchanged code fails a test. Note slow tests; default limits are 10 s per mutant and 120 s for coverage capture (--timeout, --capture-timeout). Do test files mirror source paths (app/models/x.rb -> test/models/x_test.rb or spec/models/x_spec.rb)? Then --test can be left out. Note tests that commit rows outside a transaction; under --daemon those rows stay in that worker's database.
+6. Suite shape: does the full suite pass now? Mutineer stops if the unchanged code fails a test. Note slow tests; default limits are 10 s per mutant and 120 s for coverage capture (--timeout, --capture-timeout). Do test files mirror source paths (app/models/x.rb -> test/models/x_test.rb or spec/models/x_spec.rb, or packs/p/app/models/x.rb -> packs/p/test/models/x_test.rb)? Then --test can be left out. Note tests that commit rows outside a transaction; under --daemon those rows stay in that worker's database.
 7. CI: GitHub Actions (.github/workflows)? Then davidteren/mutineer@v1 fits; a Rails app needs rails: true and use-bundler: true and the gem in the Gemfile. Other CI systems can run the CLI with --since origin/main and --baseline.
 
 Then output:
 - Verdict: FIT, FIT WITH LIMITS (list them), or NO FIT (give the reason).
-- A first command, e.g. RAILS_ENV=test bundle exec mutineer run app/models/<small_file>.rb --rails --dry-run --test test/models/<small_file>_test.rb (a Rails dry run needs --test; add --daemon for Minitest with a supported database).
+- A first command, e.g. RAILS_ENV=test bundle exec mutineer run app/models/<small_file>.rb --rails --dry-run (a dry run needs no --test; a real run needs a test found by convention, a `tests:` map entry or --test; add --daemon for Minitest with a supported database).
 - Next steps: add gem "mutineer", group: :test, require: false; run mutineer init --rails; fix or ignore one file's survivors; save a full --format json baseline on main with --no-since --no-fail-fast, and with only:, baseline: and fail_fast unset in .mutineer.yml; commit it only if the run exits 0, summary.score is not null and no_verdict is empty; keep only: and baseline: unset for the PR gate too, and pass the saved report as the Action's baseline input; add the GitHub Action so pull requests are checked on changed lines, and run a full scan (since: none) on any pull request that changes tests.
 Do not guess. Mark anything you could not verify as UNKNOWN.
 ```

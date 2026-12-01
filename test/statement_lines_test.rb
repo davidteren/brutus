@@ -1,8 +1,17 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "open3"
+require "rbconfig"
 
 class StatementLinesTest < Minitest::Test
+  # #593 sibling: the file requires prism, so it loads on its own.
+  def test_statement_lines_loads_alone
+    lib = File.expand_path("../lib", __dir__)
+    _, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", 'require "mutineer/statement_lines"')
+    assert status.success?, err
+  end
+
   def lines_at(source, snippet)
     def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
     Mutineer::StatementLines.for(def_node, source, source.index(snippet))
@@ -83,6 +92,32 @@ class StatementLinesTest < Minitest::Test
       end
     RUBY
     assert_equal (2..5).to_a, lines_at(source, "2")
+  end
+
+  # #435: a one-line block shares the call's line. Strict mode drops that line,
+  # because other code on it can run without the block. The dropped line is
+  # what ran_at_load? uses so the block's mutants match the call's.
+  def test_a_one_line_block_shares_the_call_line_and_conditional_code_does_not
+    source = <<~'RUBY'
+      def greets(*names)
+        names.each { |name| define_method("greet_#{name}") { "Hello, #{name}" } }
+      end
+    RUBY
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+    ["greet_", "Hello, "].each do |snippet|
+      offset = source.index(snippet)
+      assert_empty Mutineer::StatementLines.for(def_node, source, offset), snippet
+      assert_equal [2], Mutineer::StatementLines.shared_lines(def_node, source, offset), snippet
+    end
+    each = source.index("each")
+    assert_equal [2], Mutineer::StatementLines.for(def_node, source, each)
+    assert_empty Mutineer::StatementLines.shared_lines(def_node, source, each)
+
+    conditional = "def f(k)\n  return 7 * 6 if k.nil?\n  k\nend\n"
+    def_node = Mutineer::Parser.parse_string(conditional).value.statements.body.first
+    offset = conditional.index("7 * 6")
+    assert_empty Mutineer::StatementLines.for(def_node, conditional, offset)
+    assert_empty Mutineer::StatementLines.shared_lines(def_node, conditional, offset)
   end
 
   def test_a_statement_inside_a_block_is_its_own_statement
@@ -332,5 +367,47 @@ class StatementLinesTest < Minitest::Test
       actual = Mutineer::StatementLines.runs_with_method?(def_node, source.index(snippet))
       assert_equal expected, actual, "#{source} at #{snippet}"
     end
+  end
+
+  # #493: the lines of each call that holds a block or lambda around the
+  # offset. The reach probe is added only for a mutant in such a block.
+  def test_enclosing_block_lines_are_the_lines_of_each_call_that_holds_the_block
+    macro = <<~'RUBY'
+      def self.language_field
+        normalizers[:language] = ->(value) { value.strip }
+        limits[:language] = 35
+        checks << proc do |record|
+          record.errors << :invalid unless record.language == record.language.downcase
+        end
+        validate { |r| r.ok? } if strict
+        fields.each do |field|
+          rules.push(proc { field.size })
+        end
+      end
+    RUBY
+    {
+      "xs.each { |x| keep(x) }" => ["keep", [2]],                # a one-line block on a call
+      macro => ["value.strip", [2]]                              # a lambda literal as an argument
+    }.each do |source, (snippet, expected)|
+      source = "def f(xs)\n  #{source}\nend\n" unless source.start_with?("def")
+      assert_equal expected, block_lines(source, snippet), snippet
+    end
+    assert_equal [4, 5, 6], block_lines(macro, "downcase"), "a multi-line do ... end block"
+    assert_equal [8, 9, 10], block_lines(macro, "field.size"), "a block in a block: both statements, line 9 once"
+    assert_empty block_lines(macro, "35"), "a mutant outside any block"
+    assert_empty block_lines(macro, "r.ok?"), "the call runs only sometimes"
+    # The check is for the call that holds the block, not for the mutant's
+    # place inside the block.
+    assert_equal [4, 5, 6], block_lines(macro, ":invalid"), "the body of a modifier inside the block"
+    assert_empty Mutineer::StatementLines.enclosing_block_lines(nil, macro, 0)
+
+    # The Rails form of #493: the lambda is an argument of a macro call.
+    rails = "def self.language_field\n  normalizes :language, with: ->(value) { value.strip }\nend\n"
+    assert_equal [2], block_lines(rails, "value.strip")
+  end
+
+  def block_lines(source, snippet)
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+    Mutineer::StatementLines.enclosing_block_lines(def_node, source, source.index(snippet))
   end
 end

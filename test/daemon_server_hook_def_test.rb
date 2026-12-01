@@ -37,6 +37,20 @@ class DaemonServerHookDefTest < Minitest::Test
     assert_predicate result, :survived?, "the existing class must get the mutated def"
   end
 
+  # #364: the daemon child loads the whole file again, so each constant is
+  # assigned twice. That must not print Ruby's redefinition warnings.
+  def test_apply_payload_does_not_warn_about_reassigned_constants
+    Dir.mktmpdir do |dir|
+      sent = { "code" => "module Daemon364; LIMIT = 10; end\n", "source_file" => File.join(dir, "x.rb") }
+      result = Mutineer::Isolation.run do
+        $VERBOSE = false
+        _, err = capture_io { 2.times { Mutineer::DaemonServer.send(:apply_payload, sent) } }
+        $VERBOSE == false && !err.match?(/already initialized constant|previous definition/) ? 0 : 1
+      end
+      assert_predicate result, :survived?, "no redefinition warning, and $VERBOSE restored"
+    end
+  end
+
   def test_apply_payload_raises_when_the_hook_def_did_not_load
     sent = payload("x * 5").merge("code" => "# no stored def\n")
     result = Mutineer::Isolation.run do
@@ -75,6 +89,44 @@ class DaemonServerHookDefTest < Minitest::Test
       HOOK_EDGES_OBJECT.bumped(2) == 10 ? 0 : 1
     end
     assert_predicate result, :survived?, "the object must dispatch to its singleton class's mutated method"
+  end
+
+  # #348: the fixture's last line calls the def while the file loads, so the
+  # daemon must place the mutant before that line runs.
+  def test_apply_payload_places_the_hook_def_before_later_load_time_calls
+    fixture = File.expand_path("fixtures/singleton/hook_load_time.rb", __dir__)
+    sent = payload("x * 5", fixture: fixture, only: "HookLoadTime#doubled")
+    result = Mutineer::Isolation.run do
+      require fixture
+      Mutineer::DaemonServer.send(:apply_payload, sent)
+      HOOK_LOAD_TIME_TOTAL == 10 ? 0 : 1
+    end
+    assert_predicate result, :survived?, "the load-time call must get the mutated def"
+  end
+
+  def test_apply_payload_places_a_prepended_hook_def_before_later_load_time_calls
+    fixture = File.expand_path("fixtures/singleton/hook_load_time.rb", __dir__)
+    sent = payload("x + 8", fixture: fixture, only: "HookLoadTimeWrap#bumped")
+    result = Mutineer::Isolation.run do
+      require fixture
+      Mutineer::DaemonServer.send(:apply_payload, sent)
+      HOOK_LOAD_TIME_BUMPED == 10 ? 0 : 1
+    end
+    assert_predicate result, :survived?, "the load-time call must get the mutated prepended def"
+  end
+
+  # #348: placement runs during the load, so a handle the file holds across
+  # its hook call and drops by the end must not score error. The kept-handle
+  # check runs after the load.
+  def test_apply_payload_places_a_hook_def_despite_a_handle_released_by_load_end
+    sent = payload("x * 5")
+    sent["code"] = "held = ConcernProduct.instance_method(:doubled)\n#{sent["code"]}\nheld = nil\n"
+    result = Mutineer::Isolation.run do
+      require FIXTURE
+      Mutineer::DaemonServer.send(:apply_payload, sent)
+      ConcernProduct.new.doubled(2) == 10 ? 0 : 1
+    end
+    assert_predicate result, :survived?, "a handle gone after the load must not block placement"
   end
 
   def test_apply_payload_scores_an_aliased_wrapper_as_error

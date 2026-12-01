@@ -24,7 +24,7 @@
 <meta name="twitter:image:alt" content="Mutineer. Make your tests prove it. Ruby mutation testing with Prism and stdlib.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='1' fill='%2367286a'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='20' font-weight='700' text-anchor='middle' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
 <script src="assets/mutineer.js?v=e2f61c6ed52e"></script>
-<link rel="stylesheet" href="assets/mutineer.css?v=bbe02d1403bf">
+<link rel="stylesheet" href="assets/mutineer.css?v=974bd95abf0a">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -72,17 +72,17 @@
       <p>See the <a href="https://github.com/davidteren/mutineer/blob/main/docs/ci.md#github-action">CI guide</a> and <a href="agentic-coding.html#action">agent recipes</a> for all Action inputs.</p>
 
       <h2 id="one-model">One model locally</h2>
-      <p>Add <code>gem "mutineer", group: :test</code> to your Gemfile and run <code>bundle install</code>. Create the configuration, then run Mutineer on one model and its test:</p>
+      <p>Add <code>gem "mutineer", group: :test, require: false</code> to your Gemfile and run <code>bundle install</code>. Create the configuration, then run Mutineer on one model and its test:</p>
       <pre><code>RAILS_ENV=test bundle exec mutineer init --rails
 RAILS_ENV=test bundle exec mutineer run app/models/order.rb --test test/models/order_test.rb</code></pre>
-      <p>Review each survivor. Add a test for a missed behaviour, or record why the change is equivalent before ignoring it. Start without a score threshold.</p>
+      <p>Review each survivor. Add a test for a missed behaviour, or record why the change is equivalent before ignoring it. Start without a score threshold. Full first-run steps: <a href="https://github.com/davidteren/mutineer/blob/main/docs/getting-started.md">First run to steady state</a>.</p>
 
       <h2 id="report-only">Report-only in CI</h2>
       <p>Run Mutineer in CI and keep the report. Leave the score gate off (<code>threshold</code> stays 0). A red test suite still fails. A surviving mutant does not.</p>
 
       <h2 id="pull-request-gate">A pull request gate</h2>
       <p>Scope the run to the pull request and fail when it adds a survivor. Use <code>--since origin/main</code>, <code>--baseline</code>, and <code>--no-fail-fast</code>.</p>
-      <p><code>--since</code> checks the lines the pull request changed. With <code>--since</code>, <code>--baseline</code> fails the job only when a new survivor appears. That run does not check a score drop. The score drop check is for a full run. When a pull request changes tests, run a full scan of the chosen sources on that pull request's commit before merging. Use <code>--no-since</code> with <code>--baseline</code> to check for new survivors and a score drop, including in code whose source did not change. A scheduled scan on the default branch refreshes the baseline; it does not check the pull request's tests before merge.</p>
+      <p><code>--since</code> checks the lines the pull request changed. With <code>--since</code>, the <code>--baseline</code> gate fails the job only when a new survivor appears or the run is incomplete. That run does not check a score drop. The score drop check is for a full run. When a pull request changes tests, run a full scan of the chosen sources on that pull request's commit before merging. Use <code>--no-since</code> with <code>--baseline</code> to check for new survivors and a score drop, including in code whose source did not change. A scheduled scan on the default branch refreshes the baseline; it does not check the pull request's tests before merge.</p>
       <p>For the first baseline and each refresh, follow the <a href="agentic-coding.html#ci-gate">baseline recipe</a>. Leave <code>baseline:</code> and <code>only:</code> unset in <code>.mutineer.yml</code> for this workflow. Pass the baseline in the PR command or Action input, and use <code>--no-fail-fast</code>. Write a separate candidate and review it before replacing the saved report. Use the same sources as your CI gate (<code>app/models</code> in the workflow below), with the same test files, operators, Rails mode, strategy, daemon setting, and environment. Run the Rails refresh with <code>RAILS_ENV=test bundle exec mutineer run app/models --rails</code> plus the recipe's remaining flags for the workflow shown below. Pass the same strategy or daemon options if your workflow changes those defaults. Replace <code>.mutineer</code> in the recipe paths if your <code>cache_dir</code> differs. Keep <code>only:</code> unset for the PR checks too.</p>
 
       <h2 id="threshold">A threshold on chosen folders</h2>
@@ -101,7 +101,11 @@ jobs:
         with:
           ruby-version: "3.4"
           bundler-cache: true
+      # A database-backed app also needs the database service and a
+      # `bin/rails db:prepare` step from your test workflow.
       - uses: davidteren/mutineer@v1
+        env:
+          RAILS_ENV: test
         with:
           sources: app/models
           since: none
@@ -109,6 +113,29 @@ jobs:
           use-bundler: true
           extra-args: "--no-fail-fast"</code></pre>
       <p>For report-only CI, leave <code>threshold</code> at 0 and <code>baseline</code> unset in both the workflow and <code>.mutineer.yml</code>. To reject new survivors, first save a full run from the default branch as <code>.mutineer/baseline.json</code> and make that file available in CI. Then set <code>baseline: .mutineer/baseline.json</code> in the Action's <code>with:</code> inputs. Keep the key unset in <code>.mutineer.yml</code>. Keep <code>since: none</code> to scan all chosen sources on every pull request, including when only tests change. This avoids a workflow edit for each PR, but can take longer than a scan of changed source lines. Add a <code>threshold</code> when the chosen folders are ready.</p>
+      <pre><code>name: Mutation testing
+"on": pull_request
+jobs:
+  mutineer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      # A database-backed app also needs the database service and a
+      # `bin/rails db:prepare` step from your test workflow.
+      - uses: davidteren/mutineer@v1
+        env:
+          RAILS_ENV: test
+        with:
+          sources: app/models
+          since: none
+          rails: true
+          use-bundler: true
+          baseline: .mutineer/baseline.json
+          extra-args: "--no-fail-fast"</code></pre>
       <p>On <code>pull_request</code> events, omitting <code>since:</code> normally scans changed source lines against the PR's base commit. The Action tries the base branch tip if needed. If neither base resolves, it warns and supplies no <code>--since</code> override; any <code>since:</code> setting in <code>.mutineer.yml</code> can still apply. <code>since: none</code> forces a full scan.</p>
 
       <h2 id="gitlab-ci">GitLab CI</h2>
@@ -130,7 +157,7 @@ jobs:
       <p>On Rails 7.1 or later, when every test database in <code>config/database.yml</code> uses SQLite with a plain file path, each worker copies every file except those shared through <code>shared_databases</code>. A shared database and all other names for its file use the base file, unless it is the primary file. Every name for the primary file uses the worker copy, even if an alias is listed in <code>shared_databases</code>.</p>
       <p>On Rails 7.0, an extra database outside <code>shared_databases</code> means one worker, and only the primary database is copied. A parallel run that shares extra databases scores every mutant <code>error</code>: the shared-connection check needs Rails 7.1 or later.</p>
       <p>On Postgres or MySQL, an app with an extra database outside <code>shared_databases</code> runs one worker. On Rails 7.1 or later, it can run in parallel when <code>shared_databases</code> lists every extra database and the tests never use those databases.</p>
-      <p>A mutant scores <code>error</code> when a shared database still holds a connection after its tests. Transactional tests open a connection to every database with a test pool, so check that caveat first. See <a href="https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database">More than one database</a>.</p>
+      <p>A mutant scores <code>error</code> when a shared database still holds a connection after its tests. Transactional tests open a connection to every database with a test pool, so check that caveat first. A connection that is not in <code>config/database.yml</code>, or a second class on the primary database, gives one worker when the app registers it at boot. When a test first opens it in a parallel run, the mutants whose tests open it score <code>error</code>. See <a href="https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database">More than one database</a>.</p>
       <p>On another adapter, <code>--daemon</code> stops the run with an error before it scores any mutant. The <a href="https://github.com/davidteren/mutineer#is-it-production-ready">support matrix</a> lists each case. Leave <code>daemon</code> commented in <code>.mutineer.yml</code> until that matrix says your app fits. Run without the daemon to stay serial on other adapters.</p>
     </article>
   </div>

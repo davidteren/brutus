@@ -3,6 +3,8 @@
 require_relative "test_helper"
 require "mutineer/config"
 require "mutineer/runner"
+require "mutineer/reporter"
+require "json"
 
 # #26/U9 — end-to-end dogfood of the daemon backend on the bundled Rails fixture app
 # (SQLite). The holistic proof that ties the phase together: a parallel run's verdicts
@@ -162,5 +164,222 @@ class RailsDogfoodDaemonTest < Minitest::Test
     assert_operator aggregate.killed_count, :>, 1
     assert_equal 100.0, aggregate.mutation_score
     assert_equal 0, aggregate.errored_count
+  end
+
+  # The fixture app loads lazily. Shipment's class body declares an enum and
+  # skips its parent's callback, and its concern has an `included` block.
+  # Reload runs that body a second time, which raised before #378, #383, and
+  # #384. The daemon must now score every mutant. bin/dogfood checks the
+  # in-process reload path, which needs the fixture's own bundle.
+  def reloaded_class_body_config
+    Mutineer::Config.new(
+      sources: %w[app/models/shipment.rb app/models/concerns/trackable.rb].map { |f| File.join(APP, f) },
+      tests: %w[test/models/shipment_test.rb test/models/concerns/trackable_test.rb].map { |f| File.join(APP, f) },
+      project_root: APP, boot: "config/environment",
+      rails: true, daemon: true, strategy: "reload", framework: "minitest", jobs: 2
+    )
+  end
+
+  def test_a_class_body_with_enum_skip_callback_and_lazy_concern_reloads_on_the_daemon
+    aggregate = nil
+    _out, err = capture_subprocess_io { aggregate, = Mutineer::Runner.execute(reloaded_class_body_config) }
+
+    assert_equal 0, aggregate.errored_count, err
+    # cubic: each source must score on its own, so losing the concern's
+    # mutants cannot hide behind the model's.
+    by_source = aggregate.by_source.to_h { |file, agg| [File.basename(file), agg] }
+    assert_equal %w[shipment.rb trackable.rb], by_source.keys.sort
+    by_source.each do |file, agg|
+      assert_operator agg.killed_count, :>, 0, file
+      assert_equal 0, agg.errored_count, file
+      assert_equal 100.0, agg.mutation_score, file
+    end
+    assert_equal 100.0, aggregate.mutation_score
+  end
+
+  # The check above passes even if every mutant is a false kill. With a weak
+  # test that checks only the enum, the skips and the concern's scope, every
+  # mutant must run and survive: a broken class body would error or kill.
+  def test_a_reloaded_class_body_keeps_its_enum_skips_and_scope_on_the_daemon
+    config = reloaded_class_body_config
+    config.tests = [File.join(APP, "test/models/shipment_weak_test.rb")]
+    aggregate = nil
+    _out, err = capture_subprocess_io { aggregate, = Mutineer::Runner.execute(config) }
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.survived_count, :>, 1
+    assert_equal aggregate.total, aggregate.survived_count, "every mutant must run and survive"
+  end
+
+  # #492: InclusionValue < Data.define(...). Each load of that line builds a new
+  # superclass, so the daemon raised "superclass mismatch" for every mutant. The
+  # test checks both answers of switch?, so each mutant must run and be killed.
+  def test_the_daemon_reloads_a_class_with_a_call_superclass
+    aggregate = nil
+    _out, err = capture_subprocess_io do
+      aggregate, = Mutineer::Runner.execute(config_for(1, model: "inclusion_value"))
+    end
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.killed_count, :>, 0
+    assert_equal 100.0, aggregate.mutation_score
+  end
+
+  # #503 and #512: LedgerRow inherits from a constant its file assigns, and
+  # LedgerRow::Line's superclass sets a local a later line reads. Each load
+  # built a new class, so the daemon raised "superclass mismatch" for every
+  # mutant. The test checks both answers of each predicate and the local, so
+  # each mutant must run and be killed.
+  def test_the_daemon_reloads_a_superclass_constant_and_a_superclass_local
+    aggregate = nil
+    _out, err = capture_subprocess_io do
+      aggregate, = Mutineer::Runner.execute(config_for(1, model: "ledger_row"))
+    end
+
+    assert_equal 0, aggregate.errored_count, err
+    statuses = aggregate.results.group_by { |r| r.subject.qualified_name }.transform_values { |rs| rs.map(&:status).uniq }
+    # Each shape reaches its test: every mutant of each subject is killed.
+    assert_equal({ "LedgerRow#zero?" => [:killed], "LedgerRow::Line#single?" => [:killed] }, statuses)
+  end
+
+  # #504: OwnChainNote's body calls `define_callbacks :save`, and its concern
+  # adds `before_save :stamp`. The daemon ran that call again for each mutant,
+  # which cleared the chain, so the test of the callback log failed and every
+  # `urgent?` mutant was a false kill. No test checks `urgent?`, so each of
+  # its mutants must survive. `only` keeps out the mutants of `stamp`, `log`
+  # and `save`, which the log test kills for a true reason.
+  def test_the_daemon_keeps_a_chain_the_class_body_defines
+    config = config_for(1, model: "own_chain_note")
+    config.only = "OwnChainNote#urgent?"
+    aggregate = extras = nil
+    _out, err = capture_subprocess_io { aggregate, _map, extras = Mutineer::Runner.execute(config) }
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.total, :>, 0
+    assert_equal aggregate.total, aggregate.survived_count, "every urgent? mutant must run and survive"
+    assert_empty extras[:callback_growth]
+  end
+
+  # #543: QuietNote's body skips its concern's `stamp` callback with
+  # `if: :quiet?`. The daemon ran that skip again for each mutant, which added
+  # the condition a second time, so `quiet?` ran twice on each save, the test
+  # of the log failed, and every `urgent?` mutant was a false kill. No test
+  # checks `urgent?`, so each of its mutants must survive.
+  def test_the_daemon_does_not_repeat_a_conditional_skip
+    config = config_for(1, model: "quiet_note")
+    config.only = "QuietNote#urgent?"
+    aggregate = nil
+    _out, err = capture_subprocess_io { aggregate, = Mutineer::Runner.execute(config) }
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.total, :>, 0
+    assert_equal aggregate.total, aggregate.survived_count, "every urgent? mutant must run and survive"
+  end
+
+  # #528: GridPoint is `Struct.new(:x) do ... end` with no class statement for
+  # it, and PinnedGridPoint inherits from it in another file that boot loads.
+  # The daemon built a new GridPoint for each mutant, so the subclass kept the
+  # old class and every `origin?` mutant was a false survivor. Reload now keeps
+  # the class and runs the block again on it.
+  def test_the_daemon_reaches_a_builder_constant_through_a_subclass
+    config = config_for(1, model: "grid_point")
+    aggregate = nil
+    _out, err = capture_subprocess_io { aggregate, = Mutineer::Runner.execute(config) }
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.killed_count, :>, 0
+    # The mechanism: no mutant is unplaceable, so the score covers every one.
+    # The daemon records no killing test, and the only test reaches `origin?`
+    # through the subclass.
+    assert_equal 0, aggregate.unplaceable_count
+    assert_equal aggregate.total, aggregate.killed_count
+    assert_in_delta 100.0, aggregate.mutation_score
+  end
+
+  # #504: HelperChainNote's body defines its chain through `note_callbacks`.
+  # The reload guard skips a chain the class already has, so a mutant in the
+  # helper (such as `true` to `false` for `skip_after_callbacks_if_terminated`)
+  # never reached Rails and scored `survived` unapplied. Discovery now marks
+  # the helper, so each of its mutants is `unplaceable` and counted apart.
+  def test_the_daemon_marks_a_helper_that_defines_a_chain_unplaceable
+    config = config_for(1, model: "helper_chain_note")
+    config.only = "HelperChainNote.note_callbacks"
+    aggregate = source_map = nil
+    _out, err = capture_subprocess_io { aggregate, source_map, = Mutineer::Runner.execute(config) }
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.total, :>, 0
+    assert_equal [:unplaceable], aggregate.results.map(&:status).uniq
+    assert(aggregate.results.all? { |r| r.subject.calls_define_callbacks }, "the cause is the #504 mark")
+    out = StringIO.new
+    Mutineer::Reporter.new(aggregate, source_map).report(out: out, err: StringIO.new, format: "json")
+    doc = JSON.parse(out.string)
+    assert_equal aggregate.total, doc["summary"]["unplaceable"]
+    assert_equal aggregate.total, doc["unplaceable"].size
+    assert_equal 0, doc["summary"]["survived"]
+  end
+
+  # #479: StampedNote's concern and class body add the same `&:stamp`
+  # callback, so reload keeps both copies. With two workers, the run names the
+  # class once, with its file, and the verdicts do not change: the test checks
+  # both answers of `urgent?`, so its mutants are killed.
+  def test_the_daemon_reports_a_class_whose_callback_count_grew_once
+    aggregate = extras = nil
+    _out, err = capture_subprocess_io do
+      aggregate, _map, extras = Mutineer::Runner.execute(config_for(2, model: "stamped_note"))
+    end
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_equal [%w[StampedNote app/models/stamped_note.rb]], extras[:callback_growth]
+    assert_operator aggregate.killed_count, :>, 0
+  end
+
+  # #390: the daemon reloads Parcel's whole file, so its class body runs again
+  # and appended a second validator, block callback and `validate` block.
+  # ParcelTest counts them, so every `heavy?` mutant was a false kill. The
+  # test never checks `heavy?`, so each mutant must survive, as it does under
+  # in-process redefine (bin/dogfood compares the two).
+  def test_the_daemon_runs_each_validator_and_block_callback_once
+    aggregate = nil
+    capture_subprocess_io { aggregate, = Mutineer::Runner.execute(config_for(1, model: "parcel")) }
+
+    assert_operator aggregate.survived_count, :>, 0
+    assert_equal aggregate.total, aggregate.survived_count, "every mutant must run and survive"
+  end
+
+  # #414: eager load, as production does, loads the subclasses before a
+  # mutant reloads the parent. Rails then appends the parent's callback to a
+  # subclass that skipped it. The weak `heavy?` mutants must still survive.
+  def test_a_parent_reload_does_not_restore_a_skipped_subclass_callback
+    ENV["MUTINEER_EAGER_LOAD"] = "1"
+    aggregate = nil
+    _out, err = capture_subprocess_io do
+      aggregate, = Mutineer::Runner.execute(config_for(1, model: "postage"))
+    end
+
+    assert_equal 0, aggregate.errored_count, err
+    assert_operator aggregate.killed_count, :>, 0, "require_weight must still be killed"
+    assert_operator aggregate.survived_count, :>, 0, "heavy? must survive; a restored callback kills it"
+  ensure
+    ENV.delete("MUTINEER_EAGER_LOAD")
+  end
+
+  # #385: with Rails' pending-migration check on (a new app's default),
+  # rails/test_help queries every database when the tests load, shared ones
+  # too. Mutant forks turn the check off, so the shared database stays unused.
+  def test_the_pending_migration_check_does_not_trip_the_shared_database_check
+    ENV["MUTINEER_SECOND_DB"] = "1"
+    ENV["MUTINEER_MAINTAIN_SCHEMA"] = "1"
+    aggregate = nil
+    _out, err = capture_subprocess_io do
+      aggregate, = Mutineer::Runner.execute(config_for(2, shared_databases: %w[extra]))
+    end
+
+    refute_match(/shared database used/, err)
+    assert_equal 0, aggregate.errored_count
+    assert_equal 100.0, aggregate.mutation_score
+  ensure
+    ENV.delete("MUTINEER_SECOND_DB")
+    ENV.delete("MUTINEER_MAINTAIN_SCHEMA")
   end
 end

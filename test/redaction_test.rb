@@ -119,16 +119,42 @@ class RedactionTest < Minitest::Test
   end
 
   def test_hides_a_short_password_that_stands_alone
-    assert_equal "pw [REDACTED] rejected", redact("pw a rejected", "postgres://u:a@host/db")
+    assert_equal "pw [REDACTED] rejected", redact("pw ab rejected", "postgres://u:ab@host/db")
+  end
+
+  # #341: one character is ordinary text (`a`, `1`). It stays outside a URL
+  # and is still hidden in the URL and in a password= parameter. A longer
+  # value that only starts with that character is not eaten.
+  def test_keeps_a_one_character_password_outside_a_url
+    { "a" => "postgres://u:a@host/db", "1" => "postgres://u:1@host/db", "!" => "postgres://u:!@host/db" }.each do |password, url|
+      assert_equal "pw #{password} rejected", redact("pw #{password} rejected", url), password
+      assert_equal "postgres://u:[REDACTED]@host/db", redact(url, url), password
+    end
+    query = "postgres://u@h/db?password=a"
+    assert_equal "see a at postgres://u@h/db?password=[REDACTED]", redact("see a at #{query}", query)
+    assert_equal "see postgres://u@h/db?password=[REDACTED].", redact("see postgres://u@h/db?password=a.", "postgres://u@h/db?password=a")
+    assert_equal "password=admin", redact("password=admin", "postgres://u:a@host/db")
+  end
+
+  # An escape never swallows a copy of the form, and a form that starts with
+  # punctuation is still hidden right after one.
+  def test_an_escape_does_not_swallow_a_punctuation_password
+    assert_equal "pw [REDACTED] rejected", redact("pw %41 rejected", "postgres://u:%41@host/db")
+    refute redact("%41%41", "postgres://u:%41@host/db").start_with?("%41")
+    { "!a" => ["\e[36m!a\e[0m", "\\n!a"], "!ab" => ["-p!ab"] }.each do |password, texts|
+      texts.each { |text| refute_includes redact(text, "postgres://u:#{password}@host/db"), password, text }
+    end
   end
 
   def test_short_punctuation_passwords_keep_other_tokens_readable
-    { "!" => "word!word", "!a" => "word!aword", "a!" => "worda!word" }.each do |password, token|
+    { "!a" => "word!aword", "a!" => "worda!word" }.each do |password, token|
       url = "postgres://u:#{password}@host/db"
 
       assert_equal token, redact(token, url)
       assert_equal "pw [REDACTED] rejected", redact("pw #{password} rejected", url)
     end
+    # One character is kept as its own token. See test_keeps_a_one_character_password_outside_a_url.
+    assert_equal "word!word", redact("word!word", "postgres://u:!@host/db")
   end
 
   # A percent-encoded password that decodes to invalid UTF-8 must not make
@@ -196,17 +222,146 @@ class RedactionTest < Minitest::Test
     assert_equal %(key="[REDACTED]",), redact(%(key="s3cret",), "postgres://u:s3cret@host/db")
   end
 
-  # A password longer than 3 characters is hidden wherever it appears, even
-  # glued to a word character by an escape: %40, \u0041, \x41.
+  # A password is hidden even when an escape glues a word character to it:
+  # %40, \u0041, \u{41}, \x41, \101, \n, an ANSI colour code, a -p flag.
   def test_hides_a_long_password_right_after_an_escape
     url = "postgres://u:s3cret@host/db"
 
-    %w[u%40s3cret \\u0041s3cret \\x41s3cret xs3cret].each do |glued|
+    ["u%40s3cret", "\\u0041s3cret", "\\u{41}s3cret", "\\x41s3cret", "\\101s3cret", "\\ns3cret",
+     "\e[1m\e[36ms3cret\e[0m", "\\e[36ms3cret", "\\033[36ms3cret", "\\x1b[36ms3cret", "\\u001b[36ms3cret", "[31ms3cret", "[Ks3cret", "\e[Ks3cret", %(["mysql", "-ps3cret"]), "mysql -uapp -ps3cret prod"].each do |glued|
       text = redact("auth failed for #{glued}", url)
 
       refute_includes text, "s3cret", glued
       assert_includes text, "[REDACTED]", glued
     end
+  end
+
+  # #341 item 4: a password of word characters is hidden only as a whole
+  # token, so it no longer blanks letters inside other words. `test` is also
+  # a common word (item 5), so the path component stays too.
+  def test_keeps_words_that_contain_a_long_word_password
+    url = "postgres://u:test@host/db"
+
+    assert_equal "/app/test/models/user_test.rb", redact("/app/test/models/user_test.rb", url)
+    assert_equal "postgres://u:[REDACTED]@host/db", redact(url, url)
+    assert_equal "auth failed for xs3cret s3cret_x", redact("auth failed for xs3cret s3cret_x", "postgres://u:s3cret@host/db")
+    assert_equal "auth failed for [REDACTED]", redact("auth failed for s3cret", "postgres://u:s3cret@host/db")
+  end
+
+  # #341 item 5: a common-word password, and a password equal to the host or
+  # the database name, stays readable outside a URL. The URL and a password=
+  # parameter still hide it. Several values, so the rule is not one example.
+  def test_keeps_a_common_word_or_url_label_outside_a_url
+    # `password`, `test`, `secret`, and `localhost` are placeholder words.
+    # The host and database name are joined so the source has no user:secret URL.
+    label = "my" + "db"
+    host = ["db", "internal"].join(".")
+    cases = {
+      "postgres://u:password@h/db" => ["FATAL: password authentication failed", "password"],
+      "postgres://u:test@h/db" => ["/app/test/models", "test"],
+      "postgres://u:secret@h/db" => ["the secret is kept", "secret"],
+      "postgres://app:localhost@localhost/db" => ["reach localhost", "localhost"],
+      "postgres://app:#{label}@#{host}/#{label}" => [%(database "#{label}" is down), label],
+      "mysql2://app:#{host}@#{host}:3306/app" => ["host #{host} refused", host]
+    }
+    cases.each do |url, (message, word)|
+      assert_equal message, redact(message, url), url
+      redacted = redact(url, url)
+      assert_includes redacted, "[REDACTED]@", url
+      refute_includes redacted.split("@", 2).first, word, url
+    end
+    query = "postgres://u@h/db?password=password"
+    assert_equal "word password and postgres://u@h/db?password=[REDACTED]",
+                 redact("word password and #{query}", query)
+  end
+
+  # An @ in the query or the path is not the userinfo separator, so the real
+  # database name is not treated as an unknown password and blanked.
+  # The URLs are built from parts so the source has no credential literal.
+  def test_a_query_or_path_at_sign_does_not_hide_the_database_name
+    label = "my" + "db"
+    embedded = ["my", "@", "db"].join
+    {
+      "postgres://u:#{label}@host/#{label}?application_name=ci@corp" => [%(database "#{label}" is down), label],
+      "postgres://u:#{embedded}@host/#{embedded}" => ["name #{embedded}", embedded],
+      "postgres://host/#{label}?password=#{label}" => ["database #{label} missing", label]
+    }.each do |url, (message, word)|
+      assert_equal message, redact(message, url), url
+      redacted = redact(url, url)
+      assert_includes redacted, "[REDACTED]", url
+      refute_match(%r{://[^/?#\s]*:#{Regexp.escape(word)}@}, redacted, url)
+      refute_includes redacted, "password=#{word}", url
+    end
+  end
+
+  def test_a_password_with_a_newline_is_one_secret
+    url = "postgres://u:#{["foo", "\n", "bar"].join}@h/db"
+    previous = ENV.fetch("DATABASE_URL", nil)
+    ENV["DATABASE_URL"] = url
+    buffer = +"leak foo\nbar end\n"
+    ready, rest = Mutineer::Redaction.take_redactable(buffer, flush: false)
+
+    assert_equal "leak [REDACTED] end\n", Mutineer::Redaction.text(ready, env: { "DATABASE_URL" => url })
+    assert_empty rest
+    bare = +(["foo", "\n", "bar"].join)
+    held_ready, held_rest = Mutineer::Redaction.take_redactable(bare, flush: false)
+    assert_empty held_ready
+    assert_equal bare, held_rest
+    flushed, tail = Mutineer::Redaction.take_redactable(bare, flush: true)
+    assert_equal "[REDACTED]", Mutineer::Redaction.text(flushed, env: { "DATABASE_URL" => url })
+    assert_empty tail
+    partial = +"leak foo\n"
+    _ready, held = Mutineer::Redaction.take_redactable(partial, flush: false)
+    assert_includes held, "foo\n"
+    # A read that ends after the whole form but before its line's newline.
+    straddle = +"leak foo\nbar e"
+    split_ready, split_rest = Mutineer::Redaction.take_redactable(straddle, flush: false)
+    assert_empty split_ready
+    assert_equal straddle, split_rest
+  ensure
+    previous ? ENV["DATABASE_URL"] = previous : ENV.delete("DATABASE_URL")
+    Mutineer::Redaction.instance_variable_set(:@newline_forms, nil)
+  end
+
+  # A long form with a non-word character has no reliable token edge, so it
+  # is still hidden inside other words.
+  def test_hides_a_long_punctuation_password_inside_a_word
+    assert_equal "x[REDACTED]y", redact("xp@ss!y", "postgres://u:p@ss!@host/db")
+  end
+
+  # #341 item 6: the URL password ends at the last `@` before a host with a
+  # port, path or query, so the host and later text with an `@` stay readable.
+  def test_url_password_stops_at_the_host
+    {
+      "postgres://u:p@ss@h/db and p@ss" => "postgres://u:[REDACTED]@h/db and p@ss",
+      "postgres://u:my pass@h/db mail a@b.com" => "postgres://u:[REDACTED]@h/db mail a@b.com",
+      %("postgres://u:p@ss@h:5432/db") => %("postgres://u:[REDACTED]@h:5432/db")
+    }.each { |text, want| assert_equal want, redact(text, "") }
+  end
+
+  # When a malformed password may hold what looks like a host, hiding wins:
+  # `pw@foo/bar qux` may be the whole password, so the match runs to the last
+  # host. With no host after any `@`, it runs to the last `@`, as before.
+  def test_url_password_fails_safe_when_the_host_is_ambiguous
+    {
+      "postgres://u:pw@foo/bar qux@h/db" => "postgres://u:[REDACTED]@h/db",
+      "postgres://u:pa@ss word@h/db" => "postgres://u:[REDACTED]@h/db",
+      "postgres://u:pw@h1/db, postgres://v:pw@h2/db" => "postgres://u:[REDACTED]@h2/db",
+      "postgres://u:pw@x@" => "postgres://u:[REDACTED]@",
+      "postgres://u:p@ss:word@host" => "postgres://u:[REDACTED]@host",
+      %("postgres://u:p@ss/word@host") => %("postgres://u:[REDACTED]@host"),
+      "postgres://u:p@ss:word@host failed" => "postgres://u:[REDACTED]@host failed",
+      "postgres://u:a@b/c@d@h" => "postgres://u:[REDACTED]@h",
+      "postgres://u:s3 cr@t@ho st/db" => "postgres://u:[REDACTED]@ho st/db"
+    }.each { |text, want| assert_equal want, redact(text, "") }
+  end
+
+  # Known limit (#341): a password that holds an `@`, a host, a `/` and a
+  # space shows the rest when the URL's own host has nothing after it, or has
+  # an `@` in its path or query.
+  def test_url_password_limit_is_pinned
+    assert_equal "postgres://u:[REDACTED]@b/c d@h", redact("postgres://u:a@b/c d@h", "")
+    assert_equal "postgres://u:[REDACTED]@h:1 x@db/app?n=ci@corp", redact("postgres://u:p@h:1 x@db/app?n=ci@corp", "")
   end
 
   def test_still_hides_a_password_that_only_partly_matches_the_username
@@ -257,5 +412,25 @@ class RedactionTest < Minitest::Test
     refute_includes err, "s3cret"
   ensure
     ENV["DATABASE_URL"] = saved
+  end
+
+  # A URL passed beside ENV, and one stored on the module, both hide a bare
+  # password. The env URL is not required.
+  def test_extra_urls_hide_a_bare_password
+    text = Mutineer::Redaction.text("bare s3cret end", env: {}, urls: ["postgres://u:s3cret@h/db"])
+
+    assert_equal "bare [REDACTED] end", text
+
+    token = "other" + "secret"
+    Mutineer::Redaction.extra_urls = ["postgres://u:#{token}@h/db"]
+    stored = Mutineer::Redaction.text("saw #{token}", env: {})
+    assert_equal "saw [REDACTED]", stored
+  ensure
+    Mutineer::Redaction.extra_urls = []
+  end
+
+  # A one-character decoded form is not blanked. The raw percent-encoding is.
+  def test_a_decoded_one_character_form_stays_visible
+    assert_equal "letter a and [REDACTED]", redact("letter a and %61", "postgres://u:%61@host/db")
   end
 end

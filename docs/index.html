@@ -24,7 +24,7 @@
 <meta name="twitter:image:alt" content="Mutineer — Make your tests prove it. Ruby mutation testing with Prism and stdlib.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='1' fill='%2367286a'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='20' font-weight='700' text-anchor='middle' fill='%23fff'%3EM%3C/text%3E%3C/svg%3E">
 <script src="assets/mutineer.js?v=e2f61c6ed52e"></script>
-<link rel="stylesheet" href="assets/mutineer.css?v=bbe02d1403bf">
+<link rel="stylesheet" href="assets/mutineer.css?v=974bd95abf0a">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -77,7 +77,7 @@
       </div>
       <div class="badges" aria-label="Tool facts">
         <span class="badge"><b>00</b> runtime dependencies</span>
-        <span class="badge"><b class="odo" data-from="0">21</b> types of code change</span>
+        <span class="badge"><b class="odo" data-from="0">22</b> types of code change</span>
         <span class="badge"><b class="odo" data-from="0">01</b> change at a time</span>
         <span class="badge"><b>JSON</b> reports for CI and agents</span>
       </div>
@@ -184,7 +184,7 @@
         <div class="usecase">
           <span class="tag">PR / CI gate</span>
           <h3>Fail only when a PR makes tests worse</h3>
-          <p>Diff the run against a stored baseline by mutant id. Exit 1 on any <em>new</em> survivor or a score drop — adopt mutation testing on a legacy suite without fixing everything first.</p>
+          <p>Diff the run against a stored baseline by mutant id. Exit 1 on any <em>new</em> survivor, a score drop, or an incomplete run — adopt mutation testing on a legacy suite without fixing everything first.</p>
           <p><code class="flag">--baseline prior.json</code> <code class="flag">--threshold 90</code></p>
         </div>
         <div class="usecase">
@@ -225,8 +225,8 @@
     <div class="wrap">
       <div class="sec-head">
         <div class="kicker">Operators</div>
-        <h2>Twenty-one ways to break your code.</h2>
-        <p>Five run by default. Sixteen Tier-2 operators are off until you ask for them with <code>--operators</code> or <code>.mutineer.yml</code> — they're noisier, but they catch deeper gaps.</p>
+        <h2>Twenty-two ways to break your code.</h2>
+        <p>Five run by default. Seventeen Tier-2 operators are off until you ask for them with <code>--operators</code> or <code>.mutineer.yml</code> — they're noisier, but they catch deeper gaps.</p>
       </div>
       <div class="table-wrap" tabindex="0" role="region" aria-label="Reference table">
         <table>
@@ -256,6 +256,7 @@
             <tr><td class="op">condition_true</td><td class="rule">if / elsif / unless / ternary / modifier / case-in guard condition → true</td><td><span class="pill t2">tier 2</span></td></tr>
             <tr><td class="op">condition_false</td><td class="rule">if / elsif / unless / ternary / modifier / case-in guard condition → false</td><td><span class="pill t2">tier 2</span></td></tr>
             <tr><td class="op">operator_assignment</td><td class="rule">+= ↔ −= , *= ↔ /= , %= → *= , **= → *= (not ||= , &amp;&amp;=)</td><td><span class="pill t2">tier 2</span></td></tr>
+            <tr><td class="op">rescue_body</td><td class="rule">rescue clause body → nil ; x rescue y → x rescue nil</td><td><span class="pill t2">tier 2</span></td></tr>
           </tbody>
         </table>
       </div>
