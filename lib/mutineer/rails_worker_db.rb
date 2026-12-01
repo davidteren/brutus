@@ -874,7 +874,8 @@ module Mutineer
         if refused_sqlite_pool?(config)
           if config.database.to_s.start_with?("file:")
             fix = if private_database?(config)
-                    "Rails before 7.1 may open it as a plain file. Use database: \":memory:\" for a database in memory."
+                    "Rails before 7.1 may open it as a plain file. Use a plain file path, " \
+                      "or database: \":memory:\" for a database in memory."
                   elsif test_configs.include?(config)
                     "Change its database: value in config/database.yml to a plain file path."
                   else
