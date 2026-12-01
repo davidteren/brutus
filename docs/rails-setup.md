@@ -259,7 +259,7 @@ A database with `database_tasks: false` counts too. A replica does not.
 In a worker, the entry of the primary database in `ActiveRecord::Base.configurations` names the worker's copy, as it does under Rails' own parallel tests.
 A second class that uses the same config with `connects_to` reads the copy too.
 If your code needs the name of the base database, read it from the environment, not from `configurations`.
-An app that registers its own database config class (not a hash or URL config) gets `error` for a `connects_to` in `ApplicationRecord` that runs in a parallel worker (#627).
+On PostgreSQL and MySQL, an app that registers its own database config class (not a hash or URL config) gets `error` for a `connects_to` in `ApplicationRecord` that runs in a parallel worker (#627).
 
 A named config in `config/database.yml` does not give a parallel run by itself, unless it is a SQLite file on a SQLite primary with Rails 7.1 or later, which each worker copies.
 Any other one counts as a second database, so the run uses one worker, unless `shared_databases` lists it.

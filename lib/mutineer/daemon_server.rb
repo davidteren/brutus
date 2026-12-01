@@ -343,8 +343,7 @@ module Mutineer
         primary = @worker_db.primary_moved?
         raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
               "The result of this mutant is not reliable, so it scores error. Run with --jobs 1" \
-              "#{". ActiveRecord::Base left its worker database: a connects_to or an establish_connection " \
-                 "that ran in the fork connected it to another database. If a class that a test loads first did this, " \
+              "#{". ActiveRecord::Base left its worker database; if a class a test loads first moved it, " \
                  "turn on eager load" if primary}. " \
               "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
       end
