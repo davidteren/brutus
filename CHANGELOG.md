@@ -193,8 +193,7 @@ All notable changes to this project are documented here. The format is based on
   of the base database from where `config/database.yml` reads it.
   Limits: a `connects_to` in `ApplicationRecord` that names another database
   than the one `ActiveRecord::Base` uses when the app has booted still scores
-  `error` in a parallel run until eager load is on, and a mutant of that
-  file scores `error` until `--jobs 1` (#627); a replica of the
+  `error` in a parallel run until eager load is on (#627); a replica of the
   primary read outside a transaction still scores `error` on PostgreSQL and
   MySQL (#628); a second class on the primary's config, loaded at boot,
   still gives one worker on PostgreSQL and MySQL (#629).
