@@ -44,7 +44,7 @@ All notable changes to this project are documented here. The format is based on
 
 - **Breaking: a parallel `--rails --daemon` worker gives no verdict when its tests
   used a database outside its own copy (#337).** Each worker copies the
-  primary database (on a SQLite primary, every declared SQLite file, #332). A connection that is not in `config/database.yml` (an
+  primary database (on a SQLite primary with Rails 7.1 or later, every declared SQLite file, #332). A connection that is not in `config/database.yml` (an
   inline `establish_connection` hash or URL), or a second class connected to
   the primary, stayed on the one base database that every worker shares. On
   the fixture app such a pool turned 4 survivors at `--jobs 1` into 2 killed
@@ -83,11 +83,13 @@ All notable changes to this project are documented here. The format is based on
   them stops with `another Mutineer run is using <file>`. The breaking part:
   on a SQLite primary, a SQLite connection that is not a plain file in
   `config/database.yml` (an inline `establish_connection` hash, or a `file:`
-  name) stops the run before any mutant if the app registers it at boot. If
-  a test opens it later, each mutant scores `error`, also with one worker.
+  name, the primary included) stops the run before any mutant if the app
+  registers it at boot, on any Rails version. If a test opens it later, each
+  mutant whose tests open it scores `error`, also with one worker. A
+  connection in memory is private to each process and is not refused.
   Before, such a pool stayed on a base file every worker shares. The way out:
   declare the file in `config/database.yml` and connect with
-  `establish_connection(:name)`. On a PostgreSQL or MySQL primary nothing in
+  `establish_connection(:name)`; for a `file:` primary, use a plain path. On a PostgreSQL or MySQL primary nothing in
   this entry applies: each worker copies the primary only, and the rules of
   #337 cover such a connection. Limits (#626): the run also refuses an
   inline SQLite connection that one worker could run safely; the lock also

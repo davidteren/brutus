@@ -520,7 +520,7 @@ class DaemonWorkerDbTest < Minitest::Test
           sleep 0.01
         end
         cause = uri ? "uses a SQLite file: URI" : "uses an inline SQLite database #{database.inspect}"
-        assert_includes diagnostics.string, "[daemon-child] RuntimeError: primary #{cause}"
+        assert_includes diagnostics.string, "[daemon-child] RuntimeError: LateInlineRecord #{cause}"
         assert_includes diagnostics.string, "config/database.yml"
         assert_includes diagnostics.string, "establish_connection(:name)"
       end

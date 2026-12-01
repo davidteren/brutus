@@ -360,8 +360,11 @@ module Mutineer
       return unless copies_every_sqlite_file?
 
       @sqlite_database_locks ||= {}
-      files = test_configs.select { |config| sqlite_file_config?(config) }.map { |config| sqlite_file(config) }.uniq
-      (files - [primary]).each do |file|
+      files = test_configs.select { |config| sqlite_file_config?(config) }.map { |config| sqlite_file(config) }
+      # One lock per physical file, as route_sqlite_configs groups them.
+      primary_identity = database_file_identity(primary)
+      files = files.uniq { |file| database_file_identity(file) }.reject { |file| database_file_identity(file) == primary_identity }
+      files.each do |file|
         lock = (@sqlite_database_locks[file] ||= File.open("#{file}#{SQLITE_LOCK_SUFFIX}", File::RDONLY | File::CREAT, 0o644))
         next if lock.flock((shared ? File::LOCK_SH : File::LOCK_EX) | File::LOCK_NB)
 
@@ -512,6 +515,7 @@ module Mutineer
     # @return [Boolean]
     def self.refused_sqlite_pool?(config)
       return false unless sqlite_adapter?(current_adapter) && sqlite_adapter?(config.adapter.to_s)
+      return false if private_database?(config)
 
       config.database.to_s.start_with?("file:") || !test_configs.include?(config)
     end
@@ -849,6 +853,8 @@ module Mutineer
     def self.verify_routing!(routed, kept)
       all_pools.each do |pool|
         config = pool.db_config
+        # In memory: private to each process, so no worker shares it.
+        next if private_database?(config)
         if sqlite_adapter?(config.adapter.to_s) && config.database.to_s.start_with?("file:")
           raise "#{pool_owner(pool)} uses a SQLite file: URI, which cannot be copied per worker. " \
                 "Declare a plain database file path in config/database.yml and use its name in establish_connection(:name)."
@@ -1003,6 +1009,9 @@ module Mutineer
       used = pools.select(&:connected?) | (@sql_pools&.keys || [])
       used.filter_map do |pool|
         config = pool.db_config
+        # A file this fork copied (a replica on its own file) is its own (#332).
+        next if sqlite_file_config?(config) && copied.include?(database_file_identity(sqlite_file(config)))
+
         shared_names.include?(config.name) ? config.name : owners[pool_owner(pool)] || by_database[shared_key.call(config)]
       end.uniq
     end

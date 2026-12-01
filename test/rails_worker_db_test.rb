@@ -996,6 +996,13 @@ class RailsWorkerDbTest < Minitest::Test
         pools.replace([routed, shared, pool.new(SqliteConfig.new("inline", "file:/tmp/inline.sqlite3", "sqlite3"), 0, nil, "UriRecord")])
         error = assert_raises(RuntimeError) { db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3]) }
         assert_includes error.message, "UriRecord uses a SQLite file: URI"
+
+        # A database in memory is private to each process: never refused.
+        memory = [":memory:", "file::memory:", "file:x?mode=memory", ""].map do |name|
+          pool.new(SqliteConfig.new("primary", name, "sqlite3"), 0, nil, "MemRecord")
+        end
+        pools.replace([routed, shared, *memory])
+        db.verify_routing!(%w[/app/test-0.sqlite3], %w[/app/queue.sqlite3])
       end
     end
   ensure
@@ -1033,6 +1040,14 @@ class RailsWorkerDbTest < Minitest::Test
       fake.pools << fake.pool("primary_replica", "storage/test_replica.sqlite3", "ActiveRecord::Base",
                               connected: true)
       assert_equal %w[queue], db.touched_shared_databases(%w[queue])
+
+      # #332: a replica on its own file is copied per worker (and connected by
+      # the routing check), so its copy is the worker's own, not a shared use.
+      fake.pools.find { |p| p.db_config.name == "queue" }.connected = false
+      replica = fake.pools.find { |p| p.db_config.name == "queue_replica" }
+      replica.db_config.database = "storage/queue_replica-1.sqlite3"
+      db.instance_variable_set(:@routing, [[File.expand_path("storage/queue_replica-1.sqlite3")], []])
+      assert_empty db.touched_shared_databases(%w[queue])
     end
   end
 
@@ -1126,6 +1141,8 @@ class RailsWorkerDbTest < Minitest::Test
 
       fake.pools << fake.pool("uri", "file:storage/uri.sqlite3", "UriRecord", connected: false, declared: false)
       assert_empty db.unrouted_pools, "a file: name is refused too"
+      refute db.refused_sqlite_pool?(fake.pool("mem", ":memory:", "MemRecord", connected: false, declared: false).db_config),
+             "a database in memory is private, not refused"
 
       fake.pools << fake.pool("pg", "inline_pg", "PgRecord", connected: false, declared: false, adapter: "postgresql")
       assert_equal ["PgRecord (inline_pg)"], db.unrouted_pools, "no worker copies a server database"
