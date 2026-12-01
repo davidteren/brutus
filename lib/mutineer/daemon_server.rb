@@ -338,9 +338,12 @@ module Mutineer
         used = @worker_db.touched_outside_databases
         return if used.empty?
 
+        # ActiveRecord::Base off its copy is a `connects_to` a test loaded (#621).
+        primary = used.any? { |label| label.start_with?("ActiveRecord::Base ") }
         raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
-              "The result of this mutant is not reliable, so it scores error. Run with --jobs 1, " \
-              "or see https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
+              "The result of this mutant is not reliable, so it scores error. Run with --jobs 1" \
+              "#{", or turn on eager load in the test environment to run in parallel (#621)" if primary}. " \
+              "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
       end
 
       # Run {RailsWorkerDb.provision} and report success or the cause. A failure

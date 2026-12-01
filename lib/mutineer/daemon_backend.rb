@@ -256,7 +256,8 @@ module Mutineer
         if worker_count > 1
           warn "[mutineer] this app has database connections that a worker cannot point at its own copy: " \
                "#{unrouted.join(", ")}. Parallel workers would share them, so Mutineer runs one worker. " \
-               "Pass --jobs 1 to stop this message. " \
+               "Pass --jobs 1 to stop this message. If your tests never use that connection, declare it in " \
+               "config/database.yml and list it in shared_databases to run in parallel. " \
                "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
         end
         return 1

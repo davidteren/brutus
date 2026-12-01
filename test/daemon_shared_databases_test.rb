@@ -171,6 +171,19 @@ class DaemonSharedDatabasesTest < Minitest::Test
     end
   end
 
+  # Only ActiveRecord::Base off its copy (a connects_to a test loaded, #621)
+  # gets the eager-load hint: eager load makes another class run one worker.
+  def test_the_eager_load_hint_names_only_the_primary_class_case
+    daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
+    daemon.instance_variable_set(:@parallel, true)
+    FakeWorkerDb.watch_sql
+    FakeWorkerDb.outside = ["ActiveRecord::Base (storage/test.sqlite3)"]
+    assert_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "eager load"
+
+    FakeWorkerDb.outside = ["InlineRecord (storage/inline.sqlite3)"]
+    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "eager load"
+  end
+
   def test_a_used_shared_database_raises_so_the_mutant_scores_error
     daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
     FakeWorkerDb.watch_sql
