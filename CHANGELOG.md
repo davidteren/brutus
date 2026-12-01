@@ -38,6 +38,7 @@ All notable changes to this project are documented here. The format is based on
   A saved report can now tell a narrowed `--since` run from a full one, so a tool does not compare its score with a full run's.
   It is `false` in every other run, also when the setting is on and has no effect, and for `--test-command`. The dry-run document does not have it.
   `schema_version` is now `1.12`.
+  That is the number 1.11.0 reports. 2.0 reports `2.0` and has this key.
 
 ### Changed
 
