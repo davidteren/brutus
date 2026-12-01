@@ -494,13 +494,17 @@ module Mutineer
 
     # True when `ActiveRecord::Base` is no longer on the database
     # {after_fork} routed it to: a `connects_to` ran in this fork (#621). A
-    # replica pool of the primary class does not move it.
+    # replica pool of the primary class does not move it. It only picks the
+    # hint text, so a failed lookup (a test removed the connection) is false
+    # and the cause of the error stays the outside-database one.
     #
     # @return [Boolean]
     def self.primary_moved?
       return false unless available? && @own_database
 
       database_key(primary_db_config) != @own_database
+    rescue StandardError
+      false
     end
 
     # True for a SQLite database that each process opens on its own: in

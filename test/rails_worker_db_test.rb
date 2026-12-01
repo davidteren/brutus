@@ -755,6 +755,9 @@ class RailsWorkerDbTest < Minitest::Test
       assert_equal ["ActiveRecord::Base (storage/test.sqlite3)"], db.touched_outside_databases
 
       assert db.primary_moved?, "the primary class is off its copy (#621)"
+      db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
+      refute db.primary_moved?, "a primary class still on its own database has not moved"
+      db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
 
       fake.pools[0] = worker
       assert_empty db.touched_outside_databases, "the pool on the worker file is the worker's own"
