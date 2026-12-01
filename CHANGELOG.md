@@ -57,7 +57,9 @@ All notable changes to this project are documented here. The format is based on
   `shared_databases` did since #385; the clean check still runs it. One app
   can meet either rule: a class loaded at boot (for example with eager load,
   which Rails turns on when `CI` is set) gives one worker, and the same
-  class loaded lazily gives `error`. The way out is
+  class loaded lazily gives `error` (since #621, a class that uses the
+  primary's own config entry with `connects_to` reads the worker copy
+  instead). The way out is
   `--jobs 1`. With `--threshold`, an affected run can exit 1 where 1.x
   exited 0. Limits: a database reached without Active Record is not seen
   (#616); one worker runs no check (#617); a second PostgreSQL or MySQL
