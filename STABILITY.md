@@ -74,6 +74,7 @@ It is a file key with no flag.
 Parallel workers with it need Rails 7.1 or later.
 On Rails 7.0, every parallel mutant scores `error`.
 Listing the primary database exits 2.
+From 2.0, a parallel worker also scores a mutant `error` when its tests used any other database than the worker's copy (#337).
 
 `tests` is new in 1.9.0. An older version warns that the key is unknown and ignores it.
 
@@ -162,6 +163,12 @@ Where it prints no warning, the item says documented only.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581).
+- **Parallel workers check every database their tests used.** Documented only.
+  In 1.x a parallel `--daemon` worker checks only the databases in `shared_databases`.
+  A connection that is not in `config/database.yml`, or a second class on the primary database, can then give a false verdict.
+  In 2.0 such a connection, open when the app has booted, gives one worker with a warning.
+  The same connection first used in a test scores that mutant `error` (#337).
+  With `--threshold`, that run can exit 1 where 1.x exited 0.
 
 ## Release rhythm
 

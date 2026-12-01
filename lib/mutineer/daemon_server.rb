@@ -32,7 +32,10 @@ module Mutineer
   #
   # Protocol (one JSON object per line, both directions):
   #   boot in  : {"cmd":"boot","project_root":"...","boot":"config/environment","require_paths":[...],
-  #               "load_paths":["test"],"framework":"minitest","rails":true,"verbose":false,"db_role":"worker"}
+  #               "load_paths":["test"],"framework":"minitest","rails":true,"verbose":false,"db_role":"worker",
+  #               "parallel":true}
+  #              ("parallel" is true for each worker daemon of a run with more than
+  #               one worker: its mutant forks check the databases their tests used, #337)
   #              (db_role: "prepare" copies databases on the provision command, "worker"
   #               takes the shared lock, "solo" provisions one slot at boot (#416),
   #               absent provisions "slots" at boot)
@@ -41,7 +44,8 @@ module Mutineer
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
   #               baseline, which the cache does not count as changed files, #595)
-  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary"}}
+  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","unrouted":[]}}
+  #              ("unrouted" labels each registered pool that a worker cannot point at its own copy, #337)
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
   #              (or {"ready":false,"error":"..."} then exit)
   #   provision: {"cmd":"provision","slots":N} -> {"ok":true} or {"ok":false,"error":"..."}
@@ -248,8 +252,10 @@ module Mutineer
       # copy) raises, so the boot fails: a daemon with routing off would run
       # mutants against the app's own test database (#416).
       def setup_worker_db(cfg)
-        # Only a parallel worker daemon gets these names (DaemonBackend.boot_config).
+        # Every worker daemon of a parallel run gets `parallel`, and gets the
+        # shared names when the config has them (DaemonBackend.boot_config).
         @shared_databases = Array(cfg["shared_databases"]).map(&:to_s)
+        @parallel = cfg["parallel"] ? true : false
         # Each SQLite slot is seeded once, on first use (not every mutant fork).
         # Postgres and MySQL slots are copied at provision time, so this flag is unused there.
         @slot_ready = {}
@@ -287,7 +293,7 @@ module Mutineer
       def databases
         return nil unless @worker_db
 
-        @worker_db.database_names
+        @worker_db.database_names.merge("unrouted" => @worker_db.unrouted_pools)
       rescue StandardError => e
         { "error" => describe_error(e), "primary" => primary_database_name }
       end
@@ -315,6 +321,26 @@ module Mutineer
 
         raise "shared database used during a parallel run: #{used.join(", ")}. " \
               "Remove it from shared_databases, or see https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
+      end
+
+      # Raise when a test in this parallel fork used a pool that is not on
+      # the worker's own database (#337): an inline `establish_connection`, a
+      # second class on the primary, or a replica read outside a transaction.
+      # Another worker may write that database, so the mutant is scored
+      # `error`. One worker runs no check (shortcut: a pool that passes by the
+      # copy at one worker is not seen, #617).
+      #
+      # @return [void]
+      # @raise [RuntimeError] when such a pool was used.
+      def check_outside_databases!
+        return unless @worker_db && @parallel
+
+        used = @worker_db.touched_outside_databases
+        return if used.empty?
+
+        raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
+              "The result of this mutant is not reliable, so it scores error. Run with --jobs 1, " \
+              "or see https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
       end
 
       # Run {RailsWorkerDb.provision} and report success or the cause. A failure
@@ -437,12 +463,13 @@ module Mutineer
               forget_load_reach(loaded["reach_path"], loaded["reach_key"])
               # A parallel worker records each pool that runs SQL, so a test
               # that closes its shared connection is still caught below.
-              if @worker_db && @shared_databases&.any?
+              if @worker_db && @parallel
                 @worker_db.skip_schema_check!
                 @worker_db.watch_sql
               end
               result = run_tests(Array(req["tests"]))
               check_shared_databases!
+              check_outside_databases!
               result
             rescue Exception => e # rubocop:disable Lint/RescueException
               @errio.puts("[daemon-child] #{describe_error(e)}")
@@ -459,7 +486,8 @@ module Mutineer
         # (killed/survived). Timeout can interrupt mid-copy; error can be a
         # routing failure or a database error inside a test (#296). Both leave
         # the slot unready so the next fork seeds again. A shared-database
-        # error (check_shared_databases!) also exits 2, so it seeds again too:
+        # error (check_shared_databases!) or an outside-database error
+        # (check_outside_databases!) also exits 2, so it seeds again too:
         # the exit code cannot tell it from a routing failure. That costs only
         # time, in a run where that check then fails every mutant.
         @slot_ready[worker] = true if first_use && %w[killed survived].include?(verdict)

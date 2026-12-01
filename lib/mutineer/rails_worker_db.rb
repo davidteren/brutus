@@ -416,6 +416,73 @@ module Mutineer
       { "names" => names, "primary" => primary_database_name }
     end
 
+    # Labels of the registered pools that a worker cannot point at its own
+    # copy (#337): a pool of another class whose database is the primary's
+    # (a second class on the primary config), or is no declared test
+    # database (an inline `establish_connection` hash or URL). The label is
+    # `<class> (<database>)`: never a URL, a host or a password. A pool of
+    # `ActiveRecord::Base` in another role is not listed: a replica of the
+    # primary is not used in a transactional test, and
+    # {touched_outside_databases} scores a fork that used one.
+    #
+    # No rescue: the daemon reports a failure, and the tool then keeps one worker.
+    #
+    # @return [Array<String>]
+    def self.unrouted_pools
+      primary = database_key(primary_db_config)
+      declared = test_configs.map { |config| database_key(config) }
+      all_pools.filter_map do |pool|
+        next if pool_owner(pool) == "ActiveRecord::Base"
+
+        key = database_key(pool.db_config)
+        "#{pool_owner(pool)} (#{pool.db_config.database})" if key == primary || !declared.include?(key)
+      end.uniq
+    end
+
+    # Every registered pool, in every role. Rails 7.0 lists every pool for a
+    # nil role and reads `:all` as a role name.
+    #
+    # @return [Array<ActiveRecord::ConnectionAdapters::ConnectionPool>]
+    def self.all_pools
+      role = ActiveRecord.version < Gem::Version.new("7.1") ? nil : :all
+      ActiveRecord::Base.connection_handler.connection_pool_list(role)
+    end
+
+    # What a config connects to: the adapter and the database, with a plain
+    # SQLite file as its absolute path. Compared by value, because
+    # `establish_connection` with a hash gives the pool a new config object.
+    # shortcut: the host and the port are not compared, #617.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Array(String, String)]
+    def self.database_key(config)
+      database = sqlite_file_config?(config) ? sqlite_file(config) : config.database.to_s
+      [config.adapter.to_s, database]
+    end
+
+    # Labels of the pools this fork used that are not on its own worker
+    # database (#337). Run in a parallel fork after its tests. The own
+    # database is the one {after_fork} routed `ActiveRecord::Base` to, so a
+    # test that later points that class at the base database is still seen.
+    # A pool counts as used when it is still connected, or when it ran SQL
+    # since {watch_sql}. Same label as {unrouted_pools}.
+    #
+    # No rescue: a failed check must raise (scored `error`), never read as clean.
+    # shortcut: a connection made outside Active Record (a raw driver) is not
+    # seen, #616.
+    #
+    # @return [Array<String>]
+    def self.touched_outside_databases
+      return [] unless available?
+
+      own = @own_database || database_key(primary_db_config)
+      used = all_pools.select(&:connected?) | (@sql_pools&.keys || [])
+      used.filter_map do |pool|
+        config = pool.db_config
+        "#{pool_owner(pool)} (#{config.database})" unless database_key(config) == own
+      end.uniq
+    end
+
     # The config name each worker copies: the one `ActiveRecord::Base` uses.
     #
     # @return [String]
@@ -441,7 +508,9 @@ module Mutineer
 
     # Child-side (after fork): route this process's ActiveRecord at the worker's
     # own database and confirm it is reachable, so a routing failure reads as
-    # `error` rather than a false verdict.
+    # `error` rather than a false verdict. It then records that database, so
+    # {touched_outside_databases} still knows it when a test later connects
+    # `ActiveRecord::Base` somewhere else.
     #
     # SQLite with `seed: true` copies the base file first, then loads `schema.rb`
     # only when the copy differs from that file. Postgres and MySQL ignore `seed`
@@ -459,6 +528,7 @@ module Mutineer
       if postgres_adapter?(current_adapter) || mysql_adapter?(current_adapter)
         connect(worker)
         verify_connection!
+        @own_database = database_key(primary_db_config)
         return
       end
 
@@ -468,6 +538,7 @@ module Mutineer
       seed_from(base) if seed
       load_schema(schema_path) if schema_path && !schema_current?(schema_path)
       verify_connection!
+      @own_database = database_key(primary_db_config)
     end
 
     # Copy the base test database file into the worker database this fork is
@@ -595,13 +666,18 @@ module Mutineer
     end
 
     # The class a pool belongs to, by name. `connects_to` registers a class's
-    # writer and replica pools under it. Rails 8 keeps it in a descriptor.
+    # writer and replica pools under it. Rails 8 keeps it in a descriptor,
+    # Rails 7.1 and 7.2 in `connection_name`, Rails 7.0 in
+    # `connection_specification_name`.
     #
     # @param pool [ActiveRecord::ConnectionAdapters::ConnectionPool]
     # @return [String]
     def self.pool_owner(pool)
       config = pool.pool_config
-      config.respond_to?(:connection_descriptor) ? config.connection_descriptor.name : config.connection_name
+      return config.connection_descriptor.name if config.respond_to?(:connection_descriptor)
+      return config.connection_name if config.respond_to?(:connection_name)
+
+      config.connection_specification_name # Rails 7.0
     end
 
     # The Ruby schema file a SQLite worker loads over an out-of-date copy, as

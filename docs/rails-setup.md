@@ -141,7 +141,7 @@ RAILS_ENV=test bundle exec mutineer run \
 | Shared boot | Boots once, then forks per mutant. |
 | Mutant run | Stops at the first failing test, as the in-process run does. |
 | Coverage | Runs only covering tests. Uncovered lines receive `no_coverage`, keeping scores comparable with in-process `--rails`. If coverage is unavailable, each mutant runs the full test set and the score is not comparable. |
-| Worker databases | Separate databases prevent fixture interference. Only single-database apps run in parallel; more than one database forces one worker, unless `shared_databases` lists the other ones ([More than one database](#more-than-one-database)). Initial copies include rows written during boot by initializers or `require:` files. |
+| Worker databases | Separate databases prevent fixture interference. Only single-database apps run in parallel; more than one database forces one worker, unless `shared_databases` lists the other ones ([More than one database](#more-than-one-database)). A connection that is not in `config/database.yml` also forces one worker. Initial copies include rows written during boot by initializers or `require:` files. |
 | Load paths | Does not pass `RUBYOPT` or `RUBYLIB` to the app, so a `-I` path set there is missing. Set `load_path:` or `-I DIR` instead; see [Extra load paths](#extra-load-paths). When you set `RUBYLIB`, or a `RUBYOPT` with `-I`, a mutant that errors on a missing file says so in the JSON report's `no_verdict[].details`. The coverage build and the clean check add the same note to their message when they fail that way. So does the first `coverage skipped for <file>` warning for a test file that could not load a file ([#537](https://github.com/davidteren/mutineer/issues/537)). `--verbose` adds the full message and the first backtrace frame. |
 | Backend choice | Requires `--rails` or `--boot`. Cannot combine with `--test-command`. |
 
@@ -169,7 +169,7 @@ Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minite
 | MySQL 8 | Creates `<base>-mutineer-<N>`, shortened to fit 64 bytes. Loads `schema.rb` or `structure.sql`, then copies rows before workers start. |
 | MySQL recovery | Does not recopy after an error or timeout. The exception is a run whose first daemon did not boot: when its one worker daemon respawns, it copies again. Databases remain after the run; the next run drops and rebuilds them. |
 | MySQL cleanup | Run ``DROP DATABASE `myapp_test-mutineer-0`;``. MySQL requires backticks around the name. |
-| `:memory:` | Not supported by `--daemon`. |
+| `:memory:` | Not supported by `--daemon`. Each mutant scores `error`, because no worker can route to a copy. |
 | Concurrent runs | A second `--rails --daemon` run on the same test database stops with `another Mutineer run is using <base>`. This covers PostgreSQL, MySQL, and file-backed SQLite databases, including a `file:` URI that names a disk file. A memory URI takes no lock. A one-worker run keeps its first daemon, and that daemon's lock, until the run ends, unless that daemon dies (see "First daemon dies mid-run" below). When the first daemon fails to boot with an error, the run's one worker daemon takes the lock itself, and the run copies its worker database as a normal run does. Such a run prints `daemon coverage map unavailable` first. When another run holds the lock, it stops with `mutineer: daemon failed to boot under the app bundle: RuntimeError: another Mutineer run is using <base>` and exit 1. A boot timeout of the first daemon stops the run instead, with no fallback. A `--boot` run without `--rails` routes no database and takes no lock. |
 
 The run lock does not cover every case. Each limit below is tracked in #416.
@@ -221,7 +221,20 @@ There, set `boot:` to a file at the project root that adds the path and then boo
 
 Each worker copies only the primary database, the one `ActiveRecord::Base` uses.
 An app with a second test database therefore runs one worker.
+A copy of a second PostgreSQL or MySQL database for each worker is tracked in #618.
 A database with `database_tasks: false` counts too. A replica does not.
+
+| Your test setup | What Mutineer does |
+| --- | --- |
+| One database | Each worker gets its own copy. |
+| A second database in `config/database.yml` | One worker, unless `shared_databases` lists it. |
+| A connection that is not from `config/database.yml`, open when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
+| A second class connected to the primary database | One worker. The warning names the class. |
+| Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. |
+| A database reached without Active Record | Not seen (#616). |
+
+A named config in `config/database.yml` does not give a parallel run by itself.
+It counts as a second database, so the run uses one worker, unless `shared_databases` lists it.
 If your tests never use the other databases, list them in `.mutineer.yml`:
 
 ```yaml
@@ -236,8 +249,22 @@ The mutant scores `error` when a pool for a shared database is still connected a
 A connected pool counts even when a test did not open it, for example a pool connected at boot or in `setup`.
 A replica of a shared database counts as that database.
 An `error` is never a false kill or survive, and it leaves the score.
-The check does not see a database reached without Active Record, such as a raw driver connection.
+The check does not see a database reached without Active Record, such as a raw driver connection (#616).
 One worker shares nothing, so it skips the check.
+
+A parallel worker also checks, after each mutant, every connection pool its tests used.
+The mutant scores `error` when a used pool is on any database other than the worker's own copy.
+That covers an inline `establish_connection` hash or URL, a second class connected to the primary, and a replica of the primary read outside a transaction.
+The cause reads `a test used a database that parallel workers share: <class> (<database>)`, and it names `--jobs 1` as the way out.
+It shows in the JSON report under `no_verdict` and on stderr.
+
+One app can meet either rule. It depends on when the class with that connection is loaded.
+A class loaded when the app boots gives one worker and one warning.
+The same class, first loaded by a test, gives `error` for each parallel mutant.
+Rails 7.1 and later generate `config.eager_load = ENV["CI"].present?` for the test environment, so the outcome can differ between CI and your machine.
+
+With one worker, Mutineer runs no database check.
+`ActiveRecord::Base` then uses the worker copy, but such a connection still reads the base test database (#617).
 
 | Case | Result |
 | --- | --- |
