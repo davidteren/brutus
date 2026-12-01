@@ -1,0 +1,37 @@
+lib/mutineer/project.rb
+  s_86a462b1b4a1b2::t_77c92938a7c820 72
+  s_86a462b1b4a1b2::t_16d1840092a26d 73-74
+  s_e15568848ce66d::t_0f511495e33e56 77,91-92,260-261
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_86a462b1b4a1b2::t_fd468da9d6dd12 16
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_8fde73347743c0 105
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_6ba6498966016d 193,195
+test/project_test.rb
+  s_86a462b1b4a1b2::t_d0f654ae68c98a 1916-1918
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25e709ce177f9f28d043c41e8810a0b0739f1314",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_e15568848ce66d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a5f8c0ac21bf71f5b",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
