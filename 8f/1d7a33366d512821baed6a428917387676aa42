@@ -1,0 +1,25 @@
+lib/mutineer/daemon_backend.rb
+  s_86a462b1b4a1b2::t_4b1cc568c1498c 259-260
+lib/mutineer/daemon_server.rb
+  s_86a462b1b4a1b2::t_20fac2ac280c1f 341-342,344-346
+test/daemon_backend_contract_test.rb
+  s_86a462b1b4a1b2::t_e2d6baea4f3087 253
+test/daemon_shared_databases_test.rb
+  s_86a462b1b4a1b2::t_0e845a8ebfeef1 174-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f1d7a33366d512821baed6a428917387676aa42",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
