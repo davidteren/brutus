@@ -166,10 +166,10 @@ Where it prints no warning, the item says documented only.
 - **Parallel workers check every database their tests used.** Documented only.
   In 1.x a parallel `--rails --daemon` worker checks only the databases in `shared_databases`.
   A connection that is not in `config/database.yml`, or a second class on the primary database, can then give a false verdict.
-  A `--daemon --boot` run without `--rails` routes no database and runs no check, in 1.x and 2.0 (#625).
   In 2.0 such a connection, registered when the app has booted, gives one worker with a warning.
   The same connection first used in a test scores that mutant `error` (#337).
   With `--threshold`, that run can exit 1 where 1.x exited 0.
+  A `--daemon --boot` run without `--rails` routes no database and runs no check, in 1.x and 2.0 (#625).
 
 ## Release rhythm
 
