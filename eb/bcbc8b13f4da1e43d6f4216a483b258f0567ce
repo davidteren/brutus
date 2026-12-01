@@ -1,0 +1,43 @@
+.expectation-fit/decisions/daemon-and-worker-databases.md
+  s_86a462b1b4a1b2::t_026aecc0e71e8c 6,21
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_8252e635496179 46-47,70-96
+README.md
+  s_86a462b1b4a1b2::t_2d450652f8fd9b 100,107-109
+STABILITY.md
+  s_86a462b1b4a1b2::t_cfdc261651d230 173-178
+docs/cli.md
+  s_86a462b1b4a1b2::t_b721bff0827ee6 120
+docs/rails-setup.md
+  s_86a462b1b4a1b2::t_ef166859f585e3 173,222,225,230-231,236-237,240,247-251,257-258,281,293,311
+docs/rails.html
+  s_86a462b1b4a1b2::t_7177c9621adfe9 157,160
+docs/rails.md
+  s_86a462b1b4a1b2::t_ff353d82d52b93 179,185-186
+lib/mutineer/rails_worker_db.rb
+  s_86a462b1b4a1b2::t_07b02f5fa09bb9 340-341,345-371,423,437,452,456-464,473-475,488,495-518,559,564-565,662,674-675,684-685,850,853,857,997,1000,1006,1667,1677-1679
+test/daemon_isolation_test.rb
+  s_86a462b1b4a1b2::t_655e0501feebae 52-53,56-57,75,79-80,84,95-96,151-174
+test/daemon_worker_db_test.rb
+  s_86a462b1b4a1b2::t_6919607165777b 708-736,959,971
+test/rails_dogfood_daemon_test.rb
+  s_86a462b1b4a1b2::t_525bc879cdeafb 73-74
+test/rails_worker_db_test.rb
+  s_86a462b1b4a1b2::t_61c3973594424f 444-445,896-899,902-919,925-926,929,937-940,949,982,987,993,996,998,1115-1118,1122-1131,1137-1138,1143-1146,1183-1205,1972,1979-2053,2058,2068,2082,2096-2113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ebbcbc8b13f4da1e43d6f4216a483b258f0567ce",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
