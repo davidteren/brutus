@@ -1896,15 +1896,23 @@ class ProjectTest < Minitest::Test
     end
   end
 
-  # #614, test the rule: a builder write inside a lambda or a block that is
-  # not a builder's may run after the load, so reload does not keep it. A
-  # write at load, also in a class body or a builder's own block, is kept.
-  AFTER_LOAD_WRITES = {
+  # #614, test the rule: a builder write inside a lambda, a block that is
+  # not a builder's, a loop or a retried `begin` can run again, so reload
+  # does not keep it. A write that runs once at load, also in a class body,
+  # a builder's own block or a `begin` with no `retry`, is kept.
+  RERUN_WRITES = {
     "P = Struct.new(:x)\n" => false,
     "class A\n  P = Struct.new(:x)\nend\n" => false,
     "Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend\n" => false,
     "Q = Class.new do\n  P = Data.define(:x)\nend\n" => false,
     "if ENV[\"X\"]\n  P = Struct.new(:x)\nend\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  nil\nend\n" => false,
+    "i = 0\nwhile i < 2\n  P = Struct.new(:x)\n  i += 1\nend\n" => true,
+    "until done?\n  P = Struct.new(:x)\nend\n" => true,
+    "P = Struct.new(:x) while more?\n" => true,
+    "begin\n  P = Struct.new(:x)\nend while more?\n" => true,
+    "for i in 1..2\n  P = Struct.new(:x)\nend\n" => true,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  retry if again?\nend\n" => true,
     "F = -> { P = Struct.new(:x) }\n" => true,
     "F = -> { P = Struct.new(:x) { def v = x } }\n" => true,
     "F = ->(a) { A::P = Struct.new(:x) }\n" => true,
@@ -1918,13 +1926,13 @@ class ProjectTest < Minitest::Test
     "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true
   }.freeze
 
-  def test_reload_does_not_keep_a_builder_constant_written_after_the_load
-    AFTER_LOAD_WRITES.each do |text, after_load|
+  def test_reload_does_not_keep_a_builder_constant_written_in_code_that_runs_again
+    RERUN_WRITES.each do |text, rerun|
       program = Mutineer::Parser.parse_string(text).value
       names = Mutineer::Project.unkept_constant_names(program)
-      assert_equal after_load, names.include?(:P), text
+      assert_equal rerun, names.include?(:P), text
       kept = Mutineer::JobPlan.keep_live_superclasses(text).match?(/ReloadGuards\.\w+\([^()]*, :P[,)]/)
-      assert_equal !after_load, kept, text
+      assert_equal !rerun, kept, text
     end
   end
 

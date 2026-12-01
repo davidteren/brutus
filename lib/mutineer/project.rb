@@ -51,42 +51,59 @@ module Mutineer
     # The last names of the constants reload must not keep (#528): the names
     # the file writes more than once ({repeated_constant_names}), the names it
     # can change again ({reshaped_constant_names}), and the names it writes in
-    # code that may run after the load ({deferred_constant_names}, #614).
-    # Discovery ({SubjectVisitor}), {rebuilt_names} and the reload text
+    # code that can run again ({rerun_constant_names}, #614). Discovery
+    # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
     def self.unkept_constant_names(program)
-      repeated_constant_names(program) | reshaped_constant_names(program) | deferred_constant_names(program)
+      repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
     end
 
-    # The last names of the constants the file writes inside a lambda, or
-    # inside a block that is not the block of a {builder_call?}, at any depth
-    # (#614). Such a write may run after the load, once on each call, and
-    # builds a new class each time. A kept class would make each call after
-    # the first return the first class, a silent false kill. It fails closed:
-    # a block that runs while the file loads (`each`, `tap`) counts too, and
-    # its write keeps its text (#575). A builder's own block runs while the
-    # file loads, unless it is inside such a block. None of the 858 kept
-    # constants in 47,291 gem files is in such a block. Part of
-    # {unkept_constant_names}.
+    # The nodes whose children can run more than once in one pass:
+    # {rerun_constant_names} counts a write in them.
+    LOOPS = [Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
+
+    # The last names of the constants the file writes in code that can run
+    # again, at any depth (#614): inside a lambda, a block that is not the
+    # block of a {builder_call?}, a `while`, `until` or `for` loop, or a
+    # `begin` whose `rescue` has a `retry`. Such a write may run after the
+    # load, once on each call, or more than once in one load, and builds a
+    # new class each time. A kept class would make each run after the first
+    # return the first class, a silent false kill. It fails closed: a block
+    # that runs once while the file loads (`tap`) counts too, and its write
+    # keeps its text (#575). A builder's own block runs once with its call.
+    # None of the 858 kept constants of the gem corpus is in such code. A
+    # class statement's superclass in such code is still kept (#620). Part
+    # of {unkept_constant_names}.
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
-    def self.deferred_constant_names(program)
+    def self.rerun_constant_names(program)
       names = Set.new
       nodes = [[program, false]]
       while (entry = nodes.pop)
-        node, after_load = entry
-        names << defined_constant_name(node) if after_load && CONSTANT_WRITES.any? { |type| node.is_a?(type) }
+        node, rerun = entry
+        names << defined_constant_name(node) if rerun && CONSTANT_WRITES.any? { |type| node.is_a?(type) }
+        again = LOOPS.any? { |type| node.is_a?(type) } ||
+                (node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil? && retries?(node.rescue_clause))
         node.compact_child_nodes.each do |child|
-          later = after_load || child.is_a?(Prism::LambdaNode) || (child.is_a?(Prism::BlockNode) && !builder_call?(node))
+          later = rerun || again || child.is_a?(Prism::LambdaNode) ||
+                  (child.is_a?(Prism::BlockNode) && !builder_call?(node))
           nodes << [child, later]
         end
       end
       names
+    end
+
+    # Whether `node` holds a `retry`, at any depth.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.retries?(node)
+      node.is_a?(Prism::RetryNode) || node.compact_child_nodes.any? { |child| retries?(child) }
     end
 
     # The calls on a constant that leave its class as it is, so a file may
