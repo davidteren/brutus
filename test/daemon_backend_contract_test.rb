@@ -168,6 +168,16 @@ class DaemonBackendContractTest < Minitest::Test
     assert_empty Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:shared_databases]
   end
 
+  # Each worker daemon of a parallel run checks the databases its tests used
+  # (#337). Every other daemon is told it is not parallel.
+  def test_boot_config_tells_only_parallel_workers_they_are_parallel
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+
+    assert_equal true, Mutineer::DaemonBackend.boot_config(config, [], parallel: true)[:parallel]
+    assert_equal false, Mutineer::DaemonBackend.boot_config(config, [])[:parallel]
+    assert_equal false, Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:parallel]
+  end
+
   # #595: the report and the baseline reach the daemon's coverage map, so its
   # cache does not count them as changed project files. Both resolve against
   # the working directory, as Reporter and Baseline read them.
@@ -197,7 +207,7 @@ class DaemonBackendContractTest < Minitest::Test
 
     assert_equal 1, count
     assert_includes err, "this app has 2 databases; Mutineer runs one worker. Parallel runs support one database."
-    assert_includes err, "under shared_databases: cable."
+    assert_includes err, "under shared_databases (Rails 7.1 or later): cable."
   end
 
   def test_shared_databases_lifts_the_one_worker_limit
@@ -227,6 +237,48 @@ class DaemonBackendContractTest < Minitest::Test
     assert_equal 1, count
     assert_includes err, "shared_databases names no test database: cabel. This app has primary, cable."
     assert_includes err, "this app has 2 databases outside shared_databases; Mutineer runs one worker."
+  end
+
+  # A pool no worker can point at its own copy forces one worker before any
+  # mutant runs, with one warning that names it (#337).
+  def test_an_unrouted_pool_forces_one_worker_and_names_it
+    unrouted = { "names" => %w[primary], "primary" => "primary", "unrouted" => ["InlineRecord (x)"] }
+    count = nil
+    _out, err = capture_io { count = worker_count_for(unrouted, [], 4) }
+
+    assert_equal 1, count
+    assert_equal 1, err.scan("Mutineer runs one worker").size
+    assert_includes err, "a worker cannot point at its own copy: InlineRecord (x)."
+    assert_includes err, "Pass --jobs 1 to stop this message."
+    assert_includes err, "list it in shared_databases (Rails 7.1 or later) to run in parallel."
+
+    _out, err = capture_io { assert_equal 1, worker_count_for(unrouted, [], 1) }
+    assert_empty err, "one worker asked for: nothing to warn about"
+  end
+
+  # A label holds the config's database value. A URL in it keeps its password
+  # out of the warning.
+  def test_the_unrouted_warning_hides_a_password
+    unrouted = { "names" => %w[primary], "primary" => "primary",
+                 "unrouted" => ["InlineRecord (postgres://app:s3cr3t-pass@db.example/inline)"] }
+    _out, err = capture_io { worker_count_for(unrouted, [], 4) }
+
+    refute_includes err, "s3cr3t-pass"
+    assert_includes err, "InlineRecord ("
+  end
+
+  # The rule order: a listed primary still stops the run, and the unrouted
+  # warning comes before the uncopied-database one. A report from an older
+  # daemon with no "unrouted" key counts as none.
+  def test_unrouted_pools_keep_the_rule_order
+    unrouted = TWO_DATABASES.merge("unrouted" => ["InlineRecord (x)"])
+    assert_raises(Mutineer::ConfigError) { worker_count_for(unrouted, %w[primary], 4) }
+
+    _out, err = capture_io { assert_equal 1, worker_count_for(unrouted, [], 4) }
+    refute_includes err, "this app has 2 databases", "one warning, the first rule that applies"
+
+    _out, err = capture_io { assert_equal 4, worker_count_for({ "names" => %w[primary], "primary" => "primary" }, [], 4) }
+    assert_empty err
   end
 
   # Each worker copies the primary database. Sharing it would leave the other

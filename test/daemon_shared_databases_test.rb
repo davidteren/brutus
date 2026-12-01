@@ -16,6 +16,8 @@ class DaemonSharedDatabasesTest < Minitest::Test
       attr_accessor :asked
       # @return [Array<String>] names the tripwire reports as used.
       attr_accessor :used
+      # @return [Array<String>] labels the outside check reports as used.
+      attr_accessor :outside
     end
 
     # @return [Hash]
@@ -30,6 +32,17 @@ class DaemonSharedDatabasesTest < Minitest::Test
 
     # @return [String]
     def self.primary_database_name = "primary"
+
+    # @return [Array<String>]
+    def self.unrouted_pools = []
+
+    # @return [Boolean] whether the primary class left its copy (#621).
+    def self.primary_moved? = outside.any? { |label| label.start_with?("ActiveRecord::Base (storage/test.sqlite3)") }
+
+    # @return [Array<String>]
+    def self.touched_outside_databases
+      @watching ? outside : []
+    end
 
     # @return [void]
     def self.watch_sql
@@ -59,19 +72,32 @@ class DaemonSharedDatabasesTest < Minitest::Test
     def self.primary_database_name = primary || raise("no config")
   end
 
+  # The names resolve, and the list of unrouted pools fails.
+  class FailedUnroutedDb
+    # @return [Hash]
+    def self.database_names = { "names" => %w[primary], "primary" => "primary" }
+
+    # @return [String]
+    def self.primary_database_name = "primary"
+
+    # @raise [RuntimeError]
+    def self.unrouted_pools = raise("no handler")
+  end
+
   def setup
     FakeWorkerDb.asked = nil
     FakeWorkerDb.instance_variable_set(:@watching, false)
     FakeWorkerDb.used = []
+    FakeWorkerDb.outside = []
   end
 
   def teardown
-    %i[@worker_db @shared_databases @errio @slot_ready @source_dirs].each { |ivar| daemon.instance_variable_set(ivar, nil) }
+    %i[@worker_db @shared_databases @parallel @errio @slot_ready @source_dirs].each { |ivar| daemon.instance_variable_set(ivar, nil) }
   end
 
   def test_databases_reports_the_adapter_answer_or_nil_without_one
     daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
-    assert_equal({ "names" => %w[primary cable], "primary" => "primary" }, daemon.send(:databases))
+    assert_equal({ "names" => %w[primary cable], "primary" => "primary", "unrouted" => [] }, daemon.send(:databases))
 
     daemon.instance_variable_set(:@worker_db, nil)
     assert_nil daemon.send(:databases)
@@ -88,12 +114,20 @@ class DaemonSharedDatabasesTest < Minitest::Test
     assert_equal({ "error" => "RuntimeError: no pool", "primary" => nil }, daemon.send(:databases))
   end
 
+  # A failed list of unrouted pools gives the error report, so the tool
+  # keeps one worker (#337).
+  def test_a_failed_unrouted_lookup_reports_the_error
+    daemon.instance_variable_set(:@worker_db, FailedUnroutedDb)
+    assert_equal({ "error" => "RuntimeError: no handler", "primary" => "primary" }, daemon.send(:databases))
+  end
+
   # The fork starts the SQL watch before its tests, so the check sees a pool
   # a test closed. The fake reports a use only after watch_sql ran in that
-  # fork. A serial daemon (no names) never watches, so its mutant scores normally.
+  # fork. With no shared names the mutant scores normally.
   def test_a_parallel_fork_watches_sql_before_the_check
     Tempfile.create("daemon_err") do |errio|
       errio.sync = true
+      daemon.instance_variable_set(:@parallel, true)
       daemon.instance_variable_set(:@errio, errio)
       daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
       daemon.instance_variable_set(:@slot_ready, {})
@@ -111,6 +145,46 @@ class DaemonSharedDatabasesTest < Minitest::Test
       assert_equal %w[error survived], verdicts
       assert_includes File.read(errio.path), "shared database used during a parallel run: cable."
     end
+  end
+
+  # A parallel fork whose tests used another database scores error, and the
+  # cause names the pool and the way out. One worker runs no check (#337).
+  def test_a_parallel_fork_that_used_an_outside_database_scores_error
+    Tempfile.create("daemon_err") do |errio|
+      errio.sync = true
+      daemon.instance_variable_set(:@errio, errio)
+      daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
+      daemon.instance_variable_set(:@slot_ready, {})
+      daemon.instance_variable_set(:@source_dirs, [])
+      daemon.instance_variable_set(:@shared_databases, [])
+      FakeWorkerDb.outside = ["InlineRecord (storage/inline.sqlite3)"]
+      verdicts = daemon.stub(:apply_payload, nil) do
+        daemon.stub(:run_tests, 0) do
+          [true, false].map do |parallel|
+            daemon.instance_variable_set(:@parallel, parallel)
+            daemon.send(:run_mutant, "id" => 1, "worker" => 0, "timeout" => 10)["verdict"]
+          end
+        end
+      end
+
+      assert_equal %w[error survived], verdicts
+      log = File.read(errio.path)
+      assert_includes log, "a test used a database that parallel workers share: InlineRecord (storage/inline.sqlite3)."
+      assert_includes log, "Run with --jobs 1"
+    end
+  end
+
+  # Only ActiveRecord::Base off its copy (a connects_to that ran in the fork,
+  # #621) gets the connects_to hint: another class has another cause.
+  def test_the_connects_to_hint_names_only_the_primary_class_case
+    daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
+    daemon.instance_variable_set(:@parallel, true)
+    FakeWorkerDb.watch_sql
+    FakeWorkerDb.outside = ["ActiveRecord::Base (storage/test.sqlite3)"]
+    assert_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
+
+    FakeWorkerDb.outside = ["InlineRecord (storage/inline.sqlite3)"]
+    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
   end
 
   def test_a_used_shared_database_raises_so_the_mutant_scores_error

@@ -222,10 +222,14 @@ module Mutineer
     # copies only the primary database, so a second database forces one worker
     # unless `shared_databases` lists it. Listing the primary is a config error.
     # A failed lookup also forces one worker: a database nobody counted must
-    # never be shared by accident.
+    # never be shared by accident. So does a registered pool that no worker
+    # can point at its own copy ("unrouted", #337). The rules run in this
+    # order: a listed primary, a failed lookup, unrouted pools, unknown
+    # shared names, uncopied databases.
     #
-    # @param databases [Hash, nil] the daemon's report: "names" and "primary",
-    #   or "error" (with "primary" when it resolves). nil when the app has no
+    # @param databases [Hash, nil] the daemon's report: "names", "primary" and
+    #   "unrouted" (labels; a report without the key counts as none), or
+    #   "error" (with "primary" when it resolves). nil when the app has no
     #   worker-DB adapter.
     # @param shared [Array<String>] the `shared_databases` config names.
     # @param worker_count [Integer] the workers requested.
@@ -247,6 +251,20 @@ module Mutineer
         return 1
       end
 
+      unrouted = Array(databases["unrouted"])
+      if unrouted.any?
+        if worker_count > 1
+          # A label holds the config's database value, which can be a URL with a password.
+          warn "[mutineer] this app has database connections that a worker cannot point at its own copy: " \
+               "#{Redaction.text(unrouted.join(", "))}. Parallel workers would share them, so Mutineer runs one worker. " \
+               "Pass --jobs 1 to stop this message. If a connection is not to the primary database and your " \
+               "tests never use it, declare it in config/database.yml and list it in shared_databases " \
+               "(Rails 7.1 or later) to run in parallel. " \
+               "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
+        end
+        return 1
+      end
+
       names = Array(databases["names"])
       unknown = shared - names
       if unknown.any?
@@ -260,7 +278,7 @@ module Mutineer
       outside = shared.empty? ? "" : " outside shared_databases"
       warn "[mutineer] this app has #{unshared.size} databases#{outside}; Mutineer runs one worker. " \
            "Parallel runs support one database. To run in parallel, list each one " \
-           "your tests never use under shared_databases: #{(unshared - [primary]).join(", ")}."
+           "your tests never use under shared_databases (Rails 7.1 or later): #{(unshared - [primary]).join(", ")}."
       1
     end
 
@@ -583,7 +601,8 @@ module Mutineer
     #   daemon did not boot: lock and copy one slot at boot), or nil to pick
     #   from `coverage`.
     # @param parallel [Boolean] whether this daemon is one of several workers.
-    #   Only then does it check `shared_databases` after each mutant.
+    #   Only then does it check, after each mutant, `shared_databases` and
+    #   every other database its tests used (#337).
     # @return [Hash] the boot config shipped to the daemon.
     def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false)
       extra_dirs = JobPlan.extra_load_dirs(config)
@@ -609,6 +628,8 @@ module Mutineer
         # Databases the workers share. A parallel worker fails a mutant whose
         # tests used one. One worker shares nothing, so it gets no names.
         shared_databases: parallel ? config.shared_databases : [],
+        # A parallel worker checks the databases its tests used (#337).
+        parallel: parallel,
         # Coverage narrowing. Only the map-building daemon starts Coverage
         # (before boot); worker daemons boot with it OFF (no wasted
         # instrumentation/memory across every mutant fork). `sources`/`tests` are the

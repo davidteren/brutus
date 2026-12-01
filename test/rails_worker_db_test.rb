@@ -744,28 +744,161 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # The own database wins over the pool's config at check time: a test that
+  # points ActiveRecord::Base back at the base file is a use of another
+  # database, even though that pool is the primary pool.
+  def test_a_primary_pool_moved_off_the_worker_file_is_an_outside_use
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      worker = fake.pool("primary", "storage/test-1.sqlite3", "ActiveRecord::Base", connected: true, declared: false)
+      db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
+      assert_equal ["ActiveRecord::Base (storage/test.sqlite3)"], db.touched_outside_databases
+
+      assert db.primary_moved?, "the primary class is off its copy (#621)"
+      db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
+      refute db.primary_moved?, "a primary class still on its own database has not moved"
+      db.stub(:primary_db_config, -> { raise "no connection" }) do
+        refute db.primary_moved?, "a failed lookup only drops the hint, never replaces the cause"
+      end
+      db.instance_variable_set(:@own_database, db.database_key(worker.db_config))
+
+      fake.pools[0] = worker
+      assert_empty db.touched_outside_databases, "the pool on the worker file is the worker's own"
+    end
+  end
+
+  # A used replica pool of the primary class is an outside use, but it does
+  # not move ActiveRecord::Base, so the error names no #621 cause.
+  def test_a_used_primary_replica_is_outside_but_does_not_move_the_primary
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      fake.pools << fake.pool("primary_replica", "storage/test_replica.sqlite3", "ActiveRecord::Base", connected: true)
+      db.instance_variable_set(:@own_database, db.database_key(fake.configs.first))
+      assert_equal ["ActiveRecord::Base (storage/test_replica.sqlite3)"], db.touched_outside_databases
+      refute db.primary_moved?
+    end
+  end
+
+  # Only the pools of ActiveRecord::Base on a declared database are routed.
+  def test_unrouted_pools_is_empty_for_declared_databases
+    with_fake_pools { |_fake, db| assert_empty db.unrouted_pools }
+  end
+
+  # An inline establish_connection hash names a database no config declares.
+  def test_unrouted_pools_lists_a_pool_on_an_undeclared_database
+    with_fake_pools do |fake, db|
+      fake.pools << fake.pool("inline", "storage/inline.sqlite3", "InlineRecord", connected: false, declared: false)
+      assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+    end
+  end
+
+  # A second class on the primary's database stays on the base file in a
+  # worker. A replica of ActiveRecord::Base is left to the tripwire.
+  def test_unrouted_pools_lists_a_second_class_on_the_primary_only
+    with_fake_pools do |fake, db|
+      fake.pools << fake.pool("primary", "storage/test.sqlite3", "TwinRecord", connected: true)
+      fake.pools << fake.pool("primary_replica", "storage/test.sqlite3", "ActiveRecord::Base", connected: true)
+      assert_equal ["TwinRecord (storage/test.sqlite3)"], db.unrouted_pools
+    end
+  end
+
+  # A replica config counts as declared: a replica pool of a class whose
+  # writer is in shared_databases must not force one worker. A fork that uses
+  # another replica scores error through touched_outside_databases.
+  def test_a_replica_pool_is_not_unrouted_but_is_an_outside_use
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      fake.pools << fake.pool("queue_replica", "storage/queue_replica.sqlite3", "QueueRecord", connected: true)
+      assert_empty db.unrouted_pools
+      assert_equal ["QueueRecord (storage/queue_replica.sqlite3)"], db.touched_outside_databases
+    end
+  end
+
+  # A SQLite database in memory is private to each process, so no two
+  # workers can share it: neither check counts it.
+  def test_a_private_sqlite_database_is_not_counted
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      [":memory:", "file::memory:", "file:x?mode=memory", ""].each_with_index do |name, i|
+        fake.pools << fake.pool("mem#{i}", name, "MemRecord#{i}", connected: true, declared: false)
+      end
+      assert_empty db.unrouted_pools
+      assert_empty db.touched_outside_databases
+    end
+  end
+
+  # Rails 7.0 lists every pool for a nil role and names the class in
+  # connection_specification_name. Without the nil role the inventory lists no
+  # pool, so an unrouted pool goes unseen and the run stays parallel. Without
+  # connection_specification_name the lookup raises, so every 7.0 app gets one worker.
+  def test_unrouted_pools_on_rails_70
+    with_fake_pools(version: "7.0.8") do |fake, db|
+      assert_empty db.unrouted_pools
+      fake.pools << fake.pool("inline", "storage/inline.sqlite3", "InlineRecord", connected: false, declared: false)
+      assert_equal ["InlineRecord (storage/inline.sqlite3)"], db.unrouted_pools
+    end
+  end
+
+  # A pool counts when it is connected after the tests, or ran SQL during
+  # them. A pool that never connected does not.
+  def test_touched_outside_databases_lists_used_pools_on_other_databases
+    with_fake_pools do |fake, db|
+      cable = fake.pools.find { |p| p.db_config.name == "cable" }
+      cable.connected = false
+      assert_empty db.touched_outside_databases, "only the primary pool is connected"
+
+      cable.connected = true
+      assert_equal ["CableRecord (storage/cable.sqlite3)"], db.touched_outside_databases
+
+      cable.connected = false
+      db.instance_variable_set(:@sql_pools, { cable => true })
+      assert_equal ["CableRecord (storage/cable.sqlite3)"], db.touched_outside_databases, "it ran SQL, then disconnected"
+    end
+  end
+
+  # One SQLite file has one key, whatever the path form. One name on two
+  # adapters is two databases.
+  def test_database_key_compares_by_adapter_and_database
+    with_fake_pools do |fake, db|
+      relative = fake.pool("a", "storage/test.sqlite3", "A", connected: false).db_config
+      absolute = fake.pool("b", File.expand_path("storage/test.sqlite3"), "B", connected: false).db_config
+      assert_equal db.database_key(relative), db.database_key(absolute)
+
+      pg = fake.pool("c", "app_test", "C", connected: false, adapter: "postgresql").db_config
+      my = fake.pool("d", "app_test", "D", connected: false, adapter: "mysql2").db_config
+      refute_equal db.database_key(pg), db.database_key(my)
+
+      other_host = fake.pool("e", "app_test", "E", connected: false, adapter: "postgresql", host: "db2").db_config
+      refute_equal db.database_key(pg), db.database_key(other_host), "one name on another server is another database"
+    end
+  end
+
   # Fake Active Record pools for the tripwire tests: primary and cable
-  # connected, queue idle. Yields the fake and RailsWorkerDb.
+  # connected, queue idle. Yields the fake and RailsWorkerDb. A pool with
+  # `declared: false` has no config in config/database.yml.
   def with_fake_pools(version: "7.2.3")
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
-    config = Struct.new(:name, :database) do
+    config = Struct.new(:name, :database, :adapter, :host) do
       def replica? = name.end_with?("_replica")
+      def configuration_hash = { host: host }.compact
     end
-    owner = Struct.new(:connection_name)
+    rails70 = Gem::Version.new(version) < Gem::Version.new("7.1")
+    owner = rails70 ? Struct.new(:connection_specification_name) : Struct.new(:connection_name)
     pool_struct = Struct.new(:db_config, :pool_config, :connected) do
       def connected? = connected
     end
     fake = Struct.new(:pools, :configs).new([], [])
-    fake.define_singleton_method(:pool) do |name, database, klass, connected:|
-      db_config = config.new(name, database)
-      configs << db_config unless configs.any? { |c| c.name == name }
+    fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true, adapter: "sqlite3", host: nil|
+      db_config = config.new(name, database, adapter, host)
+      configs << db_config if declared && configs.none? { |c| c.name == name }
       pool_struct.new(db_config, owner.new(klass), connected)
     end
     fake.pools.push(fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true),
                     fake.pool("cable", "storage/cable.sqlite3", "CableRecord", connected: true),
                     fake.pool("queue", "storage/queue.sqlite3", "QueueRecord", connected: false))
     handler = Object.new
-    handler.define_singleton_method(:connection_pool_list) { |role| role == :all ? fake.pools : [] }
+    # Rails 7.0 reads :all as a role name and lists every pool for nil.
+    handler.define_singleton_method(:connection_pool_list) { |role| role == (rails70 ? nil : :all) ? fake.pools : [] }
     configs = Object.new
     configs.define_singleton_method(:configs_for) { |env_name:, include_hidden:| fake.configs }
     base = Class.new
@@ -777,6 +910,8 @@ class RailsWorkerDbTest < Minitest::Test
     Object.const_set(:ActiveRecord, active_record)
     yield fake, Mutineer::RailsWorkerDb
   ensure
+    Mutineer::RailsWorkerDb.instance_variable_set(:@own_database, nil)
+    Mutineer::RailsWorkerDb.instance_variable_set(:@sql_pools, nil)
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
   end
@@ -962,12 +1097,19 @@ class RailsWorkerDbTest < Minitest::Test
     db.stub(:available?, true) do
       db.stub(:current_adapter, "mysql2") do
         db.stub(:connect, ->(_slot) { seen = db.instance_variable_get(:@lock_connection) }) do
-          db.stub(:verify_connection!, nil) { db.after_fork(0) }
+          db.stub(:verify_connection!, nil) do
+            db.stub(:primary_db_config, :worker_config) do
+              db.stub(:database_key, ->(config) { ["mysql2", config.to_s] }) { db.after_fork(0) }
+            end
+          end
         end
       end
     end
     assert_nil seen
     assert_empty db.instance_variable_get(:@mysql_held_locks)
+    assert_equal %w[mysql2 worker_config], db.instance_variable_get(:@own_database), "after_fork records the routed database"
+  ensure
+    db.instance_variable_set(:@own_database, nil)
   end
 
   def test_mysql_recreate_copies_the_test_database_collation
