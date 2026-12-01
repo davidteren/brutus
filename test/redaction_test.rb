@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/mock"
+require "open3"
 require_relative "test_helper"
 require "mutineer/redaction"
 require "mutineer/coverage_map"
@@ -164,6 +165,37 @@ class RedactionTest < Minitest::Test
 
     assert_equal "auth [REDACTED] failed", redact((+"auth p\xE4ss failed").force_encoding(Encoding::UTF_8), url)
     assert_equal "unrelated text", redact("unrelated text", url)
+  end
+
+  # The decoder replaces URI.decode_www_form_component (#611). It must give
+  # the same result for every shape, with `+` kept as a literal character.
+  def test_percent_decode_matches_uri
+    require "uri"
+    ["p%40ss", "a+b", "%C3%A9t%C3%A9", "p%E4ss", "100%25", "plain", "", "%2b%2B"].each do |raw|
+      expected = URI.decode_www_form_component(raw.gsub("+", "%2B"))
+
+      assert_equal expected, Mutineer::Redaction.percent_decode(raw), raw.inspect
+      assert_equal Encoding::UTF_8, Mutineer::Redaction.percent_decode(raw).encoding
+    end
+    ["%", "%zz", "a%4", "%%41"].each do |raw|
+      assert_raises(ArgumentError, raw.inspect) { URI.decode_www_form_component(raw) }
+      assert_raises(ArgumentError, raw.inspect) { Mutineer::Redaction.percent_decode(raw) }
+    end
+  end
+
+  # `--test-command` loads the copier through RUBYOPT before the app sets up
+  # Bundler. An activated stdlib gem there beats the app's locked version
+  # (`You have already activated uri ...`, #611).
+  def test_the_command_copier_activates_no_gem
+    copier = File.expand_path("../lib/mutineer/command_redact.rb", __dir__)
+    code = "before = Gem.loaded_specs.keys; require #{copier.dump}; " \
+           "print (Gem.loaded_specs.keys - before).join(',')"
+    # Without the test's own Bundler, which has already activated gems.
+    env = ENV.keys.grep(/\A(BUNDLE|RUBYOPT\z|RUBYLIB\z)/).to_h { |key| [key, nil] }
+    out, status = Open3.capture2e(env, RbConfig.ruby, "-e", code)
+
+    assert_predicate status, :success?, out
+    assert_equal "", out
   end
 
   def test_describe_survives_a_non_ascii_class_next_to_a_latin1_message
