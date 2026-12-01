@@ -10,6 +10,9 @@
 # its base database for the primary, `<base>_extra` for an extra one. The
 # layouts are sqlite+server, server+sqlite, server+server and
 # server+sqlite+sqlite. MUTINEER_SECOND_DB stays the switch for two SQLite files.
+#
+# MUTINEER_CONNECTS_TO=replica (#621) adds a `primary_replica` on the SQLite
+# file of the primary, for the reading role of app/models/application_record.rb.
 <% if !ENV["MUTINEER_TOPOLOGY"].to_s.empty? %>
 <%=
   pg = ENV["DB"] == "postgres"
@@ -90,6 +93,19 @@ test:
   <% if ENV["MYSQL_PORT"] && !ENV["MYSQL_PORT"].empty? %>
   port: <%= ENV["MYSQL_PORT"] %>
   <% end %>
+<% elsif ENV["MUTINEER_CONNECTS_TO"] == "replica" %>
+test:
+  primary:
+    adapter: sqlite3
+    database: storage/test.sqlite3
+    pool: 5
+    timeout: 5000
+  primary_replica:
+    adapter: sqlite3
+    database: storage/test.sqlite3
+    pool: 5
+    timeout: 5000
+    replica: true
 <% else %>
 test:
   adapter: sqlite3

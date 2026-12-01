@@ -57,16 +57,15 @@ All notable changes to this project are documented here. The format is based on
   `shared_databases` did since #385; the clean check still runs it. One app
   can meet either rule: a class loaded at boot (for example with eager load,
   which Rails turns on when `CI` is set) gives one worker, and the same
-  class loaded lazily gives `error`. The way out is
+  class loaded lazily gives `error` (since #621, a class that uses the
+  primary's own config entry with `connects_to` reads the worker copy
+  instead). The way out is
   `--jobs 1`. With `--threshold`, an affected run can exit 1 where 1.x
   exited 0. Limits: a database reached without Active Record is not seen
   (#616); one worker runs no check (#617); a second PostgreSQL or MySQL
   database still forces one worker (#618); PostgreSQL with MySQL in one app
-  and Rails 8 are not run in CI (#619); a `connects_to` in `ApplicationRecord`
-  that a test loads first points `ActiveRecord::Base` back at the base
-  database, so each parallel mutant scores `error` until eager load is on
-  (#621); a `--daemon --boot` run without `--rails` routes no database and
-  runs no check (#625).
+  and Rails 8 are not run in CI (#619); a `--daemon --boot` run without
+  `--rails` routes no database and runs no check (#625).
 - **Breaking: on a SQLite primary, each `--daemon` worker copies every SQLite
   database, and the run refuses a SQLite connection it cannot copy (#332).**
   On Rails 7.1 or later, when the primary is SQLite, each worker copies every
@@ -179,6 +178,27 @@ All notable changes to this project are documented here. The format is based on
   `--coverage-from` refuses a capture from an earlier version (exit 2, `it records no git state`), and refuses every capture while the project holds a path that cannot be fingerprinted.
 
 ### Fixed
+
+- **A `connects_to` in `ApplicationRecord` no longer moves a `--rails --daemon`
+  fork off its worker database on PostgreSQL and MySQL (#621).** On a SQLite
+  primary, #332 (also unreleased) already did this. A fork connected
+  `ActiveRecord::Base` to its worker copy from a new config. A `connects_to`
+  in the primary class that ran later, because a test loaded the class
+  first or the mutant was in that file, then connected the base test
+  database again. In 1.x the tests of such an app ran on the base database,
+  and parallel workers shared it. Since #337 (also unreleased) each parallel
+  mutant scored `error`. A fork now points the primary's own database config
+  at the worker copy, as Rails does for its parallel tests, so a later
+  `connects_to` keeps the copy.
+  In a PostgreSQL or MySQL worker, `ActiveRecord::Base.configurations` now
+  names the copy for the primary, as it already did on SQLite. Read the name
+  of the base database from where `config/database.yml` reads it.
+  Limits: a `connects_to` in `ApplicationRecord` that names another database
+  than the one `ActiveRecord::Base` uses when the app has booted still scores
+  `error` in a parallel run until eager load is on (#627); a replica of the
+  primary read outside a transaction still scores `error` on PostgreSQL and
+  MySQL (#628); a second class on the primary's config, loaded at boot,
+  still gives one worker on PostgreSQL and MySQL (#629).
 
 - **Breaking: the `--baseline` score-drop check uses the exact counts
   (#343).** It compared the scores rounded to one decimal. Now it compares

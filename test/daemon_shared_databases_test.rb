@@ -36,7 +36,7 @@ class DaemonSharedDatabasesTest < Minitest::Test
     # @return [Array<String>]
     def self.unrouted_pools = []
 
-    # @return [Boolean] whether the primary class left its copy (#621).
+    # @return [Boolean] whether the primary class left its copy (code in the fork connected it elsewhere).
     def self.primary_moved? = outside.any? { |label| label.start_with?("ActiveRecord::Base (storage/test.sqlite3)") }
 
     # @return [Array<String>]
@@ -177,17 +177,21 @@ class DaemonSharedDatabasesTest < Minitest::Test
     end
   end
 
-  # Only ActiveRecord::Base off its copy (a connects_to that ran in the fork,
-  # #621) gets the connects_to hint: another class has another cause.
-  def test_the_connects_to_hint_names_only_the_primary_class_case
+  # Only ActiveRecord::Base off its copy (code in the fork connected it to
+  # another database) gets the moved-primary hint: another class has another cause.
+  def test_the_moved_primary_hint_names_only_the_primary_class_case
     daemon.instance_variable_set(:@worker_db, FakeWorkerDb)
     daemon.instance_variable_set(:@parallel, true)
     FakeWorkerDb.watch_sql
     FakeWorkerDb.outside = ["ActiveRecord::Base (storage/test.sqlite3)"]
-    assert_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
+    message = assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message
+    assert_includes message, "left its worker database"
+    assert_includes message, "turn on eager load"
+    refute_includes message, "#621"
 
     FakeWorkerDb.outside = ["InlineRecord (storage/inline.sqlite3)"]
-    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message, "#621"
+    refute_includes assert_raises(RuntimeError) { daemon.send(:check_outside_databases!) }.message,
+                    "left its worker database"
   end
 
   def test_a_used_shared_database_raises_so_the_mutant_scores_error

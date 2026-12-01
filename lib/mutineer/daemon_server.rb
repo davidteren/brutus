@@ -339,12 +339,12 @@ module Mutineer
         used = @worker_db.touched_outside_databases
         return if used.empty?
 
-        # The primary class no longer on its copy: a `connects_to` ran in the fork (#621).
+        # The primary class left its copy: code in the fork connected it to another database.
         primary = @worker_db.primary_moved?
         raise "a test used a database that parallel workers share: #{used.join(", ")}. " \
               "The result of this mutant is not reliable, so it scores error. Run with --jobs 1" \
-              "#{". A connects_to that runs in the fork (a class a test loads, or a mutated file) points " \
-                 "ActiveRecord::Base back at the base database, see #621" if primary}. " \
+              "#{". ActiveRecord::Base left its worker database; if a class a test loads first moved it, " \
+                 "turn on eager load" if primary}. " \
               "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database"
       end
 

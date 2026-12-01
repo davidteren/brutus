@@ -249,11 +249,17 @@ A database with `database_tasks: false` counts too. A replica does not.
 | On a SQLite primary: a SQLite connection to a file that is not a plain file in `config/database.yml` (an inline hash on a file, or a `file:` name for a file) | Registered at boot: the run stops before any mutant. Opened in a test and still registered when its tests end: the mutant scores `error`, also with one worker. |
 | On a SQLite primary: a SQLite file config whose class has no `_database=` (a custom config class, not Rails' hash or URL config) | The run stops before any mutant and names the config (#626). |
 | Any other connection that is not from `config/database.yml`, registered when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
-| A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. |
-| Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. |
-| `connects_to` in `ApplicationRecord` (the primary class), first loaded in a test of a parallel run | It points `ActiveRecord::Base` back at the base database, so each mutant scores `error`. Turn on eager load to run in parallel (#621). |
+| A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. On PostgreSQL and MySQL a class that uses the primary's config with `connects_to` and is loaded at boot still gives one worker (#629). |
+| Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. A class that uses the primary's own config entry with `connects_to` reads the worker copy instead. On a SQLite primary with Rails 7.1 or later, a replica or a class on a SQLite file entry that `shared_databases` does not list also uses a worker copy. |
+| `connects_to` in `ApplicationRecord` (the primary class) that names the config entry `ActiveRecord::Base` already uses (by default the first one under `test:` in `config/database.yml`) | Each worker keeps its own copy, also when a test loads the class first, and for a mutant of that file. |
+| On PostgreSQL and MySQL: `connects_to` in `ApplicationRecord` that names another config entry than that one (also another entry on the same database), first loaded in a test of a parallel run. On a SQLite primary with Rails 7.1 or later, a SQLite file entry that `shared_databases` does not list has its own worker copy, so it gets a verdict | The mutant scores `error`, and the cause says that `ActiveRecord::Base` left its worker database. Turn on eager load (#627). |
 | An inline SQLite connection in memory (`database: ":memory:"`) | Private to each process. Not counted. On Rails 7.0 with a SQLite primary, a memory URI (`file::memory:`) is refused like any `file:` name. A `:memory:` config in `config/database.yml` counts as a second database that no worker copies, so the run uses one worker. |
 | A database reached without Active Record | Not seen (#616). |
+
+In a worker, the entry of the primary database in `ActiveRecord::Base.configurations` names the worker's copy, as it does under Rails' own parallel tests.
+A second class that uses the same config with `connects_to` reads the copy too.
+If your code needs the name of the base database, read it from where `config/database.yml` reads it (an environment variable or the literal name), not from `configurations`.
+On PostgreSQL and MySQL, an app that registers its own database config class (not a hash or URL config) gets `error` for a `connects_to` in `ApplicationRecord` that runs in a parallel worker (#627).
 
 A named config in `config/database.yml` does not give a parallel run by itself, unless it is a SQLite file on a SQLite primary with Rails 7.1 or later, which each worker copies.
 Any other one counts as a second database, so the run uses one worker, unless `shared_databases` lists it.
@@ -280,19 +286,21 @@ A parallel worker also checks, after each mutant, every connection pool its test
 The mutant scores `error` when a used pool is on any database other than the worker's own copy.
 A pool counts as used when it ran SQL during the tests, or is still connected after them, even when no test opened it.
 A SQLite file that the worker copies is the worker's own.
-That covers an inline `establish_connection` hash or URL, a second class connected to the primary, and a replica of the primary read outside a transaction.
+That covers an inline `establish_connection` hash or URL, a second class connected to the primary through another config entry, and a replica of the primary read outside a transaction (#628).
 The cause reads `a test used a database that parallel workers share: <class> (<database>)`, and it names `--jobs 1` as the way out.
+When the class is `ActiveRecord::Base`, the cause also says that it left its worker database, and it names eager load.
 It shows in the JSON report under `no_verdict` and on stderr.
 
 One app can meet either rule. It depends on when the class with that connection is loaded.
 A class other than `ApplicationRecord` loaded when the app boots gives one worker and one warning.
-The same class, first loaded by a test, gives `error` for each parallel mutant.
+The same class, first loaded by a test, gives `error` for each parallel mutant, unless it uses the primary's own config entry.
 Rails 7.1 and later generate `config.eager_load = ENV["CI"].present?` for the test environment, so the outcome can differ between CI and your machine.
 
 PostgreSQL with MySQL in one app is not tested in CI (#619).
 These checks need `--rails`. A `--daemon --boot` run without `--rails` routes no database and runs no check (#625).
 With one worker, Mutineer runs neither of these two checks. On a SQLite primary, the check for a SQLite connection it cannot copy still runs.
 `ActiveRecord::Base` then uses the worker copy, but such a connection still reads the base test database (#617).
+A class that uses the primary's config with `connects_to` reads the worker copy.
 
 | Case | Result |
 | --- | --- |

@@ -432,13 +432,42 @@ module Mutineer
       hold_sqlite_database_locks(base, shared: true)
     end
 
-    # Point this process at one worker database. Postgres and MySQL only connect.
-    # The slot was copied at {provision}.
+    # Point `ActiveRecord::Base` at one worker database, in a fork. Postgres
+    # and MySQL only connect: the slot was copied at {provision}.
+    #
+    # The test config of the primary's database is changed in place
+    # (`_database=`), as Rails does for its own parallel tests, and the pool
+    # is built from that object. A `connects_to` in the primary class that
+    # runs later in this fork (a class a test loads, or a mutated file)
+    # resolves to the same object, so it keeps the worker database (#621).
+    # Only the fork's copy of the config changes: the daemon keeps the base name.
+    #
+    # A primary that no test config declares (an inline hash or URL), or a
+    # config class that is not a HashConfig, connects from a new hash.
+    # shortcut: a later `connects_to` then leaves the worker database, and the
+    # mutant scores `error` in a parallel run, #627.
     #
     # @param slot [Integer] the worker slot index.
     # @return [void]
     def self.connect(slot)
-      ActiveRecord::Base.establish_connection(worker_db_config(slot))
+      config = worker_db_config(slot)
+      base = database_key(primary_db_config)
+      # Read the name here: no pool exists between the two calls at the end.
+      name = primary_database_name
+      declared = test_configs.select do |c|
+        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base
+      end
+      target = declared.find { |c| c.name == name } || declared.first
+      unless target
+        ActiveRecord::Base.establish_connection(config)
+        return
+      end
+
+      target._database = config.fetch(:database)
+      # Remove first: with the same config object, Rails keeps the old pool.
+      ActiveRecord::Base.remove_connection
+      ActiveRecord::Base.establish_connection(target)
+      nil
     end
 
     # The database config names the test environment declares, the primary
@@ -584,7 +613,9 @@ module Mutineer
     end
 
     # True when `ActiveRecord::Base` is no longer on the database
-    # {after_fork} routed it to: a `connects_to` ran in this fork (#621). A
+    # {after_fork} routed it to: code in this fork connected it to another
+    # database (a test that calls `establish_connection`, or a `connects_to`
+    # that names another database, #627). A
     # replica pool of the primary class does not move it. It only picks the
     # hint text, so a failed lookup (a test removed the connection) is false
     # and the cause of the error stays the outside-database one.
@@ -635,7 +666,9 @@ module Mutineer
     # own database and confirm it is reachable, so a routing failure reads as
     # `error` rather than a false verdict. It then records that database, so
     # {touched_outside_databases} still knows it when a test later connects
-    # `ActiveRecord::Base` somewhere else.
+    # `ActiveRecord::Base` somewhere else. The route changes the declared
+    # config of the primary in place, so a later `connects_to` in the primary
+    # class keeps the worker database (#621).
     #
     # SQLite gives the worker its own copy of every test database file on
     # Rails 7.1 or later (see {route_sqlite_configs}). Rails 7.0 copies only
