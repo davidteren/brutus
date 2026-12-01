@@ -182,7 +182,7 @@ On Rails 7.0, an extra database outside `shared_databases` means one worker, and
 On Postgres or MySQL, an app with an extra database outside `shared_databases` runs one worker. On Rails 7.1 or later, it can run in parallel when `shared_databases` lists every extra database and the tests never use those databases.
 A mutant scores `error` when a shared database still holds a connection after its tests.
 Transactional tests open a connection to every database with a test pool, so check that caveat first.
-On a SQLite primary, a SQLite connection that is not a plain file in `config/database.yml` (an inline hash or a `file:` name) stops the run when the app registers it at boot. When a test opens it and it is still registered when the tests end, the mutant scores `error`, also with one worker.
+On a SQLite primary, a SQLite connection that is not a plain file in `config/database.yml` (an inline hash or a `file:` name) stops the run when the app registers it at boot. A SQLite file config with a custom config class (no `_database=`) also stops the run. When a test opens such a connection and it is still registered when the tests end, the mutant scores `error`, also with one worker.
 Any other connection that is not in `config/database.yml`, or a second class on the primary database, gives one worker when the app registers it at boot. When a test first opens it in a parallel run, the mutants whose tests open it score `error`. On a SQLite primary with Rails 7.1 or later, a second class on the primary follows the worker copy.
 See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database).
 On another adapter, `--daemon` stops the run with an error before it scores any mutant.

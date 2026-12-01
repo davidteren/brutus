@@ -301,7 +301,8 @@ module Mutineer
     # @raise [NotImplementedError] for an adapter other than SQLite, Postgres, or MySQL.
     # @raise [RuntimeError] when the copy cannot be made, or another run holds the lock,
     #   or (on a SQLite primary) a registered SQLite pool is an inline hash or a
-    #   `file:` name that no worker can copy (#332).
+    #   `file:` name, or a SQLite file config has a class with no `_database=`,
+    #   so no worker can copy it (#332).
     def self.provision(slots)
       return unless available?
 

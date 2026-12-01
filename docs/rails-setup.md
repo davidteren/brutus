@@ -247,6 +247,7 @@ A database with `database_tasks: false` counts too. A replica does not.
 | A second SQLite file database in `config/database.yml`, on a SQLite primary with Rails 7.1 or later | Each worker gets its own copy of it too. |
 | Any other second database in `config/database.yml` | One worker, unless `shared_databases` lists it. |
 | On a SQLite primary: a SQLite connection that is not a plain file in `config/database.yml` (an inline hash or a `file:` name) | Registered at boot: the run stops before any mutant. Opened in a test and still registered when its tests end: the mutant scores `error`, also with one worker. |
+| On a SQLite primary: a SQLite file config whose class has no `_database=` (a custom config class, not Rails' hash or URL config) | The run stops before any mutant and names the config (#626). |
 | Any other connection that is not from `config/database.yml`, registered when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
 | A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. |
 | Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. |

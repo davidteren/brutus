@@ -2089,9 +2089,6 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
-  # A missing base file has no rows to copy: the worker starts empty, so
-  # the stale worker file and its WAL and SHM files go. An existing base is
-  # copied instead, and the base is never touched.
   # A SQLite file config that has no `_database=` (a custom config class)
   # cannot follow a worker copy: the run stops before any copy or mutant,
   # and the message names the config and its class.
@@ -2110,6 +2107,9 @@ class RailsWorkerDbTest < Minitest::Test
     assert_equal "/app/test.sqlite3", primary.database, "no config was rewritten"
   end
 
+  # A missing base file has no rows to copy: the worker starts empty, so
+  # the stale worker file and its WAL and SHM files go. An existing base is
+  # copied instead, and the base is never touched.
   def test_seed_worker_file_deletes_a_stale_copy_when_the_base_is_missing
     Dir.mktmpdir do |dir|
       base = File.join(dir, "extra.sqlite3")
