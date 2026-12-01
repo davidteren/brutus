@@ -1,0 +1,226 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "mutineer/config"
+require "mutineer/daemon_client"
+require "mutineer/rails_worker_db"
+require "mutineer/runner"
+require "open3"
+require "tmpdir"
+
+# The database isolation contract for parallel daemon workers (#337), proven
+# on the fixture app. Runs on SQLite here, and on PostgreSQL and MySQL in the
+# CI jobs that set DB. The source is app/models/worker_slot.rb, whose every
+# mutant is equivalent: a kill there means two workers shared a database.
+class DaemonIsolationTest < Minitest::Test
+  APP = File.expand_path("fixtures/rails_app", __dir__)
+  SLOT = File.join(APP, "app/models/worker_slot.rb")
+  SLOT_TEST = File.join(APP, "test/models/worker_slot_test.rb")
+  INLINE_TEST = File.join(APP, "test/models/inline_use_test.rb")
+  SLOT1 = File.join(APP, "storage", "test-1.sqlite3")
+  ENV_KEYS = %w[MUTINEER_INLINE_POOL MUTINEER_EAGER_LOAD MUTINEER_TOPOLOGY MUTINEER_SLOT_LOG].freeze
+  # The layouts with a server database (DB=postgres or DB=mysql).
+  LAYOUTS = %w[sqlite+server server+sqlite server+server server+sqlite+sqlite].freeze
+
+  def setup
+    @saved_env = ENV_KEYS.to_h { |key| [key, ENV.fetch(key, nil)] }
+  end
+
+  def teardown
+    @saved_env.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+  end
+
+  # AE4: at --jobs 2 each worker uses its own database, no fork sees a row
+  # of the other worker, and each mutant id has the status of --jobs 1.
+  def test_each_worker_uses_its_own_database
+    serial = run_app(1)
+    logged, parallel = with_slot_log { run_app(2) }
+
+    assert_equal statuses(serial), statuses(parallel)
+    assert_equal 0, parallel.errored_count
+    assert_equal 0, parallel.killed_count, "a kill means two workers shared a database"
+    assert_equal worker_databases.sort, (logged - [base_database]).uniq.sort
+  end
+
+  # AE1: a pool from an inline hash, registered when the app has booted,
+  # gives one worker and one warning before any mutant runs.
+  def test_a_boot_time_inline_pool_runs_one_worker
+    ENV["MUTINEER_INLINE_POOL"] = "boot"
+    serial = run_app(1)
+    File.delete(SLOT1) if File.exist?(SLOT1)
+    parallel = nil
+    _out, err = capture_subprocess_io { parallel = run_app(2, quiet: false) }
+
+    assert_equal 1, err.scan("Mutineer runs one worker").size, err
+    assert_includes err, "InlineRecord ("
+    refute File.exist?(SLOT1), "a second worker must not start" if sqlite_primary?
+    assert_equal statuses(serial), statuses(parallel)
+  end
+
+  # AE2: the same pool, first used in a test of a parallel run, scores each
+  # mutant error, and the cause names the pool and the way out.
+  def test_an_inline_pool_opened_in_a_test_errors_each_parallel_mutant
+    ENV["MUTINEER_INLINE_POOL"] = "lazy"
+    parallel = run_app(2, tests: [INLINE_TEST])
+
+    refute_empty parallel.results
+    parallel.results.each do |result|
+      assert_equal :error, result.status, result.id
+      assert_includes result.details.to_s, "InlineRecord"
+      assert_includes result.details.to_s, "--jobs 1"
+    end
+  end
+
+  # AE2: with one worker there is no other worker, so no check and no error.
+  def test_an_inline_pool_opened_in_a_test_is_fine_with_one_worker
+    ENV["MUTINEER_INLINE_POOL"] = "lazy"
+    serial = run_app(1, tests: [INLINE_TEST])
+
+    assert_equal 0, serial.errored_count
+    assert_equal serial.results.size, serial.survived_count
+  end
+
+  # D12: with eager load the lazy class is loaded at boot, so the same app
+  # gets the result of AE1 instead of AE2.
+  def test_an_eager_loaded_inline_pool_runs_one_worker
+    ENV["MUTINEER_INLINE_POOL"] = "lazy"
+    ENV["MUTINEER_EAGER_LOAD"] = "1"
+    serial = run_app(1, tests: [INLINE_TEST])
+    parallel = nil
+    _out, err = capture_subprocess_io { parallel = run_app(2, tests: [INLINE_TEST], quiet: false) }
+
+    assert_equal 1, err.scan("Mutineer runs one worker").size, err
+    assert_equal 0, parallel.errored_count
+    assert_equal statuses(serial), statuses(parallel)
+  end
+
+  # AE5: a second database on each layout with a server gives one worker.
+  # The test pins only "Mutineer runs one worker", because #335 changes the
+  # rest of the sentence.
+  def test_a_second_database_runs_one_worker_on_each_layout
+    skip_unless_server
+    LAYOUTS.each do |layout|
+      ENV["MUTINEER_TOPOLOGY"] = layout
+      create_extra_database if layout.split("+").drop(1).include?("server")
+      serial = run_app(1)
+      parallel = nil
+      err = nil
+      logged, = with_slot_log do
+        _out, err = capture_subprocess_io { parallel = run_app(2, quiet: false) }
+      end
+
+      assert_equal 1, err.scan("Mutineer runs one worker").size, "#{layout}: #{err}"
+      assert_equal 1, (logged - [base_database]).uniq.size, layout
+      assert_equal statuses(serial), statuses(parallel), layout
+    end
+  end
+
+  # AE5: with the other databases in shared_databases, each layout runs two
+  # workers, each on its own copy of the primary, with no error.
+  def test_shared_second_databases_run_two_workers_on_each_layout
+    skip_unless_server
+    LAYOUTS.each do |layout|
+      ENV["MUTINEER_TOPOLOGY"] = layout
+      create_extra_database if layout.split("+").drop(1).include?("server")
+      shared = %w[extra extra2].first(layout.count("+"))
+      serial = run_app(1, shared_databases: shared)
+      parallel = nil
+      err = nil
+      logged, = with_slot_log do
+        _out, err = capture_subprocess_io { parallel = run_app(2, shared_databases: shared, quiet: false) }
+      end
+
+      refute_includes err, "Mutineer runs one worker", layout
+      assert_equal 0, parallel.errored_count, layout
+      assert_equal worker_databases.sort, (logged - [base_database]).uniq.sort, layout
+      assert_equal statuses(serial), statuses(parallel), layout
+    end
+  end
+
+  private
+
+  def run_app(jobs, tests: [SLOT_TEST], shared_databases: [], quiet: true)
+    config = Mutineer::Config.new(
+      sources: [SLOT], tests: tests, project_root: APP, boot: "config/environment",
+      rails: true, daemon: true, strategy: "reload", framework: "minitest", jobs: jobs,
+      shared_databases: shared_databases
+    )
+    return Mutineer::Runner.execute(config).first unless quiet
+
+    aggregate = nil
+    capture_subprocess_io { aggregate = Mutineer::Runner.execute(config).first }
+    aggregate
+  end
+
+  # Runs the block with MUTINEER_SLOT_LOG set, and returns the database
+  # names the tests logged, with the block's value.
+  def with_slot_log
+    Dir.mktmpdir("mutineer-slots") do |dir|
+      ENV["MUTINEER_SLOT_LOG"] = dir
+      value = yield
+      names = Dir[File.join(dir, "slot-*")].flat_map { |file| File.readlines(file, chomp: true) }
+      [names, value]
+    ensure
+      ENV.delete("MUTINEER_SLOT_LOG")
+    end
+  end
+
+  def statuses(aggregate)
+    aggregate.results.map { |result| [result.id, result.status] }.sort
+  end
+
+  # The primary's adapter in this run: a server one only when DB is set and
+  # the layout (if any) starts with `server`.
+  def sqlite_primary?
+    !%w[postgres mysql].include?(ENV["DB"]) || ENV["MUTINEER_TOPOLOGY"].to_s.start_with?("sqlite")
+  end
+
+  # The name the test logs for the base database.
+  def base_database
+    return File.join(APP, "storage", "test.sqlite3") if sqlite_primary?
+
+    ENV["DB"] == "postgres" ? ENV.fetch("PGDATABASE", "mutineer_rails_test") : ENV.fetch("MYSQL_DATABASE", "mutineer_rails_test")
+  end
+
+  # The names RailsWorkerDb gives slot 0 and slot 1.
+  def worker_databases
+    db = Mutineer::RailsWorkerDb
+    [0, 1].map do |slot|
+      if sqlite_primary? then db.worker_database_path(base_database, slot)
+      elsif ENV["DB"] == "postgres" then db.postgres_worker_database(base_database, slot)
+      else db.mysql_worker_database(base_database, slot)
+      end
+    end
+  end
+
+  def skip_unless_server
+    skip "set DB=postgres or DB=mysql to run the layouts with a server database" unless %w[postgres mysql].include?(ENV["DB"])
+  end
+
+  # Creates `<base>_extra` on the server of DB, once. An existing one is fine.
+  def create_extra_database
+    name = "#{ENV["DB"] == "postgres" ? ENV.fetch("PGDATABASE", "mutineer_rails_test") : ENV.fetch("MYSQL_DATABASE", "mutineer_rails_test")}_extra"
+    script =
+      if ENV["DB"] == "postgres"
+        <<~RUBY
+          require "pg"
+          opts = { dbname: "postgres", host: ENV["PGHOST"], port: ENV["PGPORT"], user: ENV["PGUSER"], password: ENV["PGPASSWORD"] }
+          conn = PG.connect(**opts.reject { |_k, v| v.to_s.empty? })
+          begin
+            conn.exec("CREATE DATABASE #{name}")
+          rescue PG::DuplicateDatabase
+            nil
+          end
+        RUBY
+      else
+        <<~RUBY
+          require "mysql2"
+          opts = { host: ENV["MYSQL_HOST"], port: ENV["MYSQL_PORT"]&.then { |p| Integer(p) }, username: ENV["MYSQL_USER"], password: ENV["MYSQL_PASSWORD"] }
+          Mysql2::Client.new(**opts.reject { |_k, v| v.to_s.empty? }).query("CREATE DATABASE IF NOT EXISTS `#{name}`")
+        RUBY
+      end
+    env = Mutineer::DaemonClient.new(boot: { project_root: APP }, app_root: APP).send(:app_env)
+    out, status = Open3.capture2e(env, "bundle", "exec", "ruby", "-e", script, chdir: APP, unsetenv_others: true)
+    assert status.success?, out
+  end
+end

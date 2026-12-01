@@ -319,7 +319,7 @@ The run takes each recommendation. David can change any of them before the branc
   - `CHANGELOG.md`
   - `docs/plans/2026-11-29-337-feat-database-isolation-contract-plan.md` (the copy of this plan)
 - **Approach:**
-  1. **File the follow-up issues F1 to F4 first** ("Limits left open"), so the code and the docs can name them.
+  1. **File the follow-up issues F1 to F4 first** ("Limits left open"), so the code and the docs can name them. Filed as #616, #617, #618 and #619.
   2. `lib/mutineer/rails_worker_db.rb`, after `test_configs`. Add four methods, each with a YARD comment:
      - `all_pools`: every registered pool in every role. `role = ActiveRecord.version < Gem::Version.new("7.1") ? nil : :all`, then `ActiveRecord::Base.connection_handler.connection_pool_list(role)`.
      - `database_key(config)`: `[config.adapter.to_s, database]`, where `database` is `sqlite_file(config)` for a `sqlite_file_config?` config and `config.database.to_s` for any other.
@@ -459,7 +459,7 @@ The run takes each recommendation. David can change any of them before the branc
   - `.expectation-fit/decisions/daemon-and-worker-databases.md`
   - `CHANGELOG.md`
 - **Approach:**
-  1. **File the follow-up issue F5 first.**
+  1. **File the follow-up issue F5 first.** Until it exists, #332 tracks it.
   2. New predicate `RailsWorkerDb.copies_every_sqlite_file?`: `sqlite_adapter?(current_adapter) && ActiveRecord.version >= Gem::Version.new("7.1")`. Use it in `database_names` for the `copied` list, in place of the condition #335 wrote there.
   3. `after_fork`, the PostgreSQL and MySQL branch: delete the two lines that #335 added, the `@routing = [[], ...]` line and `verify_routing!(*@routing)`. The branch is then `connect(worker)`, `verify_connection!`, `return`, as on `integration/v2.0`. Correct the comments of `after_fork`, `recheck_routing!` and `verify_configured_pools!`: they check SQLite pools on a SQLite primary only (KTD6).
   4. `unrouted_pools` (from U1): after the `ActiveRecord::Base` line, skip a pool when `copies_every_sqlite_file?` is true, its config is a `sqlite_file_config?`, and `test_configs.include?(pool.db_config)`. `route_sqlite_configs` rewrites such a config in place, so its pools follow the worker file (probe P7, second row). On a SQLite primary, also skip a pool that `verify_configured_pools!` refuses: a SQLite pool whose config is not in `test_configs`, and a SQLite pool with a `file:` name. The run then prints only the stop message of C9. Without this skip it prints the one-worker warning first and then stops (probe P7, third row).
@@ -556,7 +556,7 @@ Then the pre-PR gate of `RULES.md`, rule 6, for each pull request: the author se
 
 ## Limits left open
 
-Each limit gets a follow-up issue. The builder files F1 to F4 in U1, step 1, and F5 in U4, step 1. None blocks 2.0.
+Each limit gets a follow-up issue. The builder files F1 to F4 in U1, step 1 (#616 to #619), and F5 in U4, step 1 (tracked by #332 until then). None blocks 2.0.
 
 **F1. A database reached without Active Record is not seen.** Filed as #616. Labels: `enhancement`, `priority: low`, `risk: medium`, `backlog`.
 

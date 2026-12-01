@@ -25,6 +25,7 @@ DAEMON_TESTS = %w[
   test/rails_callback_restore_test.rb
   test/daemon_postgres_test.rb
   test/daemon_mysql_test.rb
+  test/daemon_isolation_test.rb
 ].freeze
 
 Rake::TestTask.new(:test) do |t|

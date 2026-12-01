@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Each worker must see only its own rows (#337). The test tags a table with
+# the name of the database it runs on and commits the row (no transaction),
+# so a later fork of another worker on the same database fails, and the
+# WorkerSlot mutant it ran reads as killed. With MUTINEER_SLOT_LOG set, it
+# also logs that name, one file per process.
+class WorkerSlotTest < ActiveSupport::TestCase
+  self.use_transactional_tests = false
+
+  test "each worker keeps its own rows" do
+    conn = ActiveRecord::Base.connection
+    name = own_database(conn)
+    if (dir = ENV["MUTINEER_SLOT_LOG"])
+      File.open(File.join(dir, "slot-#{Process.pid}"), "a") { |f| f.puts(name) }
+    end
+    conn.execute("CREATE TABLE IF NOT EXISTS worker_marks (tag VARCHAR(255))")
+    # The base database's own rows come into a SQLite copy: the clean check
+    # runs there before the copy is made.
+    others = conn.select_values("SELECT tag FROM worker_marks").uniq - [name, base_database(conn)]
+    assert_empty others, "rows of another worker's database"
+    conn.execute("INSERT INTO worker_marks (tag) VALUES (#{conn.quote(name)})")
+    sleep 0.3 # so both workers take mutants
+
+    assert_equal 6, WorkerSlot.pad(6)
+    assert_equal 6, WorkerSlot.trim(6)
+    assert_equal 6, WorkerSlot.keep(6)
+    assert_equal 6, WorkerSlot.split(6)
+    assert_equal 6, WorkerSlot.lift(6)
+    assert_equal 6, WorkerSlot.drop(6)
+  end
+
+  private
+
+  def own_database(conn)
+    case conn.adapter_name
+    when /sqlite/i then conn.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'")
+    when /postg/i then conn.select_value("SELECT current_database()")
+    else conn.select_value("SELECT DATABASE()")
+    end
+  end
+
+  def base_database(conn)
+    database = ActiveRecord::Base.configurations.configs_for(env_name: "test", name: "primary")&.database ||
+               ActiveRecord::Base.configurations.configs_for(env_name: "test").first.database
+    conn.adapter_name.match?(/sqlite/i) ? Rails.root.join(database).to_s : database
+  end
+end
