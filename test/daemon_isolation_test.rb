@@ -39,7 +39,9 @@ class DaemonIsolationTest < Minitest::Test
     assert_equal statuses(serial), statuses(parallel)
     assert_equal 0, parallel.errored_count
     assert_equal 0, parallel.killed_count, "a kill means two workers shared a database"
-    assert_equal worker_databases.sort, (logged - [base_database]).uniq.sort
+    assert_equal worker_databases.sort, logged.uniq.sort, "the mutant forks of each worker log its own slot"
+    serial_logged, = with_slot_log { run_app(1) }
+    assert_equal [worker_databases.first], serial_logged.uniq
   end
 
   # AE1: a pool from an inline hash, registered when the app has booted,
@@ -110,7 +112,7 @@ class DaemonIsolationTest < Minitest::Test
       end
 
       assert_equal 1, err.scan("Mutineer runs one worker").size, "#{layout}: #{err}"
-      assert_equal 1, (logged - [base_database]).uniq.size, layout
+      assert_equal [worker_databases.first], logged.uniq, layout
       assert_equal statuses(serial), statuses(parallel), layout
     end
   end
@@ -132,7 +134,7 @@ class DaemonIsolationTest < Minitest::Test
 
       refute_includes err, "Mutineer runs one worker", layout
       assert_equal 0, parallel.errored_count, layout
-      assert_equal worker_databases.sort, (logged - [base_database]).uniq.sort, layout
+      assert_equal worker_databases.sort, logged.uniq.sort, layout
       assert_equal statuses(serial), statuses(parallel), layout
     end
   end
@@ -153,7 +155,7 @@ class DaemonIsolationTest < Minitest::Test
   end
 
   # Runs the block with MUTINEER_SLOT_LOG set, and returns the database
-  # names the tests logged, with the block's value.
+  # names the mutant forks logged, with the block's value.
   def with_slot_log
     Dir.mktmpdir("mutineer-slots") do |dir|
       ENV["MUTINEER_SLOT_LOG"] = dir

@@ -782,6 +782,18 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # A replica config counts as declared: a replica pool of a class whose
+  # writer is in shared_databases must not force one worker. A fork that uses
+  # another replica scores error through touched_outside_databases.
+  def test_a_replica_pool_is_not_unrouted_but_is_an_outside_use
+    with_fake_pools do |fake, db|
+      fake.pools.find { |p| p.db_config.name == "cable" }.connected = false
+      fake.pools << fake.pool("queue_replica", "storage/queue_replica.sqlite3", "QueueRecord", connected: true)
+      assert_empty db.unrouted_pools
+      assert_equal ["QueueRecord (storage/queue_replica.sqlite3)"], db.touched_outside_databases
+    end
+  end
+
   # A SQLite database in memory is private to each process, so no two
   # workers can share it: neither check counts it.
   def test_a_private_sqlite_database_is_not_counted

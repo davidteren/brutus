@@ -265,6 +265,7 @@ A class other than `ApplicationRecord` loaded when the app boots gives one worke
 The same class, first loaded by a test, gives `error` for each parallel mutant.
 Rails 7.1 and later generate `config.eager_load = ENV["CI"].present?` for the test environment, so the outcome can differ between CI and your machine.
 
+These checks need `--rails`. A `--daemon --boot` run without `--rails` routes no database and runs no check (#625).
 With one worker, Mutineer runs no database check.
 `ActiveRecord::Base` then uses the worker copy, but such a connection still reads the base test database (#617).
 

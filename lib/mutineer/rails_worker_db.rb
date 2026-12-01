@@ -431,6 +431,9 @@ module Mutineer
     # @return [Array<String>]
     def self.unrouted_pools
       primary = database_key(primary_db_config)
+      # Replica configs count as declared: a replica of a shared database is
+      # covered by its class in touched_shared_databases, and any other
+      # replica a parallel fork uses scores error in touched_outside_databases.
       declared = test_configs.map { |config| database_key(config) }
       all_pools.filter_map do |pool|
         next if pool_owner(pool) == "ActiveRecord::Base" || private_database?(pool.db_config)

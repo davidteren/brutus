@@ -5,15 +5,17 @@ require "test_helper"
 # Each worker must see only its own rows (#337). The test tags a table with
 # the name of the database it runs on and commits the row (no transaction),
 # so a later fork of another worker on the same database fails, and the
-# WorkerSlot mutant it ran reads as killed. With MUTINEER_SLOT_LOG set, it
-# also logs that name, one file per process.
+# WorkerSlot mutant it ran reads as killed. With MUTINEER_SLOT_LOG set, a
+# mutant fork also logs that name, one file per process.
 class WorkerSlotTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
 
   test "each worker keeps its own rows" do
     conn = ActiveRecord::Base.connection
     name = own_database(conn)
-    if (dir = ENV["MUTINEER_SLOT_LOG"])
+    # A coverage fork (Coverage running: the map build and the clean check)
+    # also routes to slot 0, so only a mutant fork logs its database.
+    if (dir = ENV["MUTINEER_SLOT_LOG"]) && !(defined?(Coverage) && Coverage.running?)
       File.open(File.join(dir, "slot-#{Process.pid}"), "a") { |f| f.puts(name) }
     end
     conn.execute("CREATE TABLE IF NOT EXISTS worker_marks (tag VARCHAR(255))")
