@@ -69,12 +69,12 @@ module Mutineer
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
     # block of a {builder_call?}, a `while`, `until` or `for` loop, or a
-    # `begin` whose `rescue` has a `retry`. Such a write may run after the
-    # load, once on each call, or more than once in one load, and builds a
-    # new class each time. A kept class would make each run after the first
+    # `begin` or a `rescue` modifier with a `retry`. Such a write may run
+    # after the load, once on each call, or more than once in one load, and
+    # builds a new class each time. A kept class would make each run after the first
     # return the first class, a silent false kill. It fails closed: a block
     # that runs once while the file loads (`tap`) counts too, and its write
-    # keeps its text (#575). A builder's own block runs once with its call.
+    # keeps its text (#622). A builder's own block runs once with its call.
     # None of the 858 kept constants of the gem corpus is in such code. A
     # class statement's superclass in such code is still kept (#620). Part
     # of {unkept_constant_names}.
@@ -88,7 +88,8 @@ module Mutineer
         node, rerun = entry
         names << defined_constant_name(node) if rerun && CONSTANT_WRITES.any? { |type| node.is_a?(type) }
         again = LOOPS.any? { |type| node.is_a?(type) } ||
-                (node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil? && retries?(node.rescue_clause))
+                (node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil? && retries?(node.rescue_clause)) ||
+                (node.is_a?(Prism::RescueModifierNode) && retries?(node.rescue_expression))
         node.compact_child_nodes.each do |child|
           later = rerun || again || child.is_a?(Prism::LambdaNode) ||
                   (child.is_a?(Prism::BlockNode) && !builder_call?(node))
@@ -256,7 +257,8 @@ module Mutineer
     #   path or `self`, so the scope the guard reads runs no code a second time.
     # - The name is not in `unkept` ({unkept_constant_names}): the file writes
     #   it only once (a kept first write would get the value of the last one),
-    #   and changes it at load only in ways that are safe to run again.
+    #   changes it at load only in ways that are safe to run again, and writes
+    #   it in no code that can run again ({rerun_constant_names}, #614).
     # - The value is a {kept_builder?} call, which reads nothing the file can
     #   build again. A builder method of the file (`Point = build_point`) would
     #   keep a class its mutant never reaches, a silent false survivor.
