@@ -64,16 +64,18 @@ module Mutineer
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
-    # block of a {builder_call?} or that has a `redo`, the condition or body
-    # of a `while` or `until` loop, the body of a `for` loop, or a `begin` or a `rescue` modifier whose own
-    # rescue has a `retry` ({rerun_children}). Such a write may run after the
-    # load, once on each call, or more than once in one load, and builds a
-    # new class each time. A kept class would make each run after the first
-    # return the first class, a silent false kill. It fails closed: a block
-    # that runs once while the file loads (`tap`) counts too, and its write
-    # keeps its text (#622). None of the 858 kept constants of the gem corpus
-    # is in such code. A class statement's superclass in such code is still
-    # kept (#620). Part of {unkept_constant_names}.
+    # block of a {builder_call?} or that has a `redo` at any depth, the
+    # condition or body of a `while` or `until` loop, the body of a `for`
+    # loop, or the body and rescue of a `begin` or a `rescue` modifier whose
+    # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}).
+    # Such a write may run after the load, once on each call, or more than
+    # once in one load, and builds a new class each time. A kept class would
+    # make each run after the first return the first class, a silent false
+    # kill. It fails closed: a block that runs once while the file loads
+    # (`tap`) counts too, and its write keeps its text (#622). None of the
+    # 858 kept constants of the gem corpus is in such code. A class
+    # statement's superclass in such code is still kept (#620). Part of
+    # {unkept_constant_names}.
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
