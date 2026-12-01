@@ -185,17 +185,19 @@ class RedactionTest < Minitest::Test
 
   # `--test-command` loads the copier through RUBYOPT before the app sets up
   # Bundler. An activated stdlib gem there beats the app's locked version
-  # (`You have already activated uri ...`, #611).
+  # (`You have already activated uri ...`, #611). Load it the same way and
+  # compare with a Ruby started without it.
   def test_the_command_copier_activates_no_gem
     copier = File.expand_path("../lib/mutineer/command_redact.rb", __dir__)
-    code = "before = Gem.loaded_specs.keys; require #{copier.dump}; " \
-           "print (Gem.loaded_specs.keys - before).join(',')"
+    probe = "print Gem.loaded_specs.keys.sort.join(',')"
     # Without the test's own Bundler, which has already activated gems.
-    env = ENV.keys.grep(/\A(BUNDLE|RUBYOPT\z|RUBYLIB\z)/).to_h { |key| [key, nil] }
-    out, status = Open3.capture2e(env, RbConfig.ruby, "-e", code)
+    clean = ENV.keys.grep(/\A(BUNDLE|RUBYOPT\z|RUBYLIB\z)/).to_h { |key| [key, nil] }
+    plain, plain_status = Open3.capture2e(clean, RbConfig.ruby, "-e", probe)
+    loaded, status = Open3.capture2e(clean.merge("RUBYOPT" => "-r#{copier}"), RbConfig.ruby, "-e", probe)
 
-    assert_predicate status, :success?, out
-    assert_equal "", out
+    assert_predicate plain_status, :success?, plain
+    assert_predicate status, :success?, loaded
+    assert_equal plain, loaded
   end
 
   def test_describe_survives_a_non_ascii_class_next_to_a_latin1_message
