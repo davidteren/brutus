@@ -51,7 +51,9 @@ class DaemonIsolationTest < Minitest::Test
   end
 
   # #621: a connects_to in the primary class, first loaded by a test, keeps
-  # each fork on its worker database, with one worker and with two.
+  # each fork on its worker database, with one worker and with two. On SQLite
+  # the route is route_sqlite_configs (#332), so these two tests guard against
+  # a regression there; the PostgreSQL and MySQL jobs exercise RailsWorkerDb.connect.
   def test_a_lazy_connects_to_in_the_primary_class_keeps_each_worker_database
     ENV.delete("MUTINEER_EAGER_LOAD")
     (sqlite_primary? ? %w[writing replica] : %w[writing]).each do |kind|

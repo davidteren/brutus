@@ -193,8 +193,8 @@ All notable changes to this project are documented here. The format is based on
   than the one `ActiveRecord::Base` uses when the app has booted still scores
   `error` in a parallel run until eager load is on (#627); a replica of the
   primary read outside a transaction still scores `error` on PostgreSQL and
-  MySQL (#628); a second class on the primary's config still gives one
-  worker on PostgreSQL and MySQL (#629).
+  MySQL (#628); a second class on the primary's config, loaded at boot,
+  still gives one worker on PostgreSQL and MySQL (#629).
 
 - **Breaking: the `--baseline` score-drop check uses the exact counts
   (#343).** It compared the scores rounded to one decimal. Now it compares
