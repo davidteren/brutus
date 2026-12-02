@@ -31,7 +31,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--dry-run` | List mutants without testing. With `--format json`, print them with their ids | Off |
 | `--[no-]fail-fast` | Stop at first survivor | Off |
 | `--[no-]matrix` | Run all covering tests; report blind and redundant tests. In-process only | Off |
-| `--[no-]allow-empty` | A run without mutants is expected: do not fail it (exit 3) or warn | Off |
+| `--[no-]allow-empty` | A run without mutants is expected: do not fail it (exit 3). The no-mutants warning is skipped; the line about mutants in sources with no paired test still prints | Off |
 | `--verbose` (alias `--debug`) | Full error details. The human report also lists each errored mutant and its cause | Off |
 | `--list-operators`, `--version`, `--help` | Print and exit | |
 

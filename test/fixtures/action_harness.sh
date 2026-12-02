@@ -572,3 +572,11 @@ grep -q 'resolved mutineer 0%25%0AX, but the action' "$SCRATCH/case26i/stdout.tx
 echo; echo "== 27: an untrustworthy run (2.0, exit 3) =="
 run_step case27 STUB_EXIT=3
 grep -qx 'exit-code=3' "$SCRATCH/case27/gh-output.txt" && echo "  OK: case27 sets exit-code=3" || echo "  FAIL: case27 exit-code is not 3"
+
+echo; echo "== 28: an empty scoped report: vacuous on exit 0, a reason on exit 3 =="
+jq '.summary.total = 0 | .summary.scoped = true | .survivors = [] | del(.baseline)' "$SCRATCH/report.json" > "$SCRATCH/report-empty-scoped.json"
+run_step case28 STUB_EXIT=0 STUB_REPORT="$SCRATCH/report-empty-scoped.json"
+grep -q 'gate is vacuous' "$SCRATCH/case28/summary.md" && echo "  OK: case28 exit 0 is vacuous" || echo "  FAIL: case28 exit 0 lost the vacuous line"
+run_step case28b STUB_EXIT=3 STUB_REPORT="$SCRATCH/report-empty-scoped.json"
+grep -q 'gate is vacuous' "$SCRATCH/case28b/summary.md" && echo "  FAIL: case28b exit 3 called vacuous" || echo "  OK: case28b exit 3 not vacuous"
+grep -q 'No mutant ran, so the run exits 3' "$SCRATCH/case28b/summary.md" && echo "  OK: case28b names exit 3" || echo "  FAIL: case28b gives no exit-3 reason"

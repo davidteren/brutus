@@ -9,7 +9,9 @@ require_relative "redaction"
 
 module Mutineer
   # Raised when the daemon cannot be booted or is gone for good: a bad boot path, an
-  # app error, a failed handshake, a spawn the OS refused, or MAX_RESTARTS crashes.
+  # app error, a failed handshake, a spawn the OS refused, MAX_RESTARTS crashes, or
+  # a worker database that could not be set up in a mutant fork (a
+  # `worker_db_failed` reply, #244).
   # It means "stop the run" — a backend that scored the remaining mutants against a
   # dead daemon would report a score covering a fraction of the work. The CLI maps it
   # to an untrustworthy run (exit 3).

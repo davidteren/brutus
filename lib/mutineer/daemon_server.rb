@@ -76,8 +76,9 @@ module Mutineer
   # `<base>-mutineer-<w>`, created once before the worker daemons start.
   #
   # Verdict mapping: child exit 0=survived (suite passed), 1=killed (suite
-  # failed), 2=error (child raised AROUND the test: load, boot, or worker-DB
-  # routing failure); parent-detected timeout. Exit 2 also covers a run whose
+  # failed), 2=error (child raised AROUND the test: load or boot); parent-detected
+  # timeout. A worker-DB setup failure also exits 2, but its cause line starts
+  # with ChildCause::WORKER_DB_FAILED, so the reply is `worker_db_failed`. Exit 2 also covers a run whose
   # first failing test failed with an Active Record connection or lock error
   # inside the test (#296): {MinitestIntegration::InTestDatabaseError} decides.
   module DaemonServer

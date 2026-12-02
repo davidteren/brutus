@@ -247,10 +247,8 @@ module Mutineer
           next
         end
         if field == :operators
+          # Strict mode raises on an unknown name, and parse rejects a blank list.
           parsed = filter_operators(parsed, name, strict: !defer_operators)
-          if parsed.empty? && !defer_operators
-            raise ConfigError, "#{name}: operators must name at least one known operator"
-          end
         end
         out[field] = parsed
       end

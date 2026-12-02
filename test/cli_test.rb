@@ -1217,16 +1217,8 @@ class CliTest < Minitest::Test
   # Mutants only in sources with no paired test: no mutant ran, so the run
   # exits 3 unless --allow-empty, on a full scan and on --since (KTD4).
   def test_empty_run_with_only_unpaired_mutants_exits_three_unless_allow_empty
-    with_project do |proj|
-      FileUtils.mkdir_p(File.join(proj, "lib"))
-      FileUtils.mkdir_p(File.join(proj, "test"))
-      File.write(File.join(proj, "lib", "paired.rb"), "class Paired\n  def name = :paired\nend\n")
-      File.write(File.join(proj, "test", "paired_test.rb"),
-                 "require \"minitest/autorun\"\nrequire_relative \"../lib/paired\"\n" \
-                 "class PairedTest < Minitest::Test\n  def test_name = assert_equal(:paired, Paired.new.name)\nend\n")
-      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "lib", "calc.rb"))
+    with_unpaired_mix do |proj, args|
       init_git_project(proj)
-      args = ["run", "lib/paired.rb", "lib/calc.rb", "--operators", "arithmetic"]
       _, err, status = mutineer(*args, chdir: proj)
       assert_equal 3, status.exitstatus, err
       assert_includes err, "mutants are in sources with no paired test"

@@ -19,7 +19,9 @@ All notable changes to this project are documented here. The format is based on
 3. Make a new baseline with `--format json` if the old one has no
    `summary.id_format` (a report of Mutineer 1.3 or older).
 4. Where an empty run is expected, pass `--allow-empty`. Action users pass
-   `extra-args: --allow-empty`. New, with no 1.x warning: a run whose
+   `extra-args: --allow-empty`. A `@v1` workflow with a blank `version`
+   input installs the newest gem, so it gets 2.0 too until #633 is fixed:
+   set `version` to stay on 1.x. New, with no 1.x warning: a run whose
    mutants are all in sources with no paired test exits 3; under `--since`,
    only the mutants on changed lines count.
 5. In CI scripts, handle exit 3. It means the run is not trustworthy. Exit 1

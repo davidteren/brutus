@@ -610,6 +610,9 @@ runs:
               (if ((.summary.scoped // false) and .summary.total == 0 and $code == "0") then
                  "", "No mutants were in scope for this diff (docs- or test-only changes), so the gate is vacuous for this PR; a full scan (e.g. the baseline refresh on main) is the backstop."
                else empty end),
+              (if (.summary.total == 0 and $code == "3") then
+                 "", "No mutant ran, so the run exits 3 (the job log says why). Pass `extra-args: --allow-empty` when an empty run is expected."
+               else empty end),
               (if (.survivors | length) > 0 then "", "### Surviving mutants", "" else empty end),
               (.survivors[:20][]
                  | "- `" + (.file | oneline) + ":\(.line)` " + (.operator | oneline) + ": `"

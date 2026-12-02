@@ -532,8 +532,9 @@ module Mutineer
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue Mutineer::DaemonBootError => e
-      # The daemon is gone for good, so the run ended rather than scoring the rest
-      # against it. A deliberate stop deserves a message, not a raw backtrace.
+      # The daemon is gone for good, or a worker database could not be set up
+      # in a mutant fork, so the run ended rather than scoring the rest against
+      # it. A deliberate stop deserves a message, not a raw backtrace.
       # Exit 3: the run is not trustworthy.
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 3
@@ -1517,7 +1518,7 @@ module Mutineer
            "#{skipped} skipped (invalid); #{ignored} ignored (suppressed); " \
            "#{dropped} dropped (repeats of a kept mutant); " \
            "#{declined_summary(extras[:declined], since: config.since)}; " \
-           "#{dry_run_unpaired_clause(config, jobs)}; " \
+           "#{dry_run_unpaired_clause(jobs, unpaired_files, config.project_root)}; " \
            "#{unmutated_summary(unmutated.size, extras[:subjects], since: config.since)}"
       exit 0
     end
@@ -1579,14 +1580,13 @@ module Mutineer
     # unpaired sources. It does not drop those sources from the list above.
     #
     # @api private
-    # @param config [Mutineer::Config] run configuration.
     # @param jobs [Array] scheduled jobs after `--since`.
+    # @param unpaired_abs [Array<String>] see {dry_run_unpaired_sources}.
+    # @param root [String] the project root.
     # @return [String] the clause, without a leading semicolon.
-    def self.dry_run_unpaired_clause(config, jobs)
-      unpaired_abs = dry_run_unpaired_sources(config)
+    def self.dry_run_unpaired_clause(jobs, unpaired_abs, root)
       return "0 unpaired" if unpaired_abs.empty?
 
-      root = config.project_root
       count = jobs.count do |subject,|
         unpaired_abs.include?(File.expand_path(subject.file, root))
       end
