@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_31079d67428796 75-78
+docs/equivalent-skips.html
+  s_86a462b1b4a1b2::t_03552809ab9e48 178
+docs/equivalent-skips.md
+  s_86a462b1b4a1b2::t_0f1eccc0b3db4c 240
+lib/mutineer/mutators/macro_option_removal.rb
+  s_86a462b1b4a1b2::t_fa5d0b8a17d81f 94,106-109,115-117
+test/mutators/macro_option_removal_test.rb
+  s_86a462b1b4a1b2::t_311c5a913b32d1 92-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "506b7a2b104430902f75362c66dc3ae182bf7b66",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
