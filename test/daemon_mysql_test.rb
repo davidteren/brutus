@@ -130,7 +130,7 @@ class DaemonMysqlTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{BASE}"
   ensure
     stop_holder(holder)
@@ -154,7 +154,7 @@ class DaemonMysqlTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{BASE}"
   ensure
     stop_holder(holder)
@@ -350,7 +350,7 @@ class DaemonMysqlTest < Minitest::Test
     RUBY
     Dir.mktmpdir do |dir|
       out, status = run_cli(1, boot: write_coverage_failing_boot(dir, APP))
-      assert_equal 1, status.exitstatus, out
+      assert_equal 3, status.exitstatus, out
       assert_includes out, "daemon coverage map unavailable"
       assert_includes out, "another Mutineer run is using #{BASE}"
       refute_match(/mutation score/i, out)

@@ -27,12 +27,16 @@ module Mutineer
   # Command-line entry point. `start` is the single public method called by
   # bin/mutineer; it parses argv, acts, and exits with a pinned code.
   #
-  # Exit codes:
-  #   0  success / requested output (--version, --help, score >= threshold)
-  #   1  survivors below threshold, a runtime error, or an ignore id
-  #      `migrate` could not map
-  #   2  usage / flag error (unknown subcommand, invalid flag, unknown operator,
-  #      out-of-range threshold)
+  # Exit codes (2.0):
+  #   0  the run is complete and no gate failed (also --version, --help)
+  #   1  the tests are too weak: score below --threshold, or a --baseline
+  #      regression; also an ignore id `migrate` could not map
+  #   2  usage / config error (unknown subcommand, invalid flag, unknown
+  #      operator or config key, bad ignore: entry, out-of-range threshold)
+  #   3  the run is not trustworthy: a red unmutated suite, a load or read
+  #      failure, a daemon or worker database failure, another run that owns
+  #      the files, an unexpected error, an unexpected empty run, or an
+  #      incomplete run under --threshold or --baseline
   class CLI
     # How to run a source that pairing skipped.
     # The reporter keeps its own copy of the longer hint.
@@ -55,7 +59,8 @@ module Mutineer
                                                      .mutineer.yml. --dry-run lists
                                                      each change and every entry
                                                      that matches no mutant, writes
-                                                     nothing, and exits 1 for a miss.
+                                                     nothing, and exits 1 for a miss,
+                                                     and 3 for a source it cannot read.
                                                      run warns and still exits 0
         init [--rails] [--force]                     Write .mutineer.yml and print
                                                      the first run command.
@@ -74,10 +79,11 @@ module Mutineer
                              by the same rules inside its pack.
                              --test replaces pairing and the map
         --operators LIST     Comma-separated operator names (default: Tier 1 set)
-        --threshold FLOAT    Fail (exit 1) when score < FLOAT (default: 0 = off)
+        --threshold FLOAT    Fail (exit 1) when score < FLOAT (default: 0 = off);
+                             an incomplete run exits 3
         --baseline FILE      Fail (exit 1) on NEW survivors or a score drop vs a prior
-                             --format json run, or when the run is incomplete
-                             (CI delta gate)
+                             --format json run (CI delta gate); an incomplete run
+                             exits 3
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)
@@ -319,7 +325,7 @@ module Mutineer
           filter_owned = true
         when :failed
           warn "mutineer: cannot redirect stdout and stderr, so a database password would be printed"
-          exit 1
+          exit 3
         end
         run(config)
       when "migrate"
@@ -342,16 +348,16 @@ module Mutineer
       end
     rescue StandardError, ScriptError => e
       # Last resort (#341): an error no handler above expects would otherwise
-      # reach Ruby's default printer, which shows its message unredacted. Same
-      # exit 1 as that printer, with the message and backtrace redacted. A
-      # message that raises while it is built is not shown at all.
+      # reach Ruby's default printer, which shows its message unredacted. The
+      # run is not trustworthy, so exit 3, with the message and backtrace
+      # redacted. A message that raises while it is built is not shown at all.
       details = begin
         e.full_message(highlight: false)
       rescue StandardError, ScriptError
         Redaction::FAILED
       end
       warn "mutineer: #{Redaction.text(details)}"
-      exit 1
+      exit 3
     ensure
       # Flush after the report is printed and before the process exits, while
       # extra_urls is still set. Then drop them so a later in-process call
@@ -419,8 +425,9 @@ module Mutineer
       warn "mutineer: #{e.message}"
       exit 2
     rescue Mutineer::ParseError => e
+      # A source it cannot read is not a stale entry (exit 1): exit 3.
       warn "mutineer: error reading: #{e.message}"
-      exit 1
+      exit 3
     rescue SystemCallError => e
       warn "mutineer: #{e.message}"
       exit 2
@@ -504,28 +511,29 @@ module Mutineer
       # below. This covers a file loaded on any other path; report it cleanly
       # rather than dumping a backtrace.
       warn "mutineer: cannot load source: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::ParseError => e
       warn "mutineer: error reading: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::SmokeCheckError => e
       # The unmutated suite is not green under --test-command: a broken
-      # environment, not weak tests. Runtime error (exit 1), not usage (exit 2).
+      # environment, not weak tests. Untrustworthy run (exit 3), not usage (exit 2).
       warn "mutineer: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::ConcurrentRunError => e
-      # Another process owns a source file. Runtime error (exit 1), not a
+      # Another process owns a source file. Untrustworthy run (exit 3), not a
       # backtrace: the working tree is still the other run's responsibility.
       warn "mutineer: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::CoverageFromError => e
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue Mutineer::DaemonBootError => e
       # The daemon is gone for good, so the run ended rather than scoring the rest
       # against it. A deliberate stop deserves a message, not a raw backtrace.
+      # Exit 3: the run is not trustworthy.
       warn "mutineer: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::ProjectLoadError => e
       # A boot file, source or --require file failed to load. The message is
       # already redacted; --verbose adds the backtrace and the cause chain.
@@ -539,7 +547,7 @@ module Mutineer
       else
         warn "mutineer: re-run with --verbose for the backtrace and causes"
       end
-      exit 1
+      exit 3
     end
 
     # Flag validation: every flag/usage failure exits 2, consistent with the
@@ -1204,10 +1212,13 @@ module Mutineer
         puts hint
       end
 
-      # --baseline and --threshold are independent gates OR'd together. The
-      # baseline gate fails on a regression or an incomplete run (#283).
-      # `max` of two 0/1 codes is the OR; usage (2) is handled earlier and wins.
-      baseline_exit = delta && (delta.regressed || delta.incomplete) ? 1 : 0
+      # Independent checks. The highest code wins: 3 (the run is not
+      # trustworthy) beats 1 (the tests are too weak). Usage (2) exits before
+      # this line.
+      baseline_exit = if delta&.incomplete then 3
+                      elsif delta&.regressed then 1
+                      else 0
+                      end
       exit [reporter.exit_code(threshold: config.threshold), baseline_exit].max
     end
 

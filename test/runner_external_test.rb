@@ -196,19 +196,19 @@ class RunnerExternalTest < Minitest::Test
       wr_resume.write("1")
       wr_resume.close
       wait_child(pid)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_match(/another mutineer run owns/, err)
       assert_equal original, File.binread(path)
     end
   end
 
   # A command that fails on the UNMUTATED tree is a broken environment: abort
-  # before scoring (exit 1), name the diagnosis, run zero mutants.
+  # before scoring (exit 3), name the diagnosis, run zero mutants.
   def test_smoke_failure_aborts
     with_project("calculator_strong_test.rb") do |proj|
       out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                   "--test-command", "#{RUBY} -e exit(1) %{files}", chdir: proj)
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_match(/unmutated suite is not green/, err)
       refute_match(/mutation score/i, out)
     end
@@ -357,7 +357,7 @@ class RunnerExternalTest < Minitest::Test
     with_order_dependent_project do |proj|
       _out, err, status = mutineer("run", "ledger.rb", "--test", "ledger_test.rb",
                                    "--test-command", "#{RUBY} %{files}", chdir: proj, env: { "SEED" => "2", "TESTOPTS" => nil })
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_match(/unmutated suite is not green/, err)
     end
   end
@@ -560,7 +560,7 @@ class RunnerExternalTest < Minitest::Test
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                    "--test-command", "#{RUBY} %{files}", chdir: proj,
                                    env: NO_LOAD_ENV.merge("RUBYLIB" => "test/support"))
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       first = err.split("--- last output ---").first
       assert_includes first, "the suite could not load a file (cannot load such file -- nope_535); " \
                              "--test-command does not pass your RUBYLIB to the command; if the missing file is in a " \
@@ -571,7 +571,7 @@ class RunnerExternalTest < Minitest::Test
 
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                    "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "UNMUTATED source — the suite could not load a file (cannot load such file -- nope_535); " \
                            "the unmutated suite is not green"
     end
@@ -585,7 +585,7 @@ class RunnerExternalTest < Minitest::Test
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                    "--test-command", "#{RUBY} %{files}", chdir: proj,
                                    env: NO_LOAD_ENV.merge("RUBYLIB" => "test/support"))
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "the unmutated suite is not green"
       refute_includes err, "could not load a file"
     end
@@ -599,7 +599,7 @@ class RunnerExternalTest < Minitest::Test
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                    "--test-command", "#{RUBY} %{files}", chdir: proj,
                                    env: NO_LOAD_ENV.merge("RUBYLIB" => "test/support"))
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       first, tail = err.split("--- last output ---")
       refute_includes tail, "cannot load such file", "the LoadError line must be above the tail"
       assert_includes first, "the suite could not load a file (cannot load such file -- nope_535); " \
@@ -614,7 +614,7 @@ class RunnerExternalTest < Minitest::Test
       wrapper = "sh -c #{Shellwords.escape("unset RUBYLIB; exec #{RUBY} \"$@\"")} sh %{files}"
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "-I", "support",
                                    "--test-command", wrapper, chdir: proj, env: NO_LOAD_ENV)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       first = err.split("--- last output ---").first
       assert_includes first, "the suite could not load a file (cannot load such file -- probe_helper); " \
                              "if it is in a load_path directory: Mutineer passes those directories to the command " \

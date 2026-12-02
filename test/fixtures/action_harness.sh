@@ -570,3 +570,7 @@ grep -q 'resolved mutineer 9%25%0AX, but a baseline' "$SCRATCH/case26h/stdout.tx
 echo; echo "== 26i: the since floor escapes a gem version with % and a newline too =="
 run_step case26i SINCE=none STUB_VERSION=$'0%\nX'
 grep -q 'resolved mutineer 0%25%0AX, but the action' "$SCRATCH/case26i/stdout.txt" && echo "  OK: case26i version escaped" || echo "  FAIL: case26i version not escaped"
+
+echo; echo "== 27: an untrustworthy run (2.0, exit 3) =="
+run_step case27 STUB_EXIT=3
+grep -qx 'exit-code=3' "$SCRATCH/case27/gh-output.txt" && echo "  OK: case27 sets exit-code=3" || echo "  FAIL: case27 exit-code is not 3"

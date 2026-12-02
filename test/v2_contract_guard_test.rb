@@ -1,0 +1,26 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+# Temporary. Group 20-I (#284) removes this file when `integration/v2.0` goes
+# to `main`.
+#
+# A sync from `main` merges 1.x code into the 2.0 branch. These tests fail
+# such a merge when it brings back a 1.x exit code, the 1.x "becomes an
+# error" phrase, or a 1.x schema version.
+class V2ContractGuardTest < Minitest::Test
+  # Each 1.x run rescue ended with a bare `exit 1`. In 2.0 a run failure exits
+  # 3, and only the gate line (`exit [..].max`) and `migrate`
+  # (`exit(... ? 0 : 1)`) can exit 1. This finds a bare `exit 1` statement. It
+  # does not find `exit 1 if ...` or `exit(code)`.
+  def test_cli_has_no_bare_exit_one_statement
+    lines = File.readlines(File.expand_path("../lib/mutineer/cli.rb", __dir__))
+    bare = lines.each_with_index.select { |line, _| line.match?(/^\s*exit\(?\s*1\)?\s*(?:#.*)?$/) }
+    assert_empty bare.map { |line, i| "cli.rb:#{i + 1}: #{line.strip}" },
+                 "a run failure exits 3 in 2.0, not 1"
+  end
+
+  def test_schema_version_is_major_two
+    assert_match(/\A2\./, Mutineer::Reporter::SCHEMA_VERSION)
+  end
+end

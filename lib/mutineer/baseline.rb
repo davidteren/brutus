@@ -10,7 +10,7 @@ module Mutineer
   # `mutineer run --format json` document (no bespoke format to version).
   # Diff the current run against it by survivor id: a NEW survivor
   # (id present now, absent in the baseline) OR a score drop is a regression the
-  # CLI turns into exit 1. Pure data, stdlib `json` only, no fork, no Rails, so
+  # CLI turns into exit 1 (an incomplete run exits 3). Pure data, stdlib `json` only, no fork, no Rails, so
   # it is testable in isolation from a canned JSON + a hand-built AggregateResult.
   class Baseline
     # The verdict of diffing a current run against the baseline.

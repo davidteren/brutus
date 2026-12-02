@@ -731,7 +731,7 @@ class CliTest < Minitest::Test
   end
 
   # #96: a red unmutated suite must not certify a 100% mutation gate.
-  def test_failing_clean_suite_exits_one_not_perfect_score
+  def test_failing_clean_suite_exits_three_not_perfect_score
     with_project do |proj|
       File.write(File.join(proj, "calculator_strong_test.rb"), <<~RUBY)
         require "minitest/autorun"
@@ -750,7 +750,7 @@ class CliTest < Minitest::Test
         "--operators", "arithmetic", "--jobs", "1", "--format", "json",
         "--threshold", "100", chdir: proj
       )
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_match(/unmutated suite is not green/, err)
       assert_match(/CalculatorStrongTest#test_unrelated/, err)
       refute_match(/"score": 100\.0/, out)
@@ -1255,14 +1255,14 @@ class CliTest < Minitest::Test
     with_project do |proj|
       File.write(File.join(proj, "broken.rb"), "def oops(\n")
       _, err, status = mutineer("run", "broken.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_includes err, "mutineer: cannot load broken.rb: SyntaxError"
       refute_includes err, "cli.rb:", "no internal backtrace should leak"
     end
   end
 
   # #288: a load error in the tool process can quote DATABASE_URL. The run
-  # prints one redacted line and exits 1, with no backtrace unless --verbose.
+  # prints one redacted line and exits 3, with no backtrace unless --verbose.
   BAD_DATABASE_URL = "postgres://u:s3cret@ho st/db"
   # A boot file that fails the way Rails does on a malformed DATABASE_URL.
   URI_BOOT = %(require "uri"\nURI.parse(ENV.fetch("DATABASE_URL"))\n)
@@ -1279,9 +1279,9 @@ class CliTest < Minitest::Test
     err.lines.grep(/\A\s/)
   end
 
-  # #341: an unexpected error is printed redacted, with exit 1, instead of
+  # #341: an unexpected error is printed redacted, with exit 3, instead of
   # reaching Ruby's default printer with the raw password.
-  def test_unexpected_error_is_redacted_and_exits_1
+  def test_unexpected_error_is_redacted_and_exits_3
     cli = Mutineer::CLI.singleton_class
     original = Mutineer::CLI.method(:run)
     cli.send(:define_method, :run) { |_config| raise "cannot connect: s3cret" }
@@ -1294,7 +1294,7 @@ class CliTest < Minitest::Test
           Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb"]) }
         end
       end
-      assert_equal 1, status.status
+      assert_equal 3, status.status
       assert_includes err, "mutineer: "
       assert_includes err, "cannot connect: [REDACTED]"
       refute_includes err, "s3cret"
@@ -1306,7 +1306,7 @@ class CliTest < Minitest::Test
 
   # A ScriptError (NotImplementedError here) is caught by the last-resort
   # handler too, so it cannot reach Ruby's printer unredacted (#341).
-  def test_unexpected_script_error_is_redacted_and_exits_1
+  def test_unexpected_script_error_is_redacted_and_exits_3
     cli = Mutineer::CLI.singleton_class
     original = Mutineer::CLI.method(:run)
     cli.send(:define_method, :run) { |_config| raise NotImplementedError, "adapter: s3cret" }
@@ -1319,7 +1319,7 @@ class CliTest < Minitest::Test
           Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb"]) }
         end
       end
-      assert_equal 1, status.status
+      assert_equal 3, status.status
       assert_includes err, "adapter: [REDACTED]"
       refute_includes err, "s3cret"
     end
@@ -1360,7 +1360,7 @@ class CliTest < Minitest::Test
   def test_boot_error_hides_the_database_password
     _, err, status = run_with_boot(URI_BOOT)
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: cannot load boot.rb: URI::InvalidURIError"
     assert_includes err, "[REDACTED]"
     refute_includes err, "s3cret"
@@ -1371,7 +1371,7 @@ class CliTest < Minitest::Test
   def test_boot_error_prints_a_redacted_backtrace_under_verbose
     _, err, status = run_with_boot(URI_BOOT, "--verbose")
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "boot.rb:2"
     refute_includes err, "s3cret"
     refute_includes err, "re-run with --verbose"
@@ -1388,16 +1388,16 @@ class CliTest < Minitest::Test
     RUBY
     _, err, status = run_with_boot(boot, "--verbose")
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: caused by: URI::InvalidURIError"
     assert_includes err, "[REDACTED]"
     refute_includes err, "s3cret"
   end
 
-  def test_boot_load_error_exits_one_cleanly
+  def test_boot_load_error_exits_three_cleanly
     _, err, status = run_with_boot(%(require "no_such_gem_288"\n))
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: cannot load boot.rb: LoadError"
     assert_empty backtrace_lines(err)
   end
@@ -1409,7 +1409,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load extra.rb: RuntimeError"
       refute_includes err, "s3cret"
       assert_empty backtrace_lines(err)
@@ -1424,7 +1424,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--boot", "bööt.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load bööt.rb: RuntimeError"
       refute_includes err.b, "s3cret".b
     end
@@ -1529,10 +1529,10 @@ class CliTest < Minitest::Test
     end
   end
 
-  def test_boot_not_implemented_error_exits_one_cleanly
+  def test_boot_not_implemented_error_exits_three_cleanly
     _, err, status = run_with_boot(%(raise NotImplementedError, "adapter for #{BAD_DATABASE_URL}"\n))
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: cannot load boot.rb: NotImplementedError"
     refute_includes err, "s3cret"
   end
@@ -1551,7 +1551,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "fail_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no db: postgres://u:[REDACTED]@ho st/db"
       refute_includes err, "s3cret"
     end
@@ -1563,7 +1563,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "boom_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "[mutineer] load failed: RuntimeError: cannot connect: postgres://u:[REDACTED]@ho st/db"
       assert_includes err, "[mutineer] re-run with --verbose for the backtrace"
       refute_includes err, "s3cret"
@@ -1576,13 +1576,13 @@ class CliTest < Minitest::Test
     end
   end
 
-  def test_source_argument_error_at_load_exits_one
+  def test_source_argument_error_at_load_exits_three
     with_project do |proj|
       File.write(File.join(proj, "bad.rb"), %(def one = 1\nraise ArgumentError, "bad #{BAD_DATABASE_URL}"\n))
       _, err, status = mutineer("run", "bad.rb", "--test", "calculator_strong_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "cannot load"
       refute_includes err, "s3cret"
       refute_includes err, "needs other files loaded first"
@@ -1617,7 +1617,7 @@ class CliTest < Minitest::Test
     with_source_needs_boot do |proj|
       out, err, status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb",
                                   "--format", "json", "--output", "report.json", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_equal "", out
       refute File.exist?(File.join(proj, "report.json")), "a load failure writes no report"
       assert_source_needs_boot(err, "lib/shop/cart.rb: NameError: uninitialized constant Shop::Cart::Price")
@@ -1626,14 +1626,14 @@ class CliTest < Minitest::Test
 
       _, verbose, verbose_status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb",
                                             "--verbose", chdir: proj)
-      assert_equal 1, verbose_status.exitstatus, verbose
+      assert_equal 3, verbose_status.exitstatus, verbose
       assert_source_needs_boot(verbose, "lib/shop/cart.rb: NameError")
       assert_includes verbose, "cart.rb:"
       refute_includes verbose, "re-run with --verbose"
 
       _, redefine, redefine_status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb",
                                               "--strategy", "redefine", chdir: proj)
-      assert_equal 1, redefine_status.exitstatus, redefine
+      assert_equal 3, redefine_status.exitstatus, redefine
       assert_source_needs_boot(redefine, "lib/shop/cart.rb: NameError")
     end
   end
@@ -1644,7 +1644,7 @@ class CliTest < Minitest::Test
       with_source_needs_boot do |proj|
         File.write(File.join(proj, ".mutineer.yml"), yaml)
         _, err, status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb", chdir: proj)
-        assert_equal 1, status.exitstatus, err
+        assert_equal 3, status.exitstatus, err
         assert_source_needs_boot(err, "lib/shop/cart.rb: NameError: uninitialized constant Shop::Cart::Price")
         refute_includes err, "cannot load lib/shop.rb"
         refute_includes err, "cannot load lib/shop/price.rb"
@@ -1698,7 +1698,7 @@ class CliTest < Minitest::Test
       with_project do |proj|
         File.write(File.join(proj, "box.rb"), "class Box\n  #{body}  def self.size = VALUE\nend\n")
         _, err, status = mutineer("run", "box.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-        assert_equal 1, status.exitstatus, err
+        assert_equal 3, status.exitstatus, err
         assert_source_needs_boot(err, "box.rb: #{error_class}")
       end
     end
@@ -1717,7 +1717,7 @@ class CliTest < Minitest::Test
       with_project do |proj|
         File.write(File.join(proj, "bad.rb"), body)
         _, err, status = mutineer("run", "bad.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-        assert_equal 1, status.exitstatus, err
+        assert_equal 3, status.exitstatus, err
         assert_includes err, "mutineer: cannot load bad.rb: #{error_class}"
         refute_includes err, "needs other files loaded first"
       end
@@ -1727,7 +1727,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "boot.rb"), "MissingBoot376\n")
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                 "--boot", "boot.rb", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load boot.rb: NameError"
       refute_includes err, "needs other files loaded first"
     end
@@ -1736,7 +1736,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "extra.rb"), "MissingRequire376\n")
       File.write(File.join(proj, ".mutineer.yml"), "require:\n  - extra.rb\n")
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load extra.rb: NameError"
       refute_includes err, "needs other files loaded first"
     end
@@ -3218,11 +3218,11 @@ class CliTest < Minitest::Test
   end
 
   # #283 AE1 end to end: a broken run errors every baseline survivor. Without
-  # --threshold, --baseline still fails it (exit 1), and none reads as fixed.
+  # --threshold, --baseline still fails it (exit 3), and none reads as fixed.
   # The test command is shell only, so it does not depend on which Ruby the
   # external backend picks: it passes on the original file and exits 127
   # (scored error) on any mutant.
-  def test_baseline_exits_one_when_every_baseline_survivor_errors
+  def test_baseline_exits_three_when_every_baseline_survivor_errors
     with_project do |proj|
       _, err, s1 = mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb",
                             "--format", "json", "--output", "base.json", chdir: proj)
@@ -3235,7 +3235,7 @@ class CliTest < Minitest::Test
                                   "--test-command", "sh -c 'cmp -s calculator.rb calculator.rb.orig || exit 127' " \
                                                     "sh %{files}",
                                   "--jobs", "1", "--format", "json", "--baseline", "base.json", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       doc = JSON.parse(out)["baseline"]
       assert_equal true, doc["incomplete"]
       assert_equal false, doc["regressed"]
@@ -3243,6 +3243,54 @@ class CliTest < Minitest::Test
       assert_equal stored, doc["unverified_survivors"].map { |h| h["id"] }.sort
       assert_equal ["error"], doc["unverified_survivors"].map { |h| h["status"] }.uniq
       assert_includes err, "so the --baseline gate fails"
+    end
+  end
+
+  # 2.0: a run that is both incomplete and regressed exits 3. The highest
+  # code wins: an untrustworthy run (3) beats weak tests (1).
+  def test_incomplete_and_regressed_baseline_run_exits_three
+    with_project do |proj|
+      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "calculator.rb.orig"))
+      common = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--operators", "arithmetic",
+                "--jobs", "1", "--format", "json"]
+      # Every mutant killed: the baseline stores no survivor.
+      _, err, s1 = mutineer(*common, "--output", "base.json",
+                            "--test-command", "sh -c 'cmp -s calculator.rb calculator.rb.orig || exit 1' sh %{files}",
+                            chdir: proj)
+      assert_equal 0, s1.exitstatus, err
+      # A mutant of the % line survives (new); every other mutant errors (exit 127).
+      out, err, status = mutineer(*common, "--baseline", "base.json",
+                                  "--test-command", "sh -c 'cmp -s calculator.rb calculator.rb.orig && exit 0; " \
+                                                    "grep -q \"a % b\" calculator.rb || exit 0; exit 127' sh %{files}",
+                                  chdir: proj)
+      doc = JSON.parse(out)["baseline"]
+      assert_equal true, doc["regressed"], err
+      assert_equal true, doc["incomplete"], err
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "so the --baseline gate fails (exit 3)"
+    end
+  end
+
+  # 2.0 --help names the exit codes of the gates and of migrate.
+  def test_help_names_the_2_0_exit_codes
+    out, _, status = mutineer("--help")
+    assert_equal 0, status.exitstatus
+    flat = out.gsub(/\s+/, " ")
+    assert_includes flat, "--threshold FLOAT Fail (exit 1) when score < FLOAT (default: 0 = off); an incomplete run exits 3"
+    assert_includes flat, "--baseline FILE Fail (exit 1) on NEW survivors or a score drop vs a prior " \
+                          "--format json run (CI delta gate); an incomplete run exits 3"
+    assert_includes flat, "exits 1 for a miss, and 3 for a source it cannot read."
+  end
+
+  # A source migrate cannot read is not a stale entry (exit 1): exit 3.
+  def test_migrate_exits_three_when_a_source_cannot_be_parsed
+    skip "root reads any file" if Process.uid.zero?
+    with_project do |proj|
+      File.chmod(0o000, File.join(proj, "calculator.rb"))
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - 0123456789ab\n")
+      _, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "mutineer: error reading:"
     end
   end
 
@@ -3325,7 +3373,7 @@ class CliTest < Minitest::Test
 
       write.("test/calc_test.rb", "require 'missing_helper'\n")
       _out, err, status = run.call
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_match(/no test recorded coverage/, err)
       assert_match(/missing_helper/, err)
     end

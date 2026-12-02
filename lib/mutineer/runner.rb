@@ -27,7 +27,7 @@ module Mutineer
   # Raised when the tool process cannot load a project file: the boot file, a
   # standalone source, or a `--require` path. The message is redacted and the
   # original exception is not kept as `cause`, so neither can show the
-  # DATABASE_URL password. The CLI maps it to a runtime error (exit 1).
+  # DATABASE_URL password. The CLI maps it to an untrustworthy run (exit 3).
   class ProjectLoadError < StandardError
     # @return [Array<String>] the redacted `Class: message` of each exception
     #   in the original `cause` chain, outermost first.
@@ -119,7 +119,7 @@ module Mutineer
 
       if config.daemon
         # The daemon loads these files itself and would report a missing one as
-        # a boot failure (exit 1). Check here so it stays a usage error (exit 2),
+        # a boot failure (exit 3). Check here so it stays a usage error (exit 2),
         # as it is in process.
         check_boot_files!(config)
         result = DaemonBackend.execute(config, operator_classes)

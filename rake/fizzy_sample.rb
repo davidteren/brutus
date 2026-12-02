@@ -180,7 +180,7 @@ module FizzySample
     end
 
     # True when Mutineer finished: exit 0 (pass) or 1 (gate failed) and a report.
-    # Exit 2 is a usage or config error.
+    # Exit 2 is a usage or config error, and exit 3 is a run that is not trustworthy.
     #
     # @param status [Integer, nil]
     # @param report_path [String]

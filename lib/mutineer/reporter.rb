@@ -148,10 +148,10 @@ module Mutineer
       gates << "--baseline" if baseline&.incomplete
       return warn_errors_without_gate(err) if gates.empty?
 
-      fails = gates.size == 1 ? "the #{gates.first} gate fails" : "the #{gates.join(' and ')} gates fail"
+      fails = gates.size == 1 ? "the #{gates.first} gate fails (exit 3)" : "the #{gates.join(' and ')} gates fail (exit 3)"
       # Both ways a run can fail the gate on completeness, said here rather than in
       # the human renderer: --format json is the documented CI path, and a run that
-      # exits 1 must say why on every format, not only the one a person reads.
+      # exits 3 must say why on every format, not only the one a person reads.
       if @agg.broken_nil_score?
         err.puts "[mutineer] nothing could be scored (#{broken_counts_detail}), so " \
                  "#{fails}. See no_verdict[] in --format json for the cause of each."
@@ -258,11 +258,11 @@ module Mutineer
       verdict(out, threshold) if threshold && threshold.positive?
     end
 
-    # 0 pass / 1 below threshold or untestable-with-errors. Usage errors (exit 2)
-    # are the CLI's job. When the score is nil (nothing killed or survived), pure
-    # no_coverage / all-ignored / empty still skip the gate; if any mutant was
-    # errored, timed out, or uncapturable, fail the gate so a broken harness
-    # cannot green CI under --threshold.
+    # 0 pass / 1 below threshold / 3 an incomplete run (not trustworthy).
+    # Usage errors (exit 2) are the CLI's job. When the score is nil (nothing
+    # killed or survived), pure no_coverage / all-ignored / empty still skip
+    # the gate; a broken harness fails as incomplete, so it cannot green CI
+    # under --threshold.
     def exit_code(threshold:)
       return 0 if threshold.nil? || threshold <= 0
 
@@ -270,7 +270,7 @@ module Mutineer
       # what was attempted is not this suite's score: without this, 90 errored
       # mutants and 10 that ran (9 killed) reports 90% and exits 0, so CI cannot
       # tell a complete run from a broken one.
-      return 1 if @agg.incomplete?
+      return 3 if @agg.incomplete?
 
       score = @agg.mutation_score
       return 0 if score.nil? # pure no_coverage / ignored / empty — gate skipped
@@ -808,7 +808,7 @@ module Mutineer
     def baseline_json(delta)
       {
         regressed: delta.regressed,
-        # Additive (2.0, #283): the run fails the completeness rule; --baseline exits 1.
+        # Additive (2.0, #283): the run fails the completeness rule; --baseline exits 3.
         incomplete: delta.incomplete,
         score_before: delta.score_before,
         score_after: delta.score_after,
@@ -1846,7 +1846,7 @@ module Mutineer
         return
       end
 
-      # Same rule as exit_code, or the report says PASSED on a run that exits 1 —
+      # Same rule as exit_code, or the report says PASSED on a run that fails —
       # and with --output that wrong verdict is what gets archived.
       passed = @agg.meets_threshold?(threshold)
       if @agg.broken_share_exceeded?

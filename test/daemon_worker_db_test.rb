@@ -697,7 +697,7 @@ class DaemonWorkerDbTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
     refute_includes out, "mutation score"
     refute_includes out, "not green"
@@ -728,7 +728,7 @@ class DaemonWorkerDbTest < Minitest::Test
     flunk("holder did not start: #{line.inspect}") unless line&.start_with?("READY")
 
     out, status = run_cli(1, env: { "MUTINEER_SECOND_DB" => "1" })
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{extra}"
     refute_includes out, "mutation score"
     assert system("git", "-C", APP, "check-ignore", "-q", "--", "storage/extra.sqlite3-mutineer.lock"),
@@ -755,7 +755,7 @@ class DaemonWorkerDbTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
   ensure
     stop_holder(holder)
@@ -807,7 +807,7 @@ class DaemonWorkerDbTest < Minitest::Test
       seen = run_holds_sqlite_lock?(pid, log)
       assert seen, "run A never held the lock\n#{File.read(log)}"
       out, status = run_cli(1)
-      assert_equal 1, status.exitstatus, out
+      assert_equal 3, status.exitstatus, out
       assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
       refute_includes out, "not green"
       a_status = wait_child(pid, timeout: 240)
@@ -874,7 +874,7 @@ class DaemonWorkerDbTest < Minitest::Test
     RUBY
     Dir.mktmpdir do |dir|
       out, status = run_cli(1, boot: write_coverage_failing_boot(dir, APP))
-      assert_equal 1, status.exitstatus, out
+      assert_equal 3, status.exitstatus, out
       assert_includes out, "daemon coverage map unavailable"
       assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
       refute_match(/mutation score/i, out)

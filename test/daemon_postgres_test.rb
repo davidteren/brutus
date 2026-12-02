@@ -125,7 +125,7 @@ class DaemonPostgresTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, BASE
     assert_match(/being accessed|other users|could not provision/i, out)
     refute_match(/mutation score/i, out)
@@ -157,7 +157,7 @@ class DaemonPostgresTest < Minitest::Test
     assert status.success?, out
 
     out, status = run_cli(1, env: { "PGUSER" => "mutineer_no_createdb", "PGPASSWORD" => "mutineer_no_createdb" })
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_match(/permission denied/i, out)
     assert_includes out, BASE
   ensure
@@ -181,7 +181,7 @@ class DaemonPostgresTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{BASE}"
   ensure
     stop_holder(holder)
@@ -247,7 +247,7 @@ class DaemonPostgresTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{BASE}"
   ensure
     stop_holder(holder)
@@ -284,7 +284,7 @@ class DaemonPostgresTest < Minitest::Test
     RUBY
     Dir.mktmpdir do |dir|
       out, status = run_cli(1, boot: write_coverage_failing_boot(dir, APP))
-      assert_equal 1, status.exitstatus, out
+      assert_equal 3, status.exitstatus, out
       assert_includes out, "daemon coverage map unavailable"
       assert_includes out, "another Mutineer run is using #{BASE}"
       refute_match(/mutation score/i, out)
