@@ -160,6 +160,7 @@ module Mutineer
       nodes = [program]
       while (node = nodes.pop)
         return [] if node.is_a?(Prism::CallNode) && (NAMING_CALLS.include?(node.name) || computed_method_read?(node))
+        return [] if node.is_a?(Prism::InterpolatedSymbolNode) # `:"ev#{x}"` may name any method
         # Compared as strings: a literal with invalid bytes has no Symbol.
         return [] if (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) &&
                      NAMING_CALLS.any? { |call| call.name == node.unescaped }
@@ -300,8 +301,8 @@ module Mutineer
     # in the source. A file with one, or with a symbol or string of one
     # (`method(:const_get)`), may call a stored lambda while it loads
     # ({deferred_or_writes}).
-    NAMING_CALLS = (%i[const_get constantize safe_constantize binding each_object reachable_objects_from] +
-                    SEND_CALLS + STRING_EVALS).freeze
+    NAMING_CALLS = (%i[const_get constantize safe_constantize binding each_object reachable_objects_from
+                       to_sym intern to_proc try try! public_instance_method] + SEND_CALLS + STRING_EVALS).freeze
 
     # The calls that return a method by name for a later `call`
     # (`k.method(:alias_method).call(...)`).

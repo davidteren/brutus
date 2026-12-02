@@ -1663,7 +1663,11 @@ class ProjectTest < Minitest::Test
     m29: "F = -> { X ||= Struct.new(:a) do def m29; end end }\n\"F\".constantize.call\n",
     m30: "F = -> { X ||= Struct.new(:a) do def m30; end end }\nERB.new(t).result(binding)\n",
     m31: "F = -> { X ||= Struct.new(:a) do def m31; end end }\nObject.method(:\"const_\#{1}\").call(:F)\n",
-    m32: "F = -> { X ||= Struct.new(:a) do def m32; end end }\nObject.method(\"const_\" \"get\").call(:F)\n"
+    m32: "F = -> { X ||= Struct.new(:a) do def m32; end end }\nObject.method(\"const_\" \"get\").call(:F)\n",
+    m33: "F = -> { X ||= Struct.new(:a) do def m33; end end }\nn.to_sym.to_proc.call(Object, :F).call\n",
+    m34: "F = -> { X ||= Struct.new(:a) do def m34; end end }\nModule.public_instance_method(n)\n",
+    m35: "F = -> { X ||= Struct.new(:a) do def m35; end end }\n1.then(&:\"ev\#{1}\")\n",
+    m36: "F = -> { X ||= Struct.new(:a) do def m36; end end }\nObject.try(n)\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
