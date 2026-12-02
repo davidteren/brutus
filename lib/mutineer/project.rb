@@ -131,7 +131,7 @@ module Mutineer
 
     # Whether `node` holds a `redo` that restarts it (#643). A `redo` in the
     # body of a def, a block, a lambda, a `while` or `until` loop, or the
-    # index or body of a `for` loop restarts that one, so those are not
+    # index or body of a `for` loop does not restart `node`, so those are not
     # searched. Their other parts run in `node`, so they are: a block's or a
     # lambda's parameter defaults, a def's receiver, a `for` loop's
     # collection. A class body is searched too: a `redo` there restarts the
