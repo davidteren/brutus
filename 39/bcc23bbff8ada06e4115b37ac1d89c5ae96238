@@ -1,0 +1,25 @@
+docs/rails.html
+  s_86a462b1b4a1b2::t_e59b3acc89f096 63
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_22e7177875e2eb 1434,1710-1711,1716-1730
+lib/mutineer/mutator_registry.rb
+  s_86a462b1b4a1b2::t_02737b9725bee4 102,104
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_2d899d6f3f93f6 225-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "39bcc23bbff8ada06e4115b37ac1d89c5ae96238",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
