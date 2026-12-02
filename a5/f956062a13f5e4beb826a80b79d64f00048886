@@ -1,0 +1,21 @@
+lib/mutineer/job_plan.rb
+  s_86a462b1b4a1b2::t_f843cca3808fb7 42-43
+test/runner_external_test.rb
+  s_86a462b1b4a1b2::t_f673b1b2008193 827-830
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5f956062a13f5e4beb826a80b79d64f00048886",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
