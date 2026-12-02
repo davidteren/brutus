@@ -163,6 +163,34 @@ class BaselineTest < Minitest::Test
            "a new survivor id regresses even when scoped"
   end
 
+  # #570: a partial run (--only) scores a part of the mutants, so its score has
+  # another denominator than the full baseline. The score check is skipped.
+  def test_a_partial_run_skips_the_score_check
+    base = Mutineer::Baseline.new(baseline_doc(%w[aaa], score: 90.0)) # 9 killed, 1 survived
+    current = agg(survivor("aaa")) # 0.0%
+
+    delta = base.diff(current, partial: true)
+    refute delta.score_comparable
+    refute delta.score_drop
+    refute delta.regressed
+    assert base.diff(current).score_drop, "the same run with no keyword still gates on the drop"
+  end
+
+  def test_a_partial_run_still_regresses_on_a_new_survivor
+    base = Mutineer::Baseline.new(baseline_doc(%w[aaa], score: 90.0))
+    delta = base.diff(agg(survivor("zzz")), partial: true)
+
+    assert delta.regressed
+    refute delta.score_comparable
+  end
+
+  def test_a_partial_incomplete_run_is_still_incomplete
+    base = Mutineer::Baseline.new(baseline_doc(%w[aaa], score: 90.0))
+    delta = base.diff(agg(Mutineer::Result.error("boom"), Mutineer::Result.error("boom")), partial: true)
+
+    assert delta.incomplete
+  end
+
   # The reverse direction: a report that was itself diff-scoped, later used AS
   # the baseline, must not have its scoped score compared against a full run's.
   def test_scoped_baseline_doc_also_skips_score_drop

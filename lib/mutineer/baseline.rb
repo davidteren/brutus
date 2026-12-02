@@ -38,11 +38,13 @@ module Mutineer
     #                     Filled on a diff-scoped side too (#283, #286).
     #   score_drop      - the exact score fell by more than epsilon (see
     #                     #diff). nil on either side skips the check, and a
-    #                     diff-scoped run (`scoped: true`) never sets it.
+    #                     diff-scoped run (`scoped: true`) or a partial run
+    #                     (`partial: true`) never sets it.
     #                     score_before and score_after are rounded, so a drop
     #                     can show with equal values.
     #   score_comparable - the two scores share a denominator (neither side was
-    #                     diff-scoped and both are non-nil), so a consumer may
+    #                     diff-scoped, the run was not partial, and both are
+    #                     non-nil), so a consumer may
     #                     render them side by side. False means the score-drop
     #                     check was skipped, not that it passed.
     #   regressed       - any new survivors OR a score drop.
@@ -139,8 +141,9 @@ module Mutineer
     # completeness rule, so a broken run that errors every stored survivor
     # fails `--baseline` rather than reading as a fix (#283). An empty run
     # cannot verify a fix, so it reports no fixed survivors.
-    # `partial: true` marks a run that can omit mutants (`--only`, `--fail-fast`):
-    # known kills and ignores still count as fixes, but absent ids do not.
+    # `partial: true` marks a run that can omit mutants (`--only`): known kills
+    # and ignores still count as fixes, but absent ids do not, and the score
+    # check is skipped (#570).
     # Those absent ids are unverified with the baseline-only `not_run` label.
     # With source/operator selections, an absent id outside the selection is
     # also `not_run`. A deleted project file still counts as a genuine fix.
@@ -167,7 +170,7 @@ module Mutineer
     # @param aggregate [Mutineer::AggregateResult] current results.
     # @param epsilon [Float] score-drop tolerance.
     # @param scoped [Boolean] current run was diff-scoped (`--since`).
-    # @param partial [Boolean] current run can omit mutants (`--only`, `--fail-fast`).
+    # @param partial [Boolean] current run can omit mutants (`--only`).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
     # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as
@@ -209,8 +212,11 @@ module Mutineer
       # either side cannot be compared. Skip the drop check, keep the new-
       # survivor check. Same when EITHER side is diff-scoped (the current run
       # via `scoped:`, or the stored baseline via its `summary.scoped` marker):
-      # the denominators differ, so the scores are not comparable.
-      comparable = unscoped && !@score.nil? && !current_score.nil?
+      # the denominators differ, so the scores are not comparable. A partial
+      # run (`--only`) scores a part of the mutants, so its denominator differs
+      # too (#570). A run with fewer sources or operators than the baseline run
+      # is not detected (#651).
+      comparable = unscoped && !partial && !@score.nil? && !current_score.nil?
       score_drop = comparable && score_dropped?(aggregate, epsilon)
 
       Delta.new(new_survivors: new_survivors, fixed_survivors: fixed,

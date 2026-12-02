@@ -166,6 +166,13 @@ Issue #284 is the gate for the 2.0 release.
   Two operators can make the same edit. One copy runs, and the report lists the other id in `copies`.
   In 1.x, a change of the operator list can change which copy runs. The stored id then reads as fixed, and the copy that runs reads as a new survivor (exit 1).
   In 2.0 both ids name one mutant, so that survivor is not fixed and not new. The run can still exit 1 for another reason, for example the score check when the operator list changed.
+- **`--baseline` refuses `--fail-fast`.** Documented only.
+  In 1.x a `--baseline` run under `--fail-fast` stops at the first survivor. It can exit 0 with a new survivor that it did not reach.
+  In 2.0 that run exits 2 before it starts.
+  Pass `--no-fail-fast` in the job that uses the baseline.
+- **`--baseline` skips the score check under `--only`.** Documented only.
+  In 1.x a `--baseline` run under `--only` compares the score of the selected method with the score of the full baseline.
+  In 2.0 that check is skipped, and `baseline.score_comparable` is false. A new survivor still exits 1.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
   A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.

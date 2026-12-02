@@ -84,7 +84,8 @@ module Mutineer
                              an incomplete run exits 3
         --baseline FILE      Fail (exit 1) on NEW survivors or, without --since, a score
                              drop vs a prior --format json run (CI delta gate); an
-                             incomplete run exits 3
+                             incomplete run exits 3. Not with --fail-fast (exit 2).
+                             --only skips the score check
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)
@@ -143,8 +144,8 @@ module Mutineer
         --format human|json|html  Report format (default: human)
         --output FILE        Write the report to FILE instead of stdout
         --dry-run            List mutations without executing
-        --fail-fast          Stop at the first surviving mutant (--no-fail-fast beats a
-                             .mutineer.yml fail_fast:)
+        --fail-fast          Stop at the first surviving mutant; not with --baseline
+                             (--no-fail-fast beats a .mutineer.yml fail_fast:)
         --matrix             Run every covering test for each mutant and report blind and
                              redundant tests; the JSON report also lists each mutant's
                              killers (in-process only; not with --daemon, --test-command,
@@ -574,6 +575,7 @@ module Mutineer
       # First, so a conflict is reported before another check rewrites the config.
       validate_matrix!(config) if config.matrix
       validate_test_command!(config) if config.test_command
+      validate_baseline!(config) if config.baseline
 
       validate_since!(config) if config.since
       # Non-JSON dry runs ignore --output (warn_unused_dry_run_settings); skip
@@ -857,6 +859,27 @@ module Mutineer
           ""
         end
       warn "mutineer: #{config.origin(:matrix)} cannot be combined with #{config.origin(conflict)} (#{reason}#{hint})"
+      exit 2
+    end
+
+    # --baseline needs a run that reaches every mutant. --fail-fast stops at the
+    # first survivor, which can be one the baseline already has, so a later new
+    # survivor is never found (#570). A usage error (exit 2), like --matrix
+    # with --fail-fast.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration (baseline set).
+    # @return [void]
+    def self.validate_baseline!(config)
+      return unless config.fail_fast
+
+      hint = if config.origin(:fail_fast) != "--fail-fast" then "; pass --no-fail-fast to run without it"
+             # No flag turns a baseline: key off, so name both ways out.
+             elsif config.origin(:baseline) != "--baseline" then "; run without --fail-fast, or remove baseline: from .mutineer.yml"
+             else ""
+             end
+      warn "mutineer: #{config.origin(:baseline)} cannot be combined with #{config.origin(:fail_fast)} " \
+           "(a fail-fast run stops at the first survivor, so it can miss a new survivor#{hint})"
       exit 2
     end
 
@@ -1246,12 +1269,14 @@ module Mutineer
       # json block) and gates exit independently of --threshold. A --since run is
       # scoped: its score covers a different denominator than a full-run baseline,
       # so only the new-survivor half of the gate applies (see Baseline#diff).
+      # An --only run is a partial run. It keeps the new-survivor check and skips
+      # the score check. --fail-fast never gets here (validate_baseline!).
       delta = if config.baseline
                 baseline = Baseline.load(config.baseline)
                 warn_baseline_strategy(baseline, config)
                 baseline.diff(aggregate, epsilon: config.baseline_epsilon,
                               scoped: !config.since.nil?,
-                              partial: config.fail_fast || !config.only.nil?,
+                              partial: !config.only.nil?,
                               sources: config.sources,
                               operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
                               copies: extras.fetch(:copies, {}),

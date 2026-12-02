@@ -13,7 +13,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
 | `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | On for a `--since` run with no `--threshold` above 0 and no `--baseline` |
 | `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
-| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run | None |
+| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
 | `--jobs N` | Parallel workers | One per CPU; `1` under `--test-command`, `--fail-fast`, or an in-process `--rails` run |
 | `--rails` | Boot `config/environment` once; reconnect Active Record per fork. Minitest uses the daemon; `--no-daemon`, RSpec, `--matrix` and `--coverage-from` stay in-process with one worker | Off |
@@ -29,7 +29,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--format human\|json\|html` | Report format (CLI only). With `--baseline`, the HTML report shows the baseline comparison | `human` |
 | `--output FILE` | Report file | stdout |
 | `--dry-run` | List mutants without testing. With `--format json`, print them with their ids | Off |
-| `--[no-]fail-fast` | Stop at first survivor | Off |
+| `--[no-]fail-fast` | Stop at first survivor. Not with `--baseline` (exit 2) | Off |
 | `--[no-]matrix` | Run all covering tests; report blind and redundant tests. In-process only | Off |
 | `--[no-]allow-empty` | A run without mutants is expected: do not fail it (exit 3). The no-mutants warning is skipped. On a real run (not `--dry-run`), the line about mutants in sources with no paired test, and the `--since` line "nothing to test in the changes since REF", still print | Off |
 | `--verbose` (alias `--debug`) | Full error details. The human report also lists each errored mutant and its cause | Off |
@@ -107,7 +107,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `tests` | File only. List of mappings with `sources` and `tests` patterns; adds those tests to the run when a matching source is in the run. See [Extra tests for a source](#extra-tests-for-a-source) |
 | `verbose` | Boolean; shows capture diagnostics, and lists each errored mutant and its cause in the human report |
 | `ignore` | Mutant ID or list, or mappings with an `id` and optional `reason`, to suppress |
-| `baseline` | Prior JSON report path |
+| `baseline` | Prior JSON report path. Not with `fail_fast: true` (exit 2). A `baseline:` key refuses each `--fail-fast` run of the project, and no flag turns the key off for one run. |
 | `fail_fast` | Boolean; stops scheduling after first survivor |
 | `test_command` | External Ruby test command containing `%{files}` as a word of its own; see [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34) |
 | `daemon` | Boolean; persistent app daemon with separate worker databases. On by default for Minitest `--rails`; `false` keeps the run in-process |

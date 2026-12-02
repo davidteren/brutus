@@ -5,7 +5,7 @@ Use changed lines for faster CI checks and a saved baseline to catch regressions
 | Check | Behaviour |
 |-------|-----------|
 | Changed code | `--since REF` mutates lines changed since a Git ref. The GitHub Action defaults to the PR base. |
-| Baseline | `--baseline FILE` compares a saved JSON report and fails on new survivors or an incomplete run. A full run (`--no-since` or `since: none`) also fails on a score drop. |
+| Baseline | `--baseline FILE` compares a saved JSON report and fails on new survivors or an incomplete run. A full run (`--no-since` or `since: none`, and no `--only`) also fails on a score drop. |
 
 ## Changed code only
 
@@ -65,7 +65,9 @@ Use the gate’s sources, test files and operators.
 mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json   # exit 1 on NEW survivors or a score drop, exit 3 on an incomplete run
 ```
 
-`--baseline` reports new survivors by [mutant id](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). It checks score drops only on full runs; a `--since` run skips that check.
+A `--baseline` run must reach every mutant. With `fail_fast` on, Mutineer 2.0 exits 2 before the run. Pass `--no-fail-fast`, as the commands on this page do.
+
+`--baseline` reports new survivors by [mutant id](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). It checks score drops only on full runs: a `--since` run and an `--only` run skip that check.
 With `--threshold`, the worse result sets the exit code.
 
 Directories or multiple sources run in one boot, with results per source. Tests pair by convention:
@@ -99,6 +101,8 @@ The composite action (`action.yml`) runs the CLI:
     extra-args: "--no-fail-fast"
     threshold: "90"
 ```
+
+Keep `--no-fail-fast` in `extra-args` when `.mutineer.yml` sets `fail_fast: true`. Without it the step fails with exit 2, and the reason is in the step log.
 
 On `pull_request` this normally checks changed lines only; if the PR base cannot be resolved, the Action warns and falls back to a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
 
