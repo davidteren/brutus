@@ -1,0 +1,21 @@
+docs/index.html
+  s_86a462b1b4a1b2::t_73761eced23a45 215,218
+docs/rails.html
+  s_86a462b1b4a1b2::t_8033970fc4fdfa 156,161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d301d943e1d7aae25157a8b6f3f3e474a33ffa6a",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
