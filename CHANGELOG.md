@@ -42,6 +42,9 @@ All notable changes to this project are documented here. The format is based on
    databases still gets a working run: one daemon worker on the test database
    itself, with a warning that names the grant (for PostgreSQL,
    `ALTER ROLE <role> CREATEDB`) that gives each worker its own copy.
+9. With `--test-command`, each `load_path` entry must be a directory with no
+   `:` in its path, or the run exits 2. Fix a mistyped path, or pass `-I`
+   inside the test command for a path `RUBYLIB` cannot hold.
 
 ### Added
 
@@ -85,6 +88,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
+  Such an entry is not a directory, cannot be resolved (such as
+  `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in
+  its path. 1.11 skipped it with a warning. The run now exits 2 before the
+  test command starts, also under `--dry-run`: fix a mistyped path, or pass
+  `-I` inside the test command for a path `RUBYLIB` cannot hold.
 - **Breaking: a Minitest `--rails` run uses the daemon by default (#245).**
   With no `daemon` value, it boots the app once, gives each worker its own
   test database, uses the `reload` strategy, and runs one worker per

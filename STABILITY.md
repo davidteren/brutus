@@ -184,7 +184,8 @@ Issue #284 is the gate for the 2.0 release.
   A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
-  In 2.0 it exits 2 (#581).
+  In 2.0 it exits 2 (#581). Built on `integration/v2.0`.
+  The run exits before the test command starts, also under `--dry-run`.
 - **Parallel workers check every database their tests used.** Documented only.
   In 1.x a parallel `--rails --daemon` worker checks only the databases in `shared_databases`.
   A connection that is not in `config/database.yml`, or a second class on the primary database, can then give a false verdict.

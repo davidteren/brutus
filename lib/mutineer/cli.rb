@@ -885,7 +885,7 @@ module Mutineer
     # so a bad flag still reports the flag, not the missing file. A `load_path`
     # entry must be a directory (#491). Under --test-command an entry must
     # also have no path separator, as it goes in RUBYLIB; there an entry that
-    # fails either check only warns and is skipped, until 2.0 (#535).
+    # fails either check, or cannot be resolved, exits 2 too (#535, #581).
     # Config.parse has already checked the value's shape in every mode.
     #
     # @api private
@@ -901,10 +901,10 @@ module Mutineer
       if config.test_command
         _usable, skipped = ExternalBackend.split_load_dirs(config)
         unless skipped.empty?
-          warn "[mutineer] --test-command skips these load_path entries: #{skipped.join(', ')} " \
+          warn "mutineer: --test-command cannot use these load_path entries: #{skipped.join(', ')} " \
                "(#{config.origin(:extra_load_paths)}). Each must be a directory with no \"#{File::PATH_SEPARATOR}\" " \
-               "in its path: fix a mistyped path, and pass -I inside the test command for a path RUBYLIB cannot hold. " \
-               "Mutineer 2.0 exits 2 here."
+               "in its path: fix a mistyped path, and pass -I inside the test command for a path RUBYLIB cannot hold."
+          exit 2
         end
         return
       end
