@@ -1897,11 +1897,12 @@ class ProjectTest < Minitest::Test
   end
 
   # #614, test the rule: a builder write inside a lambda, a block that is
-  # not a builder's or that has a `redo`, a loop body or a retried `begin`
-  # can run again, so reload does not keep it. A write that runs once at
-  # load, also in a class body, a builder's own block, a `for` collection,
+  # not a builder's or that a `redo` restarts, a loop body or a retried
+  # `begin` can run again, so reload does not keep it. A write that runs once
+  # at load, also in a class body, a builder's own block, a `for` collection,
   # the `else` or `ensure` of a retried `begin`, or a `begin` whose only
-  # `retry` belongs to a nested rescue, is kept.
+  # `retry` belongs to a nested rescue, is kept. So is a write in a builder
+  # whose only `redo` is in a def inside it (#643).
   RERUN_WRITES = {
     "P = Struct.new(:x)\n" => false,
     "class A\n  P = Struct.new(:x)\nend\n" => false,
@@ -1931,6 +1932,7 @@ class ProjectTest < Minitest::Test
     "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    retry\n  end\nend\n" => true,
     "begin\n  P = Struct.new(:x)\nrescue StandardError\n  (y rescue nil)\nend\n" => false,
     "Q = Struct.new(:y) do\n  P = Struct.new(:x)\n  redo if again?\nend\n" => true,
+    "Q = Class.new do\n  P = Struct.new(:x)\n  def m(items)\n    items.each { redo if again? }\n  end\nend\n" => false,
     "F = -> { P = Struct.new(:x) }\n" => true,
     "F = -> { P = Struct.new(:x) { def v = x } }\n" => true,
     "F = ->(a) { A::P = Struct.new(:x) }\n" => true,
@@ -1951,6 +1953,36 @@ class ProjectTest < Minitest::Test
       assert_equal rerun, names.include?(:P), text
       kept = Mutineer::JobPlan.keep_live_superclasses(text).match?(/ReloadGuards\.\w+\([^()]*, :P[,)]/)
       assert_equal !rerun, kept, text
+    end
+  end
+
+  # #643, test the rule: a `redo` restarts its nearest block or loop. A
+  # builder whose `redo` is in the body of a def, a block, a lambda or a loop
+  # inside it does not run again, so its write is not in
+  # {Project.rerun_constant_names}. A builder its own `redo` restarts, also
+  # from a class body, a `for` collection, a block's or lambda's parameter
+  # default, or a def's receiver, is.
+  REDO_BODIES = {
+    "redo if again?" => true,
+    "if more?\n  redo\nend" => true,
+    "class A\n  redo if again?\nend" => true,
+    "for i in (redo if again?; [1])\nend" => true,
+    "[1].each { |a, b = (redo if again?; 1)| a }" => true,
+    "F = ->(a = (redo if again?; 1)) { a }" => true,
+    "def (again? ? redo : self).m\nend" => true,
+    "def m(items)\n  items.each { redo if again? }\nend" => false,
+    "[1].each { redo if again? }" => false,
+    "F = -> { redo if again? }" => false,
+    "while more?\n  redo if again?\nend" => false,
+    "until done?\n  redo if again?\nend" => false,
+    "for i in [1]\n  redo if again?\nend" => false
+  }.freeze
+
+  def test_a_builder_runs_again_only_for_a_redo_that_restarts_it
+    REDO_BODIES.each do |body, rerun|
+      text = "Q = Class.new do\n  P = Struct.new(:x)\n#{body.gsub(/^/, "  ")}\nend\n"
+      names = Mutineer::Project.rerun_constant_names(Mutineer::Parser.parse_string(text).value)
+      assert_equal rerun, names.include?(:P), text
     end
   end
 
