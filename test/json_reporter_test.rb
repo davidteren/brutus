@@ -653,11 +653,11 @@ class JsonReporterTest < Minitest::Test
   end
 
   # #126: the report names its id format, so a later --baseline load knows its
-  # ids include the file path. With no legacy data the two counts are zero.
-  def test_summary_records_the_id_format_and_zero_legacy_matches
+  # ids include the file path. 2.0 removes summary.legacy_id_matches.
+  def test_summary_records_the_id_format_and_omits_legacy_matches
     doc = render([killed_mutant, survivor])
     assert_equal 2, doc["summary"]["id_format"]
-    assert_equal({ "ignore" => 0, "baseline" => 0 }, doc["summary"]["legacy_id_matches"])
+    refute doc["summary"].key?("legacy_id_matches")
     assert_equal [], doc["summary"]["unmatched_ignores"]
   end
 
@@ -668,17 +668,6 @@ class JsonReporterTest < Minitest::Test
                       .report(out: out, err: StringIO.new, format: "json",
                               unmatched_ignores: %w[bbbbbbbbbbbb aaaaaaaaaaaa])
     assert_equal %w[bbbbbbbbbbbb aaaaaaaaaaaa], JSON.parse(out.string)["summary"]["unmatched_ignores"]
-  end
-
-  # Each count needs a different fix (edit the ignore list vs regenerate the
-  # baseline), so the report keeps them apart.
-  def test_summary_carries_separate_legacy_id_match_counts
-    out = StringIO.new
-    Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
-                      .report(out: out, err: StringIO.new, format: "json",
-                              legacy_id_matches: { ignore: 2, baseline: 1 })
-    doc = JSON.parse(out.string)
-    assert_equal({ "ignore" => 2, "baseline" => 1 }, doc["summary"]["legacy_id_matches"])
   end
 
   # A --since run's report must say so, so a consumer (or a later --baseline

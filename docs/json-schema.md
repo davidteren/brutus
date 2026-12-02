@@ -28,13 +28,15 @@ A consumer should accept documents from each schema major that it supports and r
 Schema `2.0` narrows `baseline.fixed_survivors`: a survivor without a verdict
 is now listed in `baseline.unverified_survivors` instead. Consumers that accept
 only schema `1.x` must support this new major before reading a current report.
-Other existing keys keep their meaning. A saved full-run `1.x` report remains
-valid as an input to `--baseline`; reports written with `--since` remain
-invalid baselines and exit 2. This change does not alter mutant ids.
+Other existing keys keep their meaning. A saved full-run `1.x` report with
+`summary.id_format` remains valid as an input to `--baseline`; reports written
+with `--since` remain invalid baselines and exit 2. This change does not alter
+mutant ids.
 `baseline.unverified_survivors[].status` adds the value `foreign_path`.
 `baseline.score_dropped` now compares the exact scores from the counts of
 both reports, so it can differ from a comparison of the rounded scores.
 Schema `2.0` also adds `summary.ran_at_load_tested` and `ran_at_load[].tested` (#286).
+`summary.legacy_id_matches` is removed. A baseline with no `summary.id_format` exits 2 (#244).
 
 Compare `schema_version` as two integers, major then minor, so `1.10` follows `1.9`.
 
@@ -97,8 +99,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `scoped` | bool | `true` when the run was diff-scoped (`--since`): the score covers only the changed-line mutants, so it is not comparable to a full-run score. A scoped CURRENT run skips `--baseline`'s score-drop check (new-survivor detection still applies); a scoped report is REFUSED as a baseline (exit 2) because survivors outside its diff would read as new regressions. Additive key (absent in reports from older versions; treat absent as `false`). |
 | `tests_narrowed` | bool | `true` when `since_paired_tests` gave this run fewer test files than pairing found (see "Tests of the changed sources" in `cli.md`). A mutant that only a dropped test reaches shows as `survived` or `no_coverage`, so do not compare the score with a full run's. It marks only this cut of the test file list: an explicit `--test` list, a `--test-command` run, and the choice of covering tests for each mutant leave it `false`. It is `true` only in a run where `scoped` is also `true`. Absent in older reports: treat absent as unknown, because 1.10.0 (schema `1.11`) could narrow a run without this key. Additive key (schema `1.12`, #552). |
 | `id_format` | int | The mutant id format. `2` means ids include the project-relative file path (1.3 and later). **Read this key, not `schema_version`, to learn the id format.** Absent in older reports: treat absent as the old format, whose ids did not include the path and can collide across files. Additive key (schema `1.4`). |
-| `legacy_id_matches` | object | `{ ignore, baseline }`, two ints. `ignore` counts `.mutineer.yml` `ignore:` entries in the old id format that matched this run (replace them with the new ids the run prints). `baseline` counts survivors that matched an old-format `--baseline` only through their old id (regenerate the baseline). Both are `0` when nothing old matched. Old-format matching is removed in 2.0. Additive key (schema `1.4`). |
-| `unmatched_ignores` | array of string | `ignore:` ids that matched no mutant in this run's sources and operators, in file order, each id once. A dropped repeat of an edit counts as matched. An old-format id that still matches is not listed (`legacy_id_matches` counts it). Empty when every loaded entry matched, when `ignore:` is empty, or under `--only`. `--only` narrows methods before matching, so an empty list there does not mean every entry matched. `--since` does not add ids: matching happens before the diff narrows the run. A run of some files lists entries those files and operators do not match. A source that was passed and then skipped for lack of a paired test still counts, so `run` and `run --dry-run` agree. stderr says the list covers only that run. The exit code stays 0. `mutineer migrate --dry-run` over every source lists the same kind of entry and exits 1. Additive key (schema `1.10`, #377). |
+| `unmatched_ignores` | array of string | `ignore:` ids that matched no mutant in this run's sources and operators, in file order, each id once. A dropped repeat of an edit counts as matched. An old-format id matches nothing in 2.0, so it is listed (stderr names `mutineer migrate` for it). Empty when every loaded entry matched, or when `ignore:` is empty. Under `--only` the list holds only old-format ids that hit a mutant of the run: `--only` narrows methods before matching, so an empty list there does not mean every entry matched. `--since` does not add ids: matching happens before the diff narrows the run. A run of some files lists entries those files and operators do not match. A source that was passed and then skipped for lack of a paired test still counts, so `run` and `run --dry-run` agree. stderr says the list covers only that run. The exit code stays 0. `mutineer migrate --dry-run` over every source lists the same kind of entry and exits 1. Additive key (schema `1.10`, #377). |
 | `unpaired_sources` | int | How many sources had no paired test. `--only` and `--since` can leave a source at 0. The source stays in this count. Additive key (schema `1.10`, #381). |
 | `unpaired_mutants` | int | Non-ignored scheduled mutants in those sources. A failed count is left out of the sum. These mutants are excluded from the mutation score and are not in `no_verdict`, so they cannot fail `--threshold`. The human share is this count over `total - ignored + unpaired_mutants`. `--fail-fast` omits that percentage. `0` can mean no mutant, or no changed line under `--since`. Additive key (schema `1.10`, #381). |
 | `callback_growth` | array of object \| null | The classes the stderr warning `[mutineer] after a reload, …` names (#479): one `{ class, file }` row for each class whose own callback count grew after a reload, and the file whose reload grew it, sorted by `(file, class)`. For a source inside the project root given by its real path, `file` has the form of `file` in `killed[]` and `survivors[]`, so match on equal `file`. The row resolves symlinks, so a source given through a symlinked folder, or one outside the root (an absolute real path), can have a different `file`. A test that counts callback runs or errors can kill mutants of that file falsely. To check those kills, run the file with `--no-daemon --strategy redefine` or with `--test-command`. `[]` means that the run logged no growth. It is not proof that no class grew: a check that fails inside a mutant's child prints a stderr line and logs nothing (#531). A run that never reloads (`--strategy redefine` without `--daemon`, or `--test-command`) has `[]`. `null` means that a `--strategy reload` or `--daemon` run could not create its log, so it checked nothing, and a stderr line says so. It is also `null` when a program calls the reporter without the rows; the CLI always passes them. It changes no verdict, score or exit code. Additive key (schema `1.11`, #505). |
@@ -550,12 +551,12 @@ delete them one at a time and re-run after each. Every answer covers this run's 
 
 ### `baseline` (object, only with `--baseline`)
 
-The delta versus the prior `--format json` report, matched by `id`. A baseline without `summary.id_format` also matches on old-format ids (counted in `summary.legacy_id_matches.baseline`):
+The delta versus the prior `--format json` report, matched by `id`. A baseline without `summary.id_format` stores old-format ids and exits 2 (2.0):
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `regressed` | bool | True if there are new survivors OR a score drop. **Drives exit 1.** An incomplete run also exits 1; read `incomplete`. |
-| `incomplete` | bool | True when the run fails the completeness rule: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. It is the no-verdict rule only: a run that is partial by design (`--fail-fast`, `--only`) is not incomplete for that reason. **Drives exit 1** under `--baseline`, without `--threshold`. New in schema `2.0`. |
+| `regressed` | bool | True if there are new survivors OR, on a run without `--since`, a score drop. **Drives exit 1.** An incomplete run exits 3; read `incomplete`. A run that is both exits 3. |
+| `incomplete` | bool | True when the run fails the completeness rule: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. It is the no-verdict rule only: a run that is partial by design (`--fail-fast`, `--only`) is not incomplete for that reason. **Drives exit 3** under `--baseline`, without `--threshold`. New in schema `2.0`. |
 | `score_before` | float \| null | Baseline score. |
 | `score_after` | float \| null | This run's score. |
 | `score_dropped` | bool | True when the exact score fell by more than epsilon. The exact score is `killed / (killed + survived)` from the counts of both reports. `score_before` and `score_after` are rounded to one decimal, so `score_dropped` can be true when they are equal. A stored report with no integer `summary.killed` and `summary.survived` is compared on its rounded `summary.score`. |
@@ -569,9 +570,10 @@ The delta versus the prior `--format json` report, matched by `id`. A baseline w
 <!-- contract:exit-codes -->
 | Code | Meaning |
 |------|---------|
-| `0` | Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. |
-| `1` | Score below `--threshold`, OR nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted (under `--threshold` or `--baseline`), OR a `--baseline` regression, OR a runtime error, including a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them). |
-| `2` | Usage / invalid-flag error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), or an unreadable baseline. |
+| `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
+| `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
+| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one with no `summary.id_format`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
+| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
 Under a positive `--threshold`, or under `--baseline`, a run is gated on being complete as well as on its score. Mutants with no
@@ -580,12 +582,12 @@ lowering it. Past 10% of attempted mutants — and never for a single one, howev
 score is treated as covering too little of the run to gate on. The floor applies only when there *is* a
 score: a run where nothing could be scored at all fails on a single broken mutant, because there is no
 score to weigh it against. Read `no_verdict[]` to see what failed.
-A run where *nothing* was scored and something broke already exits 1.
+A run where *nothing* was scored and something broke also exits 3.
 
-`--threshold` and `--baseline` are independent gates OR'd together (the worse code wins); usage errors (2)
-always win. Exit 2 still means "you invoked me wrong". Exit 1 now covers three distinct situations —
-tests too weak, the run did not complete, or a baseline regression — and they are not distinguishable
-from the exit code alone. Tell them apart from the JSON: compare the exact score against your
+`--threshold` and `--baseline` are independent gates (the highest code wins: 3 beats 1); usage errors (2)
+exit before the run. Exit 2 means "you invoked me wrong". Exit 3 means the run did not complete, so it
+says nothing about the tests. Exit 1 covers two situations — tests too weak, or a baseline regression —
+which the exit code alone does not tell apart. Tell them apart from the JSON: compare the exact score against your
 threshold. When `summary.killed + summary.survived > 0`, check
 `summary.killed * 100 >= threshold * (summary.killed + summary.survived)`, with decimal or rational
 arithmetic for a fractional threshold (`summary.score` is rounded, and the gate does not use it). Compare
@@ -621,7 +623,7 @@ report does. `--format html` under `--dry-run` stays human and warns that the fo
 (both paths use `JobPlan.collect_jobs`). `summary.id_format` is `2`, the same marker a completed
 report carries, so a consumer that joins by id does not treat a missing key as the old format.
 `summary.total` equals `mutants.length`.
-`summary.unmatched_ignores` is the same list a completed run records (#377): ids that matched no mutant in these sources and operators. `--only` leaves it empty.
+`summary.unmatched_ignores` is the same list a completed run records (#377): ids that matched no mutant in these sources and operators. Under `--only` it holds only old-format ids that hit a mutant of the run.
 
 `summary.dropped` (schema `1.10`, #374) counts repeats of a kept mutant, as in a finished report.
 `mutants[].copies` lists the ids for a candidate this document prints. The count also includes a

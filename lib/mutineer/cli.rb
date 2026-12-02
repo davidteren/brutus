@@ -27,12 +27,17 @@ module Mutineer
   # Command-line entry point. `start` is the single public method called by
   # bin/mutineer; it parses argv, acts, and exits with a pinned code.
   #
-  # Exit codes:
-  #   0  success / requested output (--version, --help, score >= threshold)
-  #   1  survivors below threshold, a runtime error, or an ignore id
-  #      `migrate` could not map
-  #   2  usage / flag error (unknown subcommand, invalid flag, unknown operator,
-  #      out-of-range threshold)
+  # Exit codes (2.0):
+  #   0  no gate failed and no run failure (also --version, --help); an
+  #      incomplete run with no --threshold or --baseline exits 0 and warns
+  #   1  the tests are too weak: score below --threshold, or a --baseline
+  #      regression; also an ignore id `migrate` could not map
+  #   2  usage / config error (unknown subcommand, invalid flag, unknown
+  #      operator or config key, bad ignore: entry, out-of-range threshold)
+  #   3  the run is not trustworthy: a red unmutated suite, a load or read
+  #      failure, a daemon or worker database failure, another run that owns
+  #      the files, an unexpected error, an unexpected empty run, or an
+  #      incomplete run under --threshold or --baseline
   class CLI
     # How to run a source that pairing skipped.
     # The reporter keeps its own copy of the longer hint.
@@ -55,7 +60,8 @@ module Mutineer
                                                      .mutineer.yml. --dry-run lists
                                                      each change and every entry
                                                      that matches no mutant, writes
-                                                     nothing, and exits 1 for a miss.
+                                                     nothing, and exits 1 for a miss,
+                                                     and 3 for a source it cannot read.
                                                      run warns and still exits 0
         init [--rails] [--force]                     Write .mutineer.yml and print
                                                      the first run command.
@@ -74,10 +80,11 @@ module Mutineer
                              by the same rules inside its pack.
                              --test replaces pairing and the map
         --operators LIST     Comma-separated operator names (default: Tier 1 set)
-        --threshold FLOAT    Fail (exit 1) when score < FLOAT (default: 0 = off)
-        --baseline FILE      Fail (exit 1) on NEW survivors or a score drop vs a prior
-                             --format json run, or when the run is incomplete
-                             (CI delta gate)
+        --threshold FLOAT    Fail (exit 1) when score < FLOAT (default: 0 = off);
+                             an incomplete run exits 3
+        --baseline FILE      Fail (exit 1) on NEW survivors or, without --since, a score
+                             drop vs a prior --format json run (CI delta gate); an
+                             incomplete run exits 3
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)
@@ -137,7 +144,7 @@ module Mutineer
                              killers (in-process only; not with --daemon, --test-command,
                              --fail-fast or --dry-run; --no-matrix beats a .mutineer.yml
                              matrix:)
-        --allow-empty        A run with no mutants is expected; do not warn (--no-allow-empty
+        --allow-empty        A run with no mutants is expected; do not fail (exit 3) (--no-allow-empty
                              beats a .mutineer.yml allow_empty:)
         --verbose            Show full error details: the backtrace and causes of a load
                              failure, the real error of a failed fork capture, the
@@ -319,7 +326,7 @@ module Mutineer
           filter_owned = true
         when :failed
           warn "mutineer: cannot redirect stdout and stderr, so a database password would be printed"
-          exit 1
+          exit 3
         end
         run(config)
       when "migrate"
@@ -342,16 +349,16 @@ module Mutineer
       end
     rescue StandardError, ScriptError => e
       # Last resort (#341): an error no handler above expects would otherwise
-      # reach Ruby's default printer, which shows its message unredacted. Same
-      # exit 1 as that printer, with the message and backtrace redacted. A
-      # message that raises while it is built is not shown at all.
+      # reach Ruby's default printer, which shows its message unredacted. The
+      # run is not trustworthy, so exit 3, with the message and backtrace
+      # redacted. A message that raises while it is built is not shown at all.
       details = begin
         e.full_message(highlight: false)
       rescue StandardError, ScriptError
         Redaction::FAILED
       end
       warn "mutineer: #{Redaction.text(details)}"
-      exit 1
+      exit 3
     ensure
       # Flush after the report is printed and before the process exits, while
       # extra_urls is still set. Then drop them so a later in-process call
@@ -419,8 +426,9 @@ module Mutineer
       warn "mutineer: #{e.message}"
       exit 2
     rescue Mutineer::ParseError => e
+      # A source it cannot read is not a stale entry (exit 1): exit 3.
       warn "mutineer: error reading: #{e.message}"
-      exit 1
+      exit 3
     rescue SystemCallError => e
       warn "mutineer: #{e.message}"
       exit 2
@@ -487,6 +495,7 @@ module Mutineer
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
       # Unknown --operators value surfaces here; no backtrace reaches the user.
+      # shortcut: one raised during the run also exits 2, not 3, #631.
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue Mutineer::ConfigError => e
@@ -497,6 +506,7 @@ module Mutineer
     rescue SystemCallError => e
       # A missing/unreadable path reaches here as Errno::ENOENT etc. A plain
       # message and usage exit, never a raw backtrace.
+      # shortcut: one raised during the run also exits 2, not 3, #631.
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue SyntaxError => e
@@ -504,28 +514,30 @@ module Mutineer
       # below. This covers a file loaded on any other path; report it cleanly
       # rather than dumping a backtrace.
       warn "mutineer: cannot load source: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::ParseError => e
       warn "mutineer: error reading: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::SmokeCheckError => e
       # The unmutated suite is not green under --test-command: a broken
-      # environment, not weak tests. Runtime error (exit 1), not usage (exit 2).
+      # environment, not weak tests. Untrustworthy run (exit 3), not usage (exit 2).
       warn "mutineer: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::ConcurrentRunError => e
-      # Another process owns a source file. Runtime error (exit 1), not a
+      # Another process owns a source file. Untrustworthy run (exit 3), not a
       # backtrace: the working tree is still the other run's responsibility.
       warn "mutineer: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::CoverageFromError => e
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue Mutineer::DaemonBootError => e
-      # The daemon is gone for good, so the run ended rather than scoring the rest
-      # against it. A deliberate stop deserves a message, not a raw backtrace.
+      # The daemon is gone for good, or a worker database could not be set up
+      # in a mutant fork, so the run ended rather than scoring the rest against
+      # it. A deliberate stop deserves a message, not a raw backtrace.
+      # Exit 3: the run is not trustworthy.
       warn "mutineer: #{Redaction.text(e.message)}"
-      exit 1
+      exit 3
     rescue Mutineer::ProjectLoadError => e
       # A boot file, source or --require file failed to load. The message is
       # already redacted; --verbose adds the backtrace and the cause chain.
@@ -539,7 +551,7 @@ module Mutineer
       else
         warn "mutineer: re-run with --verbose for the backtrace and causes"
       end
-      exit 1
+      exit 3
     end
 
     # Flag validation: every flag/usage failure exits 2, consistent with the
@@ -1131,16 +1143,14 @@ module Mutineer
 
       aggregate, source_map, extras = Runner.execute(config)
       # Pairing drops unpaired sources before collect_jobs. Their ids still
-      # count, so a real run agrees with a dry run of the same files. The
-      # baseline keeps the paired id map: an unpaired mutant is not a survivor.
-      legacy_matches = merged_legacy_matches(extras[:legacy_ignore_matches], unpaired_ids[:legacy_ignore_matches])
-      warn_legacy_ignore_matches(legacy_matches)
+      # count, so a real run agrees with a dry run of the same files.
       # Matched before --since narrows the jobs, so an entry for a mutant
-      # outside the diff is not listed. --only returns an empty list.
+      # outside the diff is not listed. Under --only the list holds only
+      # old-format ids that hit a mutant of the run.
       known = { id_map: extras[:id_map].merge(unpaired_ids[:id_map]),
                 dropped_id_map: extras[:dropped_id_map].merge(unpaired_ids[:dropped_id_map]) }
       unmatched_ignores = unmatched_ignore_ids(config, known)
-      warn_unmatched_ignores(unmatched_ignores)
+      warn_unmatched_ignores(unmatched_ignores, old_ids(known))
       matrix = KillMatrix.new(aggregate.results) if config.matrix
       reporter = Reporter.new(aggregate, source_map, matrix: matrix, unpaired: unpaired,
                               fail_fast: config.fail_fast)
@@ -1156,14 +1166,8 @@ module Mutineer
                                                                partial: config.fail_fast || !config.only.nil?,
                                                                sources: config.sources,
                                                                operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
-                                                               id_map: extras[:id_map],
                                                                project_root: config.project_root)
               end
-      warn_legacy_baseline if delta&.legacy_matches&.positive?
-
-      # ignore counts old-format entries (one warning each), not the ids they matched.
-      legacy_id_matches = { ignore: legacy_matches.size,
-                            baseline: delta ? delta.legacy_matches : 0 }
       phases = extras.fetch(:timing, {})
       growth_rows = extras.fetch(:callback_growth, [])
       timing = { total_seconds: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started,
@@ -1171,14 +1175,17 @@ module Mutineer
                  clean_check_seconds: phases[:clean_check_seconds], mutants_seconds: phases[:mutants_seconds] }
       reporter.report(out: $stdout, err: $stderr, threshold: config.threshold,
                       format: config.format, output: config.output, baseline: delta,
-                      scoped: !config.since.nil?, legacy_id_matches: legacy_id_matches,
+                      scoped: !config.since.nil?,
                       unmatched_ignores: unmatched_ignores,
                       declined: extras.fetch(:declined, {}), subjects: extras.fetch(:subjects, 0),
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
                       tests_narrowed: extras.fetch(:tests_narrowed, false))
-      warn_empty_run(config, extras, unpaired) if aggregate.total.zero?
+      # The empty-run rule counts the mutants of skipped unpaired sources too,
+      # so a --since run whose only mutants are there is "nothing changed".
+      empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)
+      warn_empty_run(config, empty_extras, unpaired) if aggregate.total.zero?
       # nil: the run could not create its log, and a stderr line said so.
       warn_callback_growth(growth_rows || [])
 
@@ -1204,18 +1211,54 @@ module Mutineer
         puts hint
       end
 
-      # --baseline and --threshold are independent gates OR'd together. The
-      # baseline gate fails on a regression or an incomplete run (#283).
-      # `max` of two 0/1 codes is the OR; usage (2) is handled earlier and wins.
-      baseline_exit = delta && (delta.regressed || delta.incomplete) ? 1 : 0
-      exit [reporter.exit_code(threshold: config.threshold), baseline_exit].max
+      # Independent checks. The highest code wins: 3 (the run is not
+      # trustworthy) beats 1 (the tests are too weak). Usage (2) exits before
+      # this line.
+      baseline_exit = if delta&.incomplete then 3
+                      elsif delta&.regressed then 1
+                      else 0
+                      end
+      empty_exit = aggregate.total.zero? && empty_run_fails?(config, empty_extras, unpaired) ? 3 : 0
+      exit [reporter.exit_code(threshold: config.threshold), baseline_exit, empty_exit].max
+    end
+
+    # Why a run has no mutants. {warn_empty_run}, {empty_run_fails?} and the
+    # dry-run notice all read this, so the message and the exit code cannot
+    # drift apart.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @param extras [Hash] the run extras (`:unscoped_mutants` under --since).
+    # @param unpaired [Hash{String => Integer, nil}] file => mutant count for
+    #   sources pairing skipped; nil means the count failed.
+    # @return [Symbol] `:unpaired` (mutants exist only in sources with no
+    #   paired test), `:unpaired_unknown` (a count failed), `:since_no_changes`
+    #   (the sources hold mutants, the changes hold none) or `:no_mutants`.
+    def self.empty_run_kind(config, extras, unpaired)
+      return :unpaired if unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }.positive?
+      return :unpaired_unknown if unpaired.any? { |_file, count| count.nil? }
+      return :since_no_changes if config.since && extras[:unscoped_mutants].to_i.positive?
+
+      :no_mutants
+    end
+
+    # True when a run with no mutants exits 3: every empty run except a
+    # `--since` run whose changes hold no mutants, unless --allow-empty.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @param extras [Hash] the run extras.
+    # @param unpaired [Hash{String => Integer, nil}] see {empty_run_kind}.
+    # @return [Boolean]
+    def self.empty_run_fails?(config, extras, unpaired)
+      !config.allow_empty && empty_run_kind(config, extras, unpaired) != :since_no_changes
     end
 
     # Says why a run has no mutants, on stderr for every format. A --since run
     # whose sources had mutants before scoping is a stated success: the changes
     # held no mutable Ruby code. Any other empty run is a likely mistake (wrong
-    # path, operators that never match), which 2.0 fails unless --allow-empty
-    # says it is expected.
+    # path, operators that never match, sources with no paired test), which
+    # exits 3 unless --allow-empty says it is expected ({empty_run_fails?}).
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the run extras; `:unscoped_mutants` counts the mutants (run and
@@ -1225,34 +1268,16 @@ module Mutineer
     #   pairing skipped. nil means the count failed.
     # @return [void]
     def self.warn_empty_run(config, extras, unpaired = {})
-      known = unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }
-      if known.positive?
-        body = if known == 1
-                 "1 mutant is in a source with no paired test"
-               else
-                 "#{known} mutants are in sources with no paired test"
-               end
-        warn "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
-        return
-      end
-
-      # No positive unpaired count, and at least one count failed: mutants may
-      # still exist, so do not call the run empty. Name every unpaired source;
-      # say how many of those counts are unavailable.
-      unknown = unpaired.count { |_file, count| count.nil? }
-      if unknown.positive?
-        total = unpaired.size
-        sources = total == 1 ? "1 source has" : "#{total} sources have"
-        unavailable = unknown == 1 ? "1 of them" : "#{unknown} of them"
-        warn "mutineer: no mutant ran. #{sources} no paired test; the mutant count is unavailable for " \
-             "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
-        return
-      end
-
-      # Mutants existed before --since narrowed them: the changes held none.
-      if config.since && extras[:unscoped_mutants].to_i.positive?
+      kind = empty_run_kind(config, extras, unpaired)
+      fails = empty_run_fails?(config, extras, unpaired)
+      case kind
+      when :unpaired, :unpaired_unknown
+        warn unpaired_empty_text(unpaired, fails)
+      when :since_no_changes
+        # Mutants existed before --since narrowed them: the changes held none.
         warn "mutineer: nothing to test in the changes since #{config.since}"
-      elsif !config.allow_empty
+      when :no_mutants
+        return unless fails
         declined = extras.fetch(:declined, {}).values.sum
         methods = extras.fetch(:subjects, 0)
         causes = []
@@ -1272,9 +1297,33 @@ module Mutineer
         end
         causes << "Check that the sources contain code the operators mutate." if causes.empty?
         cause = causes.join(" ")
-        warn "mutineer: no mutants were generated. #{cause} The run exits 0, and #{BECOMES_ERROR_IN_2_0}. " \
+        warn "mutineer: no mutants were generated. #{cause} The run exits 3. " \
              "Pass --allow-empty (or allow_empty: true) if an empty run is expected."
       end
+    end
+
+    # The empty-run text for mutants that are only in sources with no paired
+    # test (`:unpaired`), or whose count failed (`:unpaired_unknown`: mutants
+    # may still exist, so the run is not called empty).
+    #
+    # @api private
+    # @param unpaired [Hash{String => Integer, nil}] see {empty_run_kind}.
+    # @param fails [Boolean] the run exits 3 ({empty_run_fails?}).
+    # @return [String]
+    def self.unpaired_empty_text(unpaired, fails)
+      known = unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }
+      text = if known.positive?
+               body = known == 1 ? "1 mutant is in a source with no paired test" : "#{known} mutants are in sources with no paired test"
+               "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+             else
+               unknown = unpaired.count { |_file, count| count.nil? }
+               total = unpaired.size
+               sources = total == 1 ? "1 source has" : "#{total} sources have"
+               unavailable = unknown == 1 ? "1 of them" : "#{unknown} of them"
+               "mutineer: no mutant ran. #{sources} no paired test; the mutant count is unavailable for " \
+                 "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+             end
+      fails ? "#{text} The run exits 3. Pass --allow-empty (or allow_empty: true) if that is expected." : text
     end
 
     # The tier-2 operators not in the active set, as a one-line hint (or nil when
@@ -1311,50 +1360,43 @@ module Mutineer
     end
 
     # `ignore:` ids that match no mutant in this run's sources and operators.
-    # The set is the new ids and old-format ids from {JobPlan.collect_jobs}
-    # (`id_map` and `dropped_id_map`), including sources pairing skipped
-    # ({JobPlan.unpaired_counts}), so a dropped repeat of an edit counts as
-    # matched (#275) and an old-format id that still matches is not listed
-    # (the legacy warning names it). Matching happens before `--since` narrows
-    # the jobs, so an entry for a mutant outside the diff is not listed.
-    # `--only` returns an empty list: methods are narrowed before matching, so
-    # a miss there would not mean the entry is stale. File order, each id once.
+    # Only current ids match (2.0): the set is the new ids from
+    # {JobPlan.collect_jobs} (the keys of `id_map` and `dropped_id_map`),
+    # including sources pairing skipped ({JobPlan.unpaired_counts}), so a
+    # dropped repeat of an edit counts as matched (#275). An old-format id is
+    # unmatched. Matching happens before `--since` narrows the jobs, so an
+    # entry for a mutant outside the diff is not listed. Under `--only` the
+    # list holds only old-format ids that hit a mutant of the run: methods are
+    # narrowed before matching, so any other miss would not mean the entry is
+    # stale. File order, each id once.
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the {JobPlan.collect_jobs} extras (`:id_map`,
     #   `:dropped_id_map`).
     # @return [Array<String>] unmatched ids.
     def self.unmatched_ignore_ids(config, extras)
-      return [] if config.only
-
       known = {}
-      [extras[:id_map], extras[:dropped_id_map]].each do |map|
-        map&.each do |new_id, old_id|
-          known[new_id] = true
-          known[old_id] = true
-        end
-      end
+      [extras[:id_map], extras[:dropped_id_map]].each { |map| map&.each_key { |id| known[id] = true } }
+      old = config.only ? old_ids(extras) : nil
       seen = {}
       Array(config.ignore).each_with_object([]) do |id, out|
-        next if known[id] || seen[id]
+        next if known[id] || seen[id] || (old && !old.include?(id))
 
         seen[id] = true
         out << id
       end
     end
 
-    # Old-format ignore matches from the paired run plus sources pairing
-    # skipped. Arrays are copied, so the paired extras stay unchanged.
+    # The old-format ids of the mutants in this run (the values of `id_map`
+    # and `dropped_id_map`). An `ignore:` entry equal to one of them is an old
+    # id that 2.0 no longer matches.
     #
-    # @param paired [Hash{String => Array}] old id => hits from the paired run.
-    # @param unpaired [Hash{String => Array}] the same from unpaired sources.
-    # @return [Hash{String => Array}]
-    def self.merged_legacy_matches(paired, unpaired)
-      merged = paired.to_h { |old, hits| [old, hits.dup] }
-      unpaired.each do |old, hits|
-        (merged[old] ||= []).concat(hits)
+    # @param extras [Hash] the {JobPlan.collect_jobs} extras.
+    # @return [Set<String>]
+    def self.old_ids(extras)
+      [extras[:id_map], extras[:dropped_id_map]].each_with_object(Set.new) do |map, set|
+        map&.each_value { |id| set << id }
       end
-      merged
     end
 
     # Warns when a reload left a class with more callbacks than it had (#479):
@@ -1381,58 +1423,26 @@ module Mutineer
       rows.each { |name, file| warn "[mutineer]   #{name.inspect[1...-1]} (#{file.inspect[1...-1]})" }
     end
 
-    # Warns once per `ignore:` entry that matched no mutant (#377). The text
-    # says the list covers only this run, so a run of some files does not
-    # claim an entry is stale in the rest of the project. The exit code does
-    # not change. `--only` passes an empty list ({unmatched_ignore_ids}).
+    # Warns once per `ignore:` entry that matched no mutant (#377). An entry
+    # that is the old-format id of a mutant in this run gets the `mutineer
+    # migrate` text: 2.0 does not match old ids. Any other text says the list
+    # covers only this run, so a run of some files does not claim an entry is
+    # stale in the rest of the project. The exit code does not change.
     #
     # @param ids [Array<String>] unmatched ids, in file order.
+    # @param old_ids [Set<String>] the old-format ids of this run's mutants ({old_ids}).
     # @return [void]
-    def self.warn_unmatched_ignores(ids)
+    def self.warn_unmatched_ignores(ids, old_ids)
       ids.each do |id|
-        warn "[mutineer] ignore entry #{id} matched no mutant in this run's sources and operators. " \
-             "If those cover its code, the entry is stale: remove it."
+        if old_ids.include?(id)
+          warn "[mutineer] ignore entry #{id} is an old-format id. Mutineer 2.0 does not match old ids, " \
+               "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+               "of this run to rewrite it."
+        else
+          warn "[mutineer] ignore entry #{id} matched no mutant in this run's sources and operators. " \
+               "If those cover its code, the entry is stale: remove it."
+        end
       end
-    end
-
-    # Warns once per old-format `ignore:` entry (#126), naming each new id it
-    # matched with that mutant's file and subject. mutineer cannot tell a full
-    # run from a narrowed one, so the text always says the list covers only this
-    # run's mutants. An entry that matched more than one distinct mutant (in
-    # other files, or same-named methods in one file) over-matched: the old id
-    # could not tell them apart, so replacing it with every new id would keep
-    # suppressing the mutants it hid by accident.
-    #
-    # @param matches [Hash{String => Array<Hash{Symbol => String}>}] old-format
-    #   entry => one `{id:, file:, subject:}` hash per matched mutant.
-    # @return [void]
-    def self.warn_legacy_ignore_matches(matches)
-      matches.each do |old, hits|
-        listed = hits.map { |h| "#{h[:id]} (#{h[:file]}, #{h[:subject]})" }.join(", ")
-        advice = if hits.map { |h| h[:id] }.uniq.size > 1
-                   "#{old} over-matched: the old format could not tell these mutants apart. " \
-                     "Replace #{old} and keep only the ids for the mutant you meant to ignore, not all of them."
-                 else
-                   "Replace #{old} with the new ids in your ignore list."
-                 end
-        warn "[mutineer] ignore entry #{old} uses the old id format, which did not include the " \
-             "file path. It matched these new ids: #{listed}. This list covers only mutants in " \
-             "this run's sources and operators; a run over every source gives the complete " \
-             "replacement. #{advice} To update the file, run `mutineer migrate`. " \
-             "#{BECOMES_ERROR_IN_2_0}."
-      end
-    end
-
-    # Warns once that the --baseline file stores old-format ids (#126), so the
-    # diff fell back to matching on them. Called only when a survivor matched
-    # through an old id alone.
-    #
-    # @return [void]
-    def self.warn_legacy_baseline
-      warn "[mutineer] the baseline uses the old id format, which did not include the file " \
-           "path, so survivors were matched on their old ids and files. Please generate a new " \
-           "baseline with `--format json`, but only after every gate that reads it runs this " \
-           "mutineer version or later. #{BECOMES_ERROR_IN_2_0}."
     end
 
     # Runs dry-run mode. Reuses JobPlan.collect_jobs (+ scope_since) so the
@@ -1445,12 +1455,18 @@ module Mutineer
     def self.dry_run(config)
       operator_classes = MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
       jobs, ignored_results, source_map, extras = JobPlan.collect_jobs(config, operator_classes)
-      warn_legacy_ignore_matches(extras[:legacy_ignore_matches])
       unmatched_ignores = unmatched_ignore_ids(config, extras)
-      warn_unmatched_ignores(unmatched_ignores)
+      warn_unmatched_ignores(unmatched_ignores, old_ids(extras))
+      # A real run drops the sources pairing skips; the dry run lists them.
+      unpaired_files = dry_run_unpaired_sources(config)
+      in_unpaired = lambda do |file|
+        unpaired_files.include?(File.expand_path(file, config.project_root))
+      end
       # Narrow jobs and ignored the same way a real run does, so the summary
-      # matches the printed list.
-      jobs, ignored_results, = JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
+      # matches the printed list. `unscoped` counts every source, as the real
+      # run's empty-run rule does.
+      jobs, ignored_results, unscoped = JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
+      warn_dry_run_empty(config, jobs, ignored_results, unpaired_files, unscoped, in_unpaired)
       ignored = ignored_results.size
       # One valid? pass for both formats: Mutation#valid? re-parses the whole file.
       valid, invalid = jobs.partition do |subject, mutation, _id|
@@ -1502,9 +1518,61 @@ module Mutineer
            "#{skipped} skipped (invalid); #{ignored} ignored (suppressed); " \
            "#{dropped} dropped (repeats of a kept mutant); " \
            "#{declined_summary(extras[:declined], since: config.since)}; " \
-           "#{dry_run_unpaired_clause(config, jobs)}; " \
+           "#{dry_run_unpaired_clause(jobs, unpaired_files, config.project_root)}; " \
            "#{unmutated_summary(unmutated.size, extras[:subjects], since: config.since)}"
       exit 0
+    end
+
+    # The sources a real run of this selection would skip because they have
+    # no paired test, as absolute paths. Empty when --test is given.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [Array<String>]
+    def self.dry_run_unpaired_sources(config)
+      return [] unless config.tests.empty?
+
+      _paired, unpaired = convention_pairs(config)
+      unpaired.map { |file| File.expand_path(file, config.project_root) }
+    end
+
+    # Says on stderr when a real run of this dry run's selection would fail as
+    # empty, by the rule of the real run ({empty_run_fails?}). The dry run's own
+    # exit code does not change. Ignored mutants count in a real run, so a
+    # selection whose mutants are all ignored is not empty.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @param jobs [Array] jobs after `--since`.
+    # @param ignored [Array<Mutineer::Result>] ignored mutants after `--since`.
+    # @param unpaired_files [Array<String>] see {dry_run_unpaired_sources}.
+    # @param unscoped [Integer, nil] mutants before `--since` (nil without it).
+    # @param in_unpaired [Proc] true for a file in `unpaired_files`.
+    # @return [void]
+    def self.warn_dry_run_empty(config, jobs, ignored, unpaired_files, unscoped, in_unpaired)
+      # With no paired source the real run exits 2 before it runs ("no test
+      # files found by convention", or with a boot file "--boot/--rails
+      # requires at least one --test file"), so no exit-3 claim.
+      return if !unpaired_files.empty? && config.sources.all? { |file| in_unpaired.call(file) }
+      return if jobs.any? { |subject,| !in_unpaired.call(subject.file) }
+      return if ignored.any? { |result| !in_unpaired.call(result.subject.file) }
+
+      root = config.project_root
+      unpaired = config.sources.each_with_object({}) do |file, out|
+        abs = File.expand_path(file, root)
+        next unless unpaired_files.include?(abs)
+
+        out[file] = jobs.count { |subject,| File.expand_path(subject.file, root) == abs }
+      end
+      extras = { unscoped_mutants: unscoped }
+      return unless empty_run_fails?(config, extras, unpaired)
+
+      if empty_run_kind(config, extras, unpaired) == :unpaired
+        warn unpaired_empty_text(unpaired, true)
+      else
+        warn "mutineer: a run of this selection generates no mutants and exits 3. " \
+             "Pass --allow-empty (or allow_empty: true) if an empty run is expected."
+      end
     end
 
     # The dry-run unpaired clause. A run with tests, or with no unpaired
@@ -1512,22 +1580,18 @@ module Mutineer
     # unpaired sources. It does not drop those sources from the list above.
     #
     # @api private
-    # @param config [Mutineer::Config] run configuration.
     # @param jobs [Array] scheduled jobs after `--since`.
+    # @param unpaired_abs [Array<String>] see {dry_run_unpaired_sources}.
+    # @param root [String] the project root.
     # @return [String] the clause, without a leading semicolon.
-    def self.dry_run_unpaired_clause(config, jobs)
-      return "0 unpaired" unless config.tests.empty?
+    def self.dry_run_unpaired_clause(jobs, unpaired_abs, root)
+      return "0 unpaired" if unpaired_abs.empty?
 
-      _paired, unpaired = convention_pairs(config)
-      return "0 unpaired" if unpaired.empty?
-
-      root = config.project_root
-      unpaired_abs = unpaired.map { |file| File.expand_path(file, root) }
       count = jobs.count do |subject,|
         unpaired_abs.include?(File.expand_path(subject.file, root))
       end
-      noun = unpaired.size == 1 ? "source has" : "sources have"
-      "#{count} unpaired (#{unpaired.size} #{noun} no paired test; a run without --test skips them)"
+      noun = unpaired_abs.size == 1 ? "source has" : "sources have"
+      "#{count} unpaired (#{unpaired_abs.size} #{noun} no paired test; a run without --test skips them)"
     end
 
     # Prints one stderr line per source whose mutant count failed.

@@ -12,8 +12,8 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--only NAME` | Mutate one subject, such as `Calculator#add` | All subjects |
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
 | `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | Off |
-| `--threshold FLOAT` | Exit 1 below this score (0 to 100); see the README [options table](https://github.com/davidteren/mutineer#options) for every exit-1 case | `0` (off) |
-| `--baseline FILE` | Exit 1 for new survivors, score drops on full runs, or an incomplete run, against a prior `--format json` report from a full run | None |
+| `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
+| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
 | `--jobs N` | Parallel workers | One per CPU; `1` under `--rails` without `--daemon`, `--test-command`, or `--fail-fast` |
 | `--rails` | Boot `config/environment` once; reconnect Active Record per fork | Off |
@@ -31,7 +31,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--dry-run` | List mutants without testing. With `--format json`, print them with their ids | Off |
 | `--[no-]fail-fast` | Stop at first survivor | Off |
 | `--[no-]matrix` | Run all covering tests; report blind and redundant tests. In-process only | Off |
-| `--[no-]allow-empty` | Suppress warnings for runs without mutants | Off |
+| `--[no-]allow-empty` | A run without mutants is expected: do not fail it (exit 3). The no-mutants warning is skipped. On a real run (not `--dry-run`), the line about mutants in sources with no paired test, and the `--since` line "nothing to test in the changes since REF", still print | Off |
 | `--verbose` (alias `--debug`) | Full error details. The human report also lists each errored mutant and its cause | Off |
 | `--list-operators`, `--version`, `--help` | Print and exit | |
 
@@ -82,7 +82,7 @@ Other commands:
 
 - `mutineer init [--rails] [--force]`
 - `mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)`. Prints one `ignore:` entry per survivor, and one per id in that survivor's `copies`. An id from `copies` selects that whole group. It writes nothing.
-- `mutineer migrate <source...> [--dry-run] [--operators LIST]`: rewrite old `ignore:` ids. `--dry-run` lists each change and every entry that matches no mutant, writes nothing, and exits 1 when any entry matches nothing. `run` warns about those entries for its own sources and operators, lists them in `summary.unmatched_ignores`, and still exits 0. `--only` skips that warning and reports an empty list, which does not mean every entry matched. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
+- `mutineer migrate <source...> [--dry-run] [--operators LIST]`: rewrite old `ignore:` ids. `--dry-run` lists each change and every entry that matches no mutant, writes nothing, and exits 1 when any entry matches nothing. `run` warns about those entries for its own sources and operators, lists them in `summary.unmatched_ignores`, and still exits 0. `--only` skips that warning; it still warns about an old-format id that hits a mutant of the run, and lists only those ids, so an empty list does not mean every entry matched. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
 - `mutineer config cache_dir|baseline [run options]`: print the value `run` would use with these options and `.mutineer.yml`. An unset baseline prints nothing. It writes nothing. The GitHub Action uses it.
 
 Exit codes: [README](https://github.com/davidteren/mutineer#exit-codes).
@@ -116,7 +116,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `cache_dir` | Coverage cache directory (default `.mutineer`) |
 | `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). It skips an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator in its path, with a warning; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every file under them, such as Ruby, YAML or JSON, dot files too (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548); before, only `.rb` files). It leaves out the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files (such as the cache file, the report and the baseline), and the files in a folder reached through a symlink, which the cache does not enter ([#602](https://github.com/davidteren/mutineer/issues/602)). So a reorder, a new file or an edit there captures every test again, also in a directory outside the project root or a file that git ignores. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A file that a test run or a tool writes there, such as `spec/examples.txt`, a report, `.DS_Store` or an editor swap file, makes the next run capture every test. When git ignores that file, or the directory is outside the project root, no line on stderr says why. Keep such output out of `load_path` directories ([#603](https://github.com/davidteren/mutineer/issues/603)). See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) |
 | `matrix` | Boolean; runs every covering test per mutant; adds report kill matrix |
-| `allow_empty` | Boolean; suppresses warnings for expected runs without mutants |
+| `allow_empty` | Boolean; a run without mutants is expected, so it does not fail (exit 3) |
 | `shared_databases` | File only. Test database names that parallel `--daemon` workers may share; needs Rails 7.1 or later (on Rails 7.0 every parallel mutant scores `error`). Listing the primary database exits 2. If the test environment registers a pool for a listed database, every parallel mutant scores `error`, except for a listed name for the primary file on a SQLite primary with Rails 7.1 or later, which follows the worker copy. A name that is not in `config/database.yml` gets a `shared_databases names no test database` warning and is ignored. A connection outside `config/database.yml` gives one worker when the app registers it at boot, or `error` for the parallel mutants whose tests open it; on a SQLite primary an inline SQLite connection to a file, or a `file:` name for a file, stops the run instead when registered at boot, or scores `error` (also with one worker) when a test opens it and it is still registered when the tests end. On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file that this key does not list. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database) |
 
 With no boot file, an in-process run requires each source, then each `require` file.
@@ -131,7 +131,7 @@ A dry run does not load the sources, so it does not report this.
 | Validation | Rule |
 |------------|------|
 | Invalid scalar values or blank `operators` list | Exit 2; message names file and key |
-| Unknown keys or operator names | Warn, suggest closest valid name, then ignore; errors in Mutineer 2.0 |
+| Unknown keys or operator names | Exit 2 and suggest the closest valid name (Mutineer 2.0). An unknown name in a file `operators:` list that `--operators` replaces only warns |
 | No known operator names remain | Exit 2 |
 | `--operators` | Replaces blank or unknown configuration lists |
 | `require`, `ignore` | Empty lists allowed |

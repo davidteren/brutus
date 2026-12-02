@@ -276,6 +276,15 @@ class ReleaseWorkflowTest < Minitest::Test
     assert_includes summary, "Not done yet: move v1"
   end
 
+  # The first 2.0 release prints the command that moves v2, and does not
+  # name v1, which stays on the last 1.x release (#244 U6).
+  def test_floating_tag_command_for_the_first_v2_release
+    out, summary = run_floating_tag("v2.0.0", tags: %w[v1.11.0 v2.0.0])
+    assert_match(/A maintainer now moves v2: git fetch origin && git tag -f v2 abc123 && git push -f origin v2/, out)
+    refute_match(/\bv1\b/, out)
+    assert_includes summary, "Not done yet: move v2"
+  end
+
   # A patch on an older line must not tell anyone to move v1 backward.
   def test_floating_tag_command_skipped_for_an_older_line
     out, summary = run_floating_tag("v1.6.1", tags: %w[v1.6.1 v1.7.0])

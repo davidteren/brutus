@@ -663,8 +663,10 @@ module Mutineer
     end
 
     # Child-side (after fork): route this process's ActiveRecord at the worker's
-    # own database and confirm it is reachable, so a routing failure reads as
-    # `error` rather than a false verdict. It then records that database, so
+    # own database and confirm it is reachable. In a mutant fork a routing
+    # failure ends the run (`worker_db_failed`, exit 3) rather than giving a
+    # false verdict; in a coverage capture fork it is a failed capture whose
+    # message does not name the worker database (#632). It then records that database, so
     # {touched_outside_databases} still knows it when a test later connects
     # `ActiveRecord::Base` somewhere else. The route changes the declared
     # config of the primary in place, so a later `connects_to` in the primary
@@ -970,7 +972,7 @@ module Mutineer
       backup = SQLite3::Backup.new(dest, "main", source, "main")
       # Another worker's process can hold a lock on the base file for a moment;
       # BUSY/LOCKED steps are retried for up to 5 seconds, then the copy fails
-      # with a message that names the database (scored `error`).
+      # with a message that names the database (the run ends, exit 3).
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
       until (status = backup.step(-1)) == codes::DONE
         retry_ok = [codes::BUSY, codes::LOCKED].include?(status) && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
@@ -1142,8 +1144,8 @@ module Mutineer
     end
 
     # Force a round-trip to the freshly-routed connection so a broken route fails
-    # HERE (then `error`) instead of later masquerading as a test failure
-    # (then a false `killed`).
+    # HERE (in a mutant fork, the run ends) instead of later masquerading as a
+    # test failure (then a false `killed`).
     #
     # @return [void]
     def self.verify_connection!

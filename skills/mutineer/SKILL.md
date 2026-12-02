@@ -71,21 +71,22 @@ harness failures, and fix them before starting a new run. Also check `summary.un
 broke, or when more than one mutant has no verdict and they exceed 10% of those
 attempted; it does not require zero errors. Set the threshold to your target.
 `--baseline` applies the same no-verdict completeness rule without a threshold. It does not cover a failed `unpaired_sources[].mutants` count: check that yourself, as above. When it
-exits 1, `baseline.regressed` means new survivors or a score drop, and
-`baseline.incomplete` means the run failed completeness: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Read `no_verdict[]` and fix
+exits 1, `baseline.regressed` means new survivors or, on a run without `--since`, a score drop. When it
+exits 3, `baseline.incomplete` means the run failed completeness: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Read `no_verdict[]` and fix
 the harness, not the tests. `baseline.unverified_survivors[]` are baseline
 survivors this run did not decide (see each `status`); they are not fixed.
 
-An empty run (`summary.total` is 0) exits 0 in 1.x and prints a warning on stderr. Treat it as "no score". Pass `--allow-empty` only when an empty run is expected. A `--since` run whose changes hold no mutable code says "nothing to test in the changes since REF"; that is a valid success. Warnings that start with `mutineer:` or `[mutineer]` also go to stderr: the empty-run warning, "did you mean" hints, notes about Mutineer 2.0, the count of errored mutants, and a notice that a `PARALLEL_WORKERS` value you set was replaced with 1.
+An empty run (`summary.total` is 0) exits 3 and says why on stderr, unless `--allow-empty` is set. Treat it as "no score". Pass `--allow-empty` only when an empty run is expected. A `--since` run whose changes hold no mutable code says "nothing to test in the changes since REF" and exits 0; that is a valid success. A `--since` run whose changed code is only in sources with no paired test exits 3. Warnings that start with `mutineer:` or `[mutineer]` also go to stderr: the empty-run message, "did you mean" hints, the old-format ignore id warning, the count of errored mutants, and a notice that a `PARALLEL_WORKERS` value you set was replaced with 1.
 
 ## Exit codes
 
 <!-- contract:exit-codes -->
 | Code | Meaning |
 |------|---------|
-| `0` | Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. |
-| `1` | Score below `--threshold`, OR nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted (under `--threshold` or `--baseline`), OR a `--baseline` regression, OR a runtime error, including a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them). |
-| `2` | Usage / invalid-flag error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), or an unreadable baseline. |
+| `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
+| `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
+| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one with no `summary.id_format`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
+| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
 ## References

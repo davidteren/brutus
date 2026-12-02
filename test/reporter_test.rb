@@ -110,6 +110,19 @@ class ReporterTest < Minitest::Test
     assert_equal 1, reporter([Mutineer::Result.killed, Mutineer::Result.survived]).exit_code(threshold: 80.0)
   end
 
+  # 2.0: an incomplete run is not trustworthy (3); a score below the
+  # threshold means the tests are too weak (1). The stderr line names exit 3.
+  def test_exit_code_is_three_for_an_incomplete_run_and_one_below_the_threshold
+    incomplete = reporter([Mutineer::Result.killed] + Array.new(3) { Mutineer::Result.error("boom") })
+    assert_equal 3, incomplete.exit_code(threshold: 50.0)
+    err = StringIO.new
+    incomplete.report(out: StringIO.new, err: err, threshold: 50.0)
+    assert_includes err.string, "the --threshold gate fails (exit 3)"
+
+    weak = reporter([Mutineer::Result.killed, Mutineer::Result.survived, Mutineer::Result.survived])
+    assert_equal 1, weak.exit_code(threshold: 50.0)
+  end
+
   def test_exit_code_at_threshold_inclusive
     r = reporter([Mutineer::Result.killed, Mutineer::Result.killed,
                   Mutineer::Result.killed, Mutineer::Result.killed, Mutineer::Result.survived])
@@ -158,11 +171,11 @@ class ReporterTest < Minitest::Test
     r = reporter(results)
 
     assert_equal 90.0, r.instance_variable_get(:@agg).mutation_score
-    assert_equal 1, r.exit_code(threshold: 80.0)
+    assert_equal 3, r.exit_code(threshold: 80.0)
   end
 
   # The report's verdict line and the exit code must come from one rule, or a run
-  # that exits 1 prints PASSED — and with --output that is what gets archived.
+  # that exits 3 prints PASSED — and with --output that is what gets archived.
   def test_verdict_line_agrees_with_the_exit_code
     results = Array.new(90) { Mutineer::Result.error("crash") } +
               Array.new(9) { Mutineer::Result.killed } + [survivor_result]
@@ -170,8 +183,8 @@ class ReporterTest < Minitest::Test
     r = reporter(results)
     r.human_report(out, StringIO.new, 80.0)
 
-    assert_equal 1, r.exit_code(threshold: 80.0)
-    refute_match(/PASSED/, out.string, "the report said PASSED on a run that exits 1")
+    assert_equal 3, r.exit_code(threshold: 80.0)
+    refute_match(/PASSED/, out.string, "the report said PASSED on a run that exits 3")
     assert_match(/FAILED: 90 of 100 attempted/, out.string)
   end
 
@@ -213,7 +226,7 @@ class ReporterTest < Minitest::Test
               Array.new(5) { Mutineer::Result.uncapturable } +
               Array.new(10) { Mutineer::Result.killed }
 
-    assert_equal 1, reporter(results).exit_code(threshold: 50.0)
+    assert_equal 3, reporter(results).exit_code(threshold: 50.0)
   end
 
   def test_exit_code_does_not_count_unplaceable_toward_the_no_verdict_limit
@@ -245,15 +258,15 @@ class ReporterTest < Minitest::Test
   end
 
   def test_exit_code_nil_score_with_errors_fails_gate
-    assert_equal 1, reporter([Mutineer::Result.error("boom")]).exit_code(threshold: 80.0)
+    assert_equal 3, reporter([Mutineer::Result.error("boom")]).exit_code(threshold: 80.0)
   end
 
   def test_exit_code_nil_score_with_timeouts_fails_gate
-    assert_equal 1, reporter([Mutineer::Result.timeout]).exit_code(threshold: 80.0)
+    assert_equal 3, reporter([Mutineer::Result.timeout]).exit_code(threshold: 80.0)
   end
 
   def test_exit_code_nil_score_with_uncapturable_fails_gate
-    assert_equal 1, reporter([Mutineer::Result.uncapturable]).exit_code(threshold: 80.0)
+    assert_equal 3, reporter([Mutineer::Result.uncapturable]).exit_code(threshold: 80.0)
   end
 
   # --- rendering / streams ---

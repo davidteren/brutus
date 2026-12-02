@@ -407,7 +407,7 @@ class OutputFilterTest < Minitest::Test
       _out, err, status = mutineer("run", "a.rb", "--test", "a_test.rb", "--test-command", command,
                                    chdir: proj, env: { "DATABASE_URL" => nil })
 
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_includes err, "cmd [REDACTED] tail"
       refute_includes err, "s3cret"
     end
@@ -427,7 +427,7 @@ class OutputFilterTest < Minitest::Test
       _out, err, status = mutineer("run", "a.rb", "--test", "a_test.rb", "--test-command", command,
                                    chdir: proj, env: { "DATABASE_URL" => nil, "RUBYOPT" => nil })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "only [REDACTED] tail"
       refute_includes err, word
     end
@@ -450,7 +450,7 @@ class OutputFilterTest < Minitest::Test
       _out, err, status = mutineer("run", "a.rb", "--test", "a_test.rb", "--test-command", command,
                                    chdir: proj, env: { "DATABASE_URL" => nil, "RUBYOPT" => nil })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "saw [REDACTED] tail"
       refute_includes err, word
     end
@@ -472,7 +472,7 @@ class OutputFilterTest < Minitest::Test
 
       # The program ran (the marker is written before its output) and failed.
       assert_path_exists marker
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       refute_includes err, word
       refute_includes err, "saw"
     end

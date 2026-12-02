@@ -78,12 +78,10 @@ module Mutineer
     # or to `out`. Diagnostics always go to `err`. `scoped` marks a diff-scoped
     # (`--since`) run; the JSON report records it so a consumer (or a later
     # `--baseline` load) knows the score covers only the changed-line mutants.
-    # `legacy_id_matches` (`{ignore:, baseline:}`) counts stored ids still in the
-    # old format (#126); only the JSON report records it (`summary.legacy_id_matches`).
     # `unmatched_ignores` is the `ignore:` ids that matched no mutant in this
     # run (#377); only the JSON report records them (`summary.unmatched_ignores`).
-    # An empty list under `--only` means the check was skipped, not that every
-    # entry matched.
+    # Under `--only` it holds only old-format ids that hit a mutant of the run,
+    # so an empty list there does not mean every entry matched.
     # `declined` (operator name => count, from {JobPlan.collect_jobs}) counts the
     # candidates the operators did not mutate; the JSON and human reports show it.
     # `subjects` (methods discovered) and `unmutated_subjects` (one
@@ -107,8 +105,7 @@ module Mutineer
     # {DaemonBackend.execute}. Only the JSON report records it
     # (`summary.tests_narrowed`). Left out, it is false.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
-               baseline: nil, scoped: false, legacy_id_matches: { ignore: 0, baseline: 0 },
-               unmatched_ignores: [], declined: {},
+               baseline: nil, scoped: false, unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
                callback_growth: nil, verbose: false, tests_narrowed: false)
       @copies = copies || {}
@@ -118,8 +115,7 @@ module Mutineer
       subjects = unmutated_subjects = nil if subjects.nil? || unmutated_subjects.nil?
       rendered =
         if format == "json"
-          json_report(baseline, scoped: scoped, legacy_id_matches: legacy_id_matches,
-                                unmatched_ignores: unmatched_ignores, declined: declined,
+          json_report(baseline, scoped: scoped, unmatched_ignores: unmatched_ignores, declined: declined,
                                 subjects: subjects, unmutated_subjects: unmutated_subjects)
         elsif format == "html"
           html_report(baseline: baseline, declined: declined, subjects: subjects,
@@ -148,10 +144,10 @@ module Mutineer
       gates << "--baseline" if baseline&.incomplete
       return warn_errors_without_gate(err) if gates.empty?
 
-      fails = gates.size == 1 ? "the #{gates.first} gate fails" : "the #{gates.join(' and ')} gates fail"
+      fails = gates.size == 1 ? "the #{gates.first} gate fails (exit 3)" : "the #{gates.join(' and ')} gates fail (exit 3)"
       # Both ways a run can fail the gate on completeness, said here rather than in
       # the human renderer: --format json is the documented CI path, and a run that
-      # exits 1 must say why on every format, not only the one a person reads.
+      # exits 3 must say why on every format, not only the one a person reads.
       if @agg.broken_nil_score?
         err.puts "[mutineer] nothing could be scored (#{broken_counts_detail}), so " \
                  "#{fails}. See no_verdict[] in --format json for the cause of each."
@@ -258,11 +254,11 @@ module Mutineer
       verdict(out, threshold) if threshold && threshold.positive?
     end
 
-    # 0 pass / 1 below threshold or untestable-with-errors. Usage errors (exit 2)
-    # are the CLI's job. When the score is nil (nothing killed or survived), pure
-    # no_coverage / all-ignored / empty still skip the gate; if any mutant was
-    # errored, timed out, or uncapturable, fail the gate so a broken harness
-    # cannot green CI under --threshold.
+    # 0 pass / 1 below threshold / 3 an incomplete run (not trustworthy).
+    # Usage errors (exit 2) are the CLI's job. When the score is nil (nothing
+    # killed or survived), pure no_coverage / all-ignored / empty still skip
+    # the gate; a broken harness fails as incomplete, so it cannot green CI
+    # under --threshold.
     def exit_code(threshold:)
       return 0 if threshold.nil? || threshold <= 0
 
@@ -270,7 +266,7 @@ module Mutineer
       # what was attempted is not this suite's score: without this, 90 errored
       # mutants and 10 that ran (9 killed) reports 90% and exits 0, so CI cannot
       # tell a complete run from a broken one.
-      return 1 if @agg.incomplete?
+      return 3 if @agg.incomplete?
 
       score = @agg.mutation_score
       return 0 if score.nil? # pure no_coverage / ignored / empty — gate skipped
@@ -288,12 +284,9 @@ module Mutineer
     # @param baseline [Mutineer::Baseline::Delta, nil] baseline delta.
     # @param scoped [Boolean] the run was diff-scoped (`--since`), so its score
     #   covers only the changed-line mutants (additive `summary.scoped` key).
-    # @param legacy_id_matches [Hash{Symbol => Integer}] `{ignore:, baseline:}`:
-    #   old-format ignore entries that matched, and survivors matched in an
-    #   old-format baseline only through their old id (#126).
     # @param unmatched_ignores [Array<String>] `ignore:` ids that matched no
-    #   mutant in this run, in file order, each once (#377). Empty under
-    #   `--only`, which skips the check.
+    #   mutant in this run, in file order, each once (#377). Under `--only`,
+    #   only old-format ids that hit a mutant of the run.
     # @return [String] JSON text.
     # @param declined [Hash{String => Integer}] operator name => count of
     #   candidates that operator did not mutate (additive `summary.declined`
@@ -304,8 +297,7 @@ module Mutineer
     #   the operators did not mutate, already sorted (additive
     #   `summary.unmutated_subjects` count and top-level `unmutated_subjects[]`);
     #   nil (JSON null for both) when not supplied.
-    def json_report(baseline = nil, scoped: false, legacy_id_matches: { ignore: 0, baseline: 0 },
-                    unmatched_ignores: [], declined: {},
+    def json_report(baseline = nil, scoped: false, unmatched_ignores: [], declined: {},
                     subjects: nil, unmutated_subjects: nil)
       killed = @agg.killed_count
       survived = @agg.survived_count
@@ -341,16 +333,13 @@ module Mutineer
           # Additive (1.12, #552): true when since_paired_tests cut the test list.
           tests_narrowed: @tests_narrowed == true,
           # Additive (1.4, #126): ids hash the project-relative file path. A
-          # baseline without this key stores old-format ids; Baseline#diff then
-          # also matches on old ids.
+          # baseline without this key stores old-format ids; Baseline.load
+          # refuses it (2.0).
           id_format: 2,
-          # Additive (1.4, #126): stored ids still in the old format. `ignore` is
-          # the number of old-format ignore entries that matched; `baseline` the
-          # survivors matched in the baseline only through their old id.
-          legacy_id_matches: legacy_id_matches,
           # Additive (1.10, #377): ignore ids that matched no mutant in this
-          # run's sources and operators. File order, each id once. Empty under
-          # --only, because that check is skipped. The exit code stays 0.
+          # run's sources and operators. File order, each id once. Under
+          # --only, only old-format ids that hit a mutant of the run. The exit
+          # code stays 0.
           unmatched_ignores: unmatched_ignores,
           # Additive (1.9, #291): candidates the operators found and did not
           # mutate (a heredoc split or an equivalent skip), so not in `total`.
@@ -808,7 +797,7 @@ module Mutineer
     def baseline_json(delta)
       {
         regressed: delta.regressed,
-        # Additive (2.0, #283): the run fails the completeness rule; --baseline exits 1.
+        # Additive (2.0, #283): the run fails the completeness rule; --baseline exits 3.
         incomplete: delta.incomplete,
         score_before: delta.score_before,
         score_after: delta.score_after,
@@ -1846,7 +1835,7 @@ module Mutineer
         return
       end
 
-      # Same rule as exit_code, or the report says PASSED on a run that exits 1 —
+      # Same rule as exit_code, or the report says PASSED on a run that fails —
       # and with --output that wrong verdict is what gets archived.
       passed = @agg.meets_threshold?(threshold)
       if @agg.broken_share_exceeded?

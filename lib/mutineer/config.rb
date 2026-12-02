@@ -6,10 +6,6 @@ require "yaml"
 require_relative "fs_path"
 
 module Mutineer
-  # The phrase every 1.x warning uses for behaviour that 2.0 turns into an
-  # error, so the 2.0 release can find each of those sites with one search.
-  BECOMES_ERROR_IN_2_0 = "this becomes an error in Mutineer 2.0"
-
   # A "did you mean" hint for a misspelled name, using the stdlib spell
   # checker that Ruby itself uses for NameError.
   #
@@ -217,33 +213,32 @@ module Mutineer
       nil
     end
 
-    # Parse a .mutineer.yml into a symbol-keyed hash of recognized keys. Unknown
-    # keys emit a one-line stderr warning and are ignored. Unknown operator names
-    # warn and are dropped. If that leaves no names, the file is an error: an
-    # empty operator list would run nothing and exit 0. Pass
-    # +defer_operators: true+ only when the command line replaces that list, so
-    # a blank or all-unknown file list does not block +--operators+. A YAML
-    # syntax error raises ConfigError: never a silent fallback to defaults, and
-    # never an exit from the lib layer.
+    # Parse a .mutineer.yml into a symbol-keyed hash of recognized keys. In
+    # 2.0 the file is strict: an unknown key, an unknown operator name, a bad
+    # `ignore:` value or entry, and a file that is not a YAML mapping each
+    # raise ConfigError (exit 2). An empty file is `{}`. Pass
+    # +defer_operators: true+ only when the command line replaces that list:
+    # an unknown or blank file list then warns and does not block
+    # +--operators+. Any YAML error (a syntax error, an unquoted date, an
+    # alias) and a file that cannot be read raise ConfigError: never a silent
+    # fallback to defaults, and never an exit from the lib layer.
     #
     # @param path [String] config file path.
     # @param defer_operators [Boolean] keep an empty operator list for a CLI override.
     # @return [Hash{Symbol => Object}]
+    # @raise [Mutineer::ConfigError] for any of the mistakes above.
     def self.from_file(path, defer_operators: false)
-      raw = YAML.safe_load(File.read(path)) || {}
+      raw = YAML.safe_load(File.read(path))
+      raw = {} if raw.nil? # an empty file
       name = File.basename(path)
-      unless raw.is_a?(Hash)
-        warn "mutineer: #{name} ignored: expected a YAML mapping of keys to values"
-        return {}
-      end
+      raise ConfigError, "#{name}: expected a YAML mapping of keys to values" unless raw.is_a?(Hash)
 
       out = {}
       raw.each do |key, value|
         ks = key.to_s
         unless KNOWN_KEYS.include?(ks)
-          warn "mutineer: unknown config key #{ks.inspect} in #{name}#{Mutineer.did_you_mean(ks, KNOWN_KEYS)}; " \
-               "ignored, and #{BECOMES_ERROR_IN_2_0} (known: #{KNOWN_KEYS.join(', ')})"
-          next
+          raise ConfigError, "#{name}: unknown config key #{ks.inspect}#{Mutineer.did_you_mean(ks, KNOWN_KEYS)} " \
+                             "(known: #{KNOWN_KEYS.join(', ')})"
         end
         field = field_for(ks)
         parsed = parse(field, value, file: name, defer_operators: defer_operators)
@@ -253,16 +248,18 @@ module Mutineer
           next
         end
         if field == :operators
-          parsed = filter_operators(parsed, name)
-          if parsed.empty? && !defer_operators
-            raise ConfigError, "#{name}: operators must name at least one known operator"
-          end
+          # Strict mode raises on an unknown name, and parse rejects a blank list.
+          parsed = filter_operators(parsed, name, strict: !defer_operators)
         end
         out[field] = parsed
       end
       out
-    rescue Psych::SyntaxError => e
+    rescue Psych::Exception => e
+      # Any YAML error (syntax, an unquoted date, an alias) is a config
+      # mistake: exit 2, never the last-resort exit 3.
       raise ConfigError, "#{File.basename(path)} parse error: #{e.message}"
+    rescue SystemCallError => e
+      raise ConfigError, "#{File.basename(path)} cannot be read: #{e.message}"
     end
 
     # Merges the two user layers, CLI over file, then derives what neither wrote.
@@ -395,7 +392,7 @@ module Mutineer
         check_load_path_shape!(value, origin) if field == :extra_load_paths
         items = Array(value).map(&:to_s)
         # Only `operators` treats [] as "run these" rather than "use the
-        # default". A blank key then makes no mutants and exits 0. An empty
+        # default". A blank key then makes no mutants (an empty run, exit 3). An empty
         # `require` or `ignore` matches the default, so those stay valid.
         if field == :operators && !defer_operators && ([nil, true, false].include?(value) || items.empty? || items.all? { |item| item.strip.empty? })
           raise ConfigError, "#{origin} must name at least one operator, not blank #{got}"
@@ -407,7 +404,7 @@ module Mutineer
         # would switch the feature off without a word; main failed here, so the
         # typo stays loud. An absent key never reaches parse, so it stays unset.
         # `only: false` must not become the subject name "false" either: it
-        # matches nothing, so the run has no mutants and still exits 0.
+        # matches nothing, so the run has no mutants (an empty run, exit 3).
         raise ConfigError, "#{origin} must be a string #{got}" if [nil, true, false].include?(value)
         # A blank cache directory (an unset CI variable) would put coverage.json
         # in the project root, so it is an error, not the default.
@@ -554,14 +551,16 @@ module Mutineer
     # Reads an `ignore:` value into ids plus a reason for each mapping.
     # A bare string or integer is an id with no reason. YAML reads an unquoted
     # all-digit id as an integer, and the id text is those decimal digits.
-    # A mapping may hold `id` and `reason` only. A mapping with no id, or with
-    # any other key, is dropped and warned: 2.0 will reject it. Callers that
+    # A mapping may hold `id` and `reason` only. A value that is not a list, an
+    # entry that is not an id or a mapping, and a mapping with no id, another
+    # key, or a reason that is not text raise ConfigError (2.0). Callers that
     # match ids keep the id list.
     #
     # @api private
     # @param value [Object] the raw YAML value.
     # @param file [String, nil] config file name.
     # @return [Hash] `:ids` is an array of id strings. `:reasons` maps an id to its text.
+    # @raise [Mutineer::ConfigError] for a bad value or entry.
     def self.parse_ignore_list(value, file)
       label = file || CONFIG_FILE
       case value
@@ -570,8 +569,7 @@ module Mutineer
       when Array then items = value
       when Hash then items = [value]
       else
-        warn "mutineer: ignore in #{label} must be a list; ignored, and #{BECOMES_ERROR_IN_2_0}"
-        return { ids: [], reasons: {} }
+        raise ConfigError, "ignore in #{label} must be a list"
       end
 
       ids = []
@@ -583,13 +581,10 @@ module Mutineer
           ids << id unless id.empty? || ids.include?(id)
         elsif item.is_a?(Hash)
           mapped, reason = ignore_mapping(item, number, label)
-          next if mapped.nil?
-
           ids << mapped unless ids.include?(mapped)
           reasons[mapped] = reason if reason
         else
-          warn "mutineer: ignore entry #{number} in #{label} is not an id or a mapping; " \
-               "ignored, and #{BECOMES_ERROR_IN_2_0}"
+          raise ConfigError, "ignore entry #{number} in #{label} is not an id or a mapping"
         end
       end
       { ids: ids, reasons: reasons }
@@ -609,55 +604,57 @@ module Mutineer
       end
     end
 
-    # One `ignore:` mapping. Returns the id and reason, or nil when the entry
-    # is not usable.
+    # One `ignore:` mapping: its id and reason.
     #
     # @api private
     # @param item [Hash] the mapping.
     # @param number [Integer] 1-based index in the list.
     # @param label [String] config file name.
-    # @return [Array(String, String), Array(nil, nil)]
+    # @return [Array(String, String), Array(String, nil)] the id, and the reason or nil.
+    # @raise [Mutineer::ConfigError] for another key, no id, or a reason that is not text.
     def self.ignore_mapping(item, number, label)
       unknown = item.keys.map(&:to_s) - %w[id reason]
       unless unknown.empty?
         names = unknown.map(&:inspect).join(", ")
-        warn "mutineer: ignore entry #{number} in #{label} has unknown key #{names}; " \
-             "ignored, and #{BECOMES_ERROR_IN_2_0}"
-        return [nil, nil]
+        hint = Mutineer.did_you_mean(unknown.first, %w[id reason])
+        raise ConfigError, "ignore entry #{number} in #{label} has unknown key #{names}#{hint}"
       end
 
       id = ignore_id_text(item["id"] || item[:id])
       unless id.is_a?(String) && !id.strip.empty?
-        warn "mutineer: ignore entry #{number} in #{label} has no id; ignored, and #{BECOMES_ERROR_IN_2_0}"
-        return [nil, nil]
+        raise ConfigError, "ignore entry #{number} in #{label} has no id"
       end
 
       reason = item.key?("reason") ? item["reason"] : item[:reason]
       if !reason.nil? && !reason.is_a?(String)
-        warn "mutineer: ignore entry #{number} in #{label} reason must be text; " \
-             "ignored, and #{BECOMES_ERROR_IN_2_0}"
-        return [nil, nil]
+        raise ConfigError, "ignore entry #{number} in #{label} reason must be text"
       end
 
       text = reason.to_s.strip
       [id, text.empty? ? nil : text]
     end
 
-    # Drop (with a warning) operator names the registry does not know.
-    # Referenced lazily so config.rb carries no load-order dependency on the
-    # registry; by the time a config is parsed at runtime, it is loaded.
+    # Checks the file's operator names against the registry. With +strict+,
+    # an unknown name raises (2.0). Without it (the command line's --operators
+    # replaces this list), the name is dropped with a warning. Referenced
+    # lazily so config.rb carries no load-order dependency on the registry; by
+    # the time a config is parsed at runtime, it is loaded.
     #
     # @api private
     # @param names [Array<String>] operator names.
-    # @param file_name [String] config file name for warnings.
+    # @param file_name [String] config file name for messages.
+    # @param strict [Boolean] raise on an unknown name instead of dropping it.
     # @return [Array<String>] known operator names.
-    def self.filter_operators(names, file_name)
+    # @raise [Mutineer::ConfigError] for an unknown name when +strict+.
+    def self.filter_operators(names, file_name, strict:)
       known = MutatorRegistry::ALL.keys
       names.select do |n|
         next true if known.include?(n)
 
-        warn "mutineer: unknown operator #{n.inspect} in #{file_name}#{Mutineer.did_you_mean(n, known)}; " \
-             "ignored, and #{BECOMES_ERROR_IN_2_0} (known: #{known.join(', ')})"
+        hint = "#{Mutineer.did_you_mean(n, known)} (known: #{known.join(', ')})"
+        raise ConfigError, "#{file_name}: unknown operator #{n.inspect}#{hint}" if strict
+
+        warn "mutineer: unknown operator #{n.inspect} in #{file_name}#{hint}; not used: --operators replaces this list"
         false
       end
     end

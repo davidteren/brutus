@@ -19,10 +19,11 @@ class CliTest < Minitest::Test
 
   # An isolated project dir with the calculator fixtures copied in, so the run is
   # real but the .mutineer cache lands in the temp dir, never the repo.
-  # The [mutineer] old-format ignore warnings in a stderr capture.
+  # The [mutineer] old-format ignore warnings in a stderr capture (2.0: an
+  # old id matches nothing, and the warning names `mutineer migrate`).
   # The unmatched-entry warning starts the same way and is not one of these.
   def legacy_warnings(err)
-    err.lines.grep(/\A\[mutineer\] ignore entry .* old id format/)
+    err.lines.grep(/\A\[mutineer\] ignore entry .* is an old-format id/)
   end
 
   # The [mutineer] warning for an ignore entry that matched no mutant (#377).
@@ -715,8 +716,70 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, ".mutineer.yml"), "operators: [bogus]\n")
       out, err, status = mutineer("run", "calculator.rb", "--dry-run", "--operators", "arithmetic", chdir: proj)
       assert_equal 0, status.exitstatus, err
-      assert_includes err, "unknown operator"
+      assert_equal 1, err.scan('unknown operator "bogus"').size, err
+      assert_includes err, "not used: --operators replaces this list"
       assert_match(/arithmetic: [1-9]/, out)
+    end
+  end
+
+  # 2.0 strict config: each mistake in .mutineer.yml exits 2 before the run.
+  def test_unknown_config_key_exits_two
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "threshhold: 80\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_equal "", out
+      assert_includes err, 'mutineer: .mutineer.yml: unknown config key "threshhold" (did you mean "threshold"?)'
+    end
+  end
+
+  def test_unknown_operator_in_the_config_file_exits_two
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "operators: [arithmetic, comparsion]\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, 'mutineer: .mutineer.yml: unknown operator "comparsion" (did you mean "comparison"?)'
+    end
+  end
+
+  # Any YAML error, not only a syntax error, is a config mistake: exit 2.
+  def test_yaml_date_or_alias_in_the_config_file_exits_two
+    ["since: 2024-01-01\n", "a: &x 1\nthreshold: *x\n"].each do |yaml|
+      with_project do |proj|
+        File.write(File.join(proj, ".mutineer.yml"), yaml)
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+        assert_equal 2, status.exitstatus, "#{yaml.inspect}: #{err}"
+        assert_includes err, "mutineer: .mutineer.yml parse error:"
+      end
+    end
+    return if Process.uid.zero? # root reads a mode-000 file
+
+    with_project do |proj|
+      path = File.join(proj, ".mutineer.yml")
+      File.write(path, "jobs: 1\n")
+      File.chmod(0o000, path)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "mutineer: .mutineer.yml cannot be read:"
+    end
+  end
+
+  # A count that failed is not "no mutants", but the run still exits 3
+  # unless --allow-empty (KTD4, :unpaired_unknown).
+  def test_an_unknown_unpaired_count_fails_the_empty_run_unless_allow_empty
+    unpaired = { "lib/odd.rb" => nil }
+    config = Mutineer::Config.new(sources: ["lib/odd.rb"])
+    assert_equal :unpaired_unknown, Mutineer::CLI.empty_run_kind(config, {}, unpaired)
+    assert Mutineer::CLI.empty_run_fails?(config, {}, unpaired)
+    refute Mutineer::CLI.empty_run_fails?(Mutineer::Config.new(sources: ["lib/odd.rb"], allow_empty: true), {}, unpaired)
+  end
+
+  def test_unknown_ignore_mapping_key_exits_two
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - id: 0123456789ab\n    reasn: typo\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, 'mutineer: ignore entry 1 in .mutineer.yml has unknown key "reasn" (did you mean "reason"?)'
     end
   end
 
@@ -731,7 +794,7 @@ class CliTest < Minitest::Test
   end
 
   # #96: a red unmutated suite must not certify a 100% mutation gate.
-  def test_failing_clean_suite_exits_one_not_perfect_score
+  def test_failing_clean_suite_exits_three_not_perfect_score
     with_project do |proj|
       File.write(File.join(proj, "calculator_strong_test.rb"), <<~RUBY)
         require "minitest/autorun"
@@ -750,7 +813,7 @@ class CliTest < Minitest::Test
         "--operators", "arithmetic", "--jobs", "1", "--format", "json",
         "--threshold", "100", chdir: proj
       )
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_match(/unmutated suite is not green/, err)
       assert_match(/CalculatorStrongTest#test_unrelated/, err)
       refute_match(/"score": 100\.0/, out)
@@ -857,14 +920,14 @@ class CliTest < Minitest::Test
     with_project do |proj|
       File.write(File.join(proj, "day.rb"), DAY_SOURCE.sub(/\n  def total.*?end\n/m, ""))
       _, err, status = mutineer("run", "day.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "1 method was found, and the selected operators made no mutant in it " \
                            "(--list-operators shows the others)."
       refute_includes err, "Check that the sources contain code"
 
       File.write(File.join(proj, "day.rb"), DAY_SOURCE.sub(/  def total.*?end\n/m, "  def noop; end\n"))
       _, err, status = mutineer("run", "day.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "2 methods were found, and the selected operators made no mutant in any of them"
     end
   end
@@ -985,7 +1048,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "notes.rb"), HEREDOC_CONDITION)
       _, err, status = mutineer("run", "notes.rb", "--test", "calculator_strong_test.rb",
                                 "--operators", "condition_true", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutants were generated. 1 candidate was declined (--dry-run shows the count per operator)."
       refute_includes err, "Check that the sources contain code"
     end
@@ -1037,16 +1100,14 @@ class CliTest < Minitest::Test
     end
   end
 
-  # W1.2 (1.x phase): an empty full scan still exits 0, but says that 2.0
-  # fails it unless --allow-empty marks it as expected.
-  def test_empty_full_scan_warns_unless_allow_empty
+  # 2.0: an empty full scan exits 3 unless --allow-empty marks it as expected.
+  def test_empty_full_scan_exits_three_unless_allow_empty
     with_project do |proj|
       args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "regex"]
       _, err, status = mutineer(*args, chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutants were generated"
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      assert_includes err, "--allow-empty"
+      assert_includes err, "The run exits 3. Pass --allow-empty (or allow_empty: true) if an empty run is expected."
 
       _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
       assert_equal 0, status.exitstatus, err
@@ -1058,10 +1119,12 @@ class CliTest < Minitest::Test
                    "(https://github.com/davidteren/mutineer/issues/602).\n", err
 
       File.write(File.join(proj, ".mutineer.yml"), "allow_empty: true\n")
-      _, err, = mutineer(*args, chdir: proj)
-      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      _, err, = mutineer(*args, "--no-allow-empty", chdir: proj)
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "The run exits 3"
+      _, err, status = mutineer(*args, "--no-allow-empty", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "The run exits 3"
     end
   end
 
@@ -1105,7 +1168,7 @@ class CliTest < Minitest::Test
                                 "--since", "HEAD", chdir: proj)
       assert_equal 0, status.exitstatus, err
       assert_includes err, "nothing to test in the changes since HEAD"
-      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      refute_includes err, "The run exits 3"
       refute_includes err, "No mutations generated"
     end
   end
@@ -1144,19 +1207,133 @@ class CliTest < Minitest::Test
     end
   end
 
-  # A --since run that had no mutants before scoping is misconfigured (the
-  # operators never match), not "nothing changed", so it gets the warning.
-  def test_since_run_with_no_candidates_before_scoping_still_warns
+  # A --since run whose sources hold no mutants at all is misconfigured (the
+  # operators never match), not "nothing changed", so it exits 3 (#244 T5, T28).
+  def test_since_run_whose_sources_hold_no_mutants_exits_three
     with_project do |proj|
-      [%w[init -q], %w[config user.email t@t], %w[config user.name t],
-       %w[add .], %w[commit -qm base]].each do |args|
-        assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), "git #{args.first}"
-      end
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                                "--operators", "regex", "--since", "HEAD", chdir: proj)
-      assert_equal 0, status.exitstatus, err
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      init_git_project(proj)
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "regex", "--since", "HEAD"]
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "no mutants were generated"
+      assert_includes err, "The run exits 3"
       refute_includes err, "nothing to test in the changes"
+
+      _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+    end
+  end
+
+  # Mutants only in sources with no paired test: no mutant ran, so the run
+  # exits 3 unless --allow-empty, on a full scan and on --since (KTD4).
+  def test_empty_run_with_only_unpaired_mutants_exits_three_unless_allow_empty
+    with_unpaired_mix do |proj, args|
+      init_git_project(proj)
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "mutants are in sources with no paired test"
+      assert_includes err, "The run exits 3. Pass --allow-empty (or allow_empty: true) if that is expected."
+      _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+
+      File.write(File.join(proj, "lib", "calc.rb"), File.read(File.join(proj, "lib", "calc.rb")).sub("a + b", "b + a"))
+      _, err, status = mutineer(*args, "--since", "HEAD", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "in a source with no paired test"
+    end
+  end
+
+  # --only that matches no method generates no mutant: exit 3.
+  def test_only_that_matches_no_method_exits_three
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--only", "Calculator#nope", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "The run exits 3"
+    end
+  end
+
+  # A dry run of a selection that a real run fails as empty says so. Its own
+  # exit code does not change ("Cover the siblings": no mutants, all ignored,
+  # all unpaired).
+  def test_dry_run_of_an_empty_selection_says_the_run_exits_three
+    empty_line = "mutineer: a run of this selection generates no mutants and exits 3."
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "regex", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, empty_line
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "regex", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+    end
+
+    with_project do |proj|
+      path = File.join(proj, "calculator.rb")
+      File.write(path, File.read(path).gsub(/^(    a .+ b)$/, '\1 # mutineer:disable-line'))
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "arithmetic", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "arithmetic", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+    end
+
+    with_unpaired_mix do |proj, args|
+      _, err, status = mutineer(*args, "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "mutants are in sources with no paired test"
+      assert_includes err, "The run exits 3"
+      refute_includes err, empty_line
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 3, status.exitstatus, err
+
+      # Every source unpaired: the real run exits 2 (no test found), so the
+      # dry run makes no exit-3 claim.
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+
+      # The same with a boot file: the real run exits 2 ("--boot/--rails
+      # requires at least one --test file").
+      File.write(File.join(proj, "boot.rb"), "")
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--boot", "boot.rb", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--boot", "boot.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+    end
+  end
+
+  # lib/paired.rb (a test, no arithmetic mutant) and lib/calc.rb (mutants, no test).
+  def with_unpaired_mix
+    with_project do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib"))
+      FileUtils.mkdir_p(File.join(proj, "test"))
+      File.write(File.join(proj, "lib", "paired.rb"), "class Paired\n  def name = :paired\nend\n")
+      File.write(File.join(proj, "test", "paired_test.rb"),
+                 "require \"minitest/autorun\"\nrequire_relative \"../lib/paired\"\n" \
+                 "class PairedTest < Minitest::Test\n  def test_name = assert_equal(:paired, Paired.new.name)\nend\n")
+      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "lib", "calc.rb"))
+      yield proj, ["run", "lib/paired.rb", "lib/calc.rb", "--operators", "arithmetic"]
+    end
+  end
+
+  # A --since run whose only mutants are in an unpaired source, and whose
+  # changes touch no mutable line, has nothing to test: exit 0 (review P2-1).
+  def test_since_run_with_mutants_only_in_an_unpaired_source_and_no_changes_passes
+    with_unpaired_mix do |proj, args|
+      init_git_project(proj)
+      File.write(File.join(proj, "lib", "calc.rb"), File.read(File.join(proj, "lib", "calc.rb")) + "# note\n")
+      _, err, status = mutineer(*args, "--since", "HEAD", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "nothing to test in the changes since HEAD"
+      _, err, status = mutineer(*args, "--since", "HEAD", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
     end
   end
 
@@ -1255,14 +1432,14 @@ class CliTest < Minitest::Test
     with_project do |proj|
       File.write(File.join(proj, "broken.rb"), "def oops(\n")
       _, err, status = mutineer("run", "broken.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_includes err, "mutineer: cannot load broken.rb: SyntaxError"
       refute_includes err, "cli.rb:", "no internal backtrace should leak"
     end
   end
 
   # #288: a load error in the tool process can quote DATABASE_URL. The run
-  # prints one redacted line and exits 1, with no backtrace unless --verbose.
+  # prints one redacted line and exits 3, with no backtrace unless --verbose.
   BAD_DATABASE_URL = "postgres://u:s3cret@ho st/db"
   # A boot file that fails the way Rails does on a malformed DATABASE_URL.
   URI_BOOT = %(require "uri"\nURI.parse(ENV.fetch("DATABASE_URL"))\n)
@@ -1279,9 +1456,9 @@ class CliTest < Minitest::Test
     err.lines.grep(/\A\s/)
   end
 
-  # #341: an unexpected error is printed redacted, with exit 1, instead of
+  # #341: an unexpected error is printed redacted, with exit 3, instead of
   # reaching Ruby's default printer with the raw password.
-  def test_unexpected_error_is_redacted_and_exits_1
+  def test_unexpected_error_is_redacted_and_exits_3
     cli = Mutineer::CLI.singleton_class
     original = Mutineer::CLI.method(:run)
     cli.send(:define_method, :run) { |_config| raise "cannot connect: s3cret" }
@@ -1294,7 +1471,7 @@ class CliTest < Minitest::Test
           Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb"]) }
         end
       end
-      assert_equal 1, status.status
+      assert_equal 3, status.status
       assert_includes err, "mutineer: "
       assert_includes err, "cannot connect: [REDACTED]"
       refute_includes err, "s3cret"
@@ -1306,7 +1483,7 @@ class CliTest < Minitest::Test
 
   # A ScriptError (NotImplementedError here) is caught by the last-resort
   # handler too, so it cannot reach Ruby's printer unredacted (#341).
-  def test_unexpected_script_error_is_redacted_and_exits_1
+  def test_unexpected_script_error_is_redacted_and_exits_3
     cli = Mutineer::CLI.singleton_class
     original = Mutineer::CLI.method(:run)
     cli.send(:define_method, :run) { |_config| raise NotImplementedError, "adapter: s3cret" }
@@ -1319,7 +1496,7 @@ class CliTest < Minitest::Test
           Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb"]) }
         end
       end
-      assert_equal 1, status.status
+      assert_equal 3, status.status
       assert_includes err, "adapter: [REDACTED]"
       refute_includes err, "s3cret"
     end
@@ -1360,7 +1537,7 @@ class CliTest < Minitest::Test
   def test_boot_error_hides_the_database_password
     _, err, status = run_with_boot(URI_BOOT)
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: cannot load boot.rb: URI::InvalidURIError"
     assert_includes err, "[REDACTED]"
     refute_includes err, "s3cret"
@@ -1371,7 +1548,7 @@ class CliTest < Minitest::Test
   def test_boot_error_prints_a_redacted_backtrace_under_verbose
     _, err, status = run_with_boot(URI_BOOT, "--verbose")
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "boot.rb:2"
     refute_includes err, "s3cret"
     refute_includes err, "re-run with --verbose"
@@ -1388,16 +1565,16 @@ class CliTest < Minitest::Test
     RUBY
     _, err, status = run_with_boot(boot, "--verbose")
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: caused by: URI::InvalidURIError"
     assert_includes err, "[REDACTED]"
     refute_includes err, "s3cret"
   end
 
-  def test_boot_load_error_exits_one_cleanly
+  def test_boot_load_error_exits_three_cleanly
     _, err, status = run_with_boot(%(require "no_such_gem_288"\n))
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: cannot load boot.rb: LoadError"
     assert_empty backtrace_lines(err)
   end
@@ -1409,7 +1586,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load extra.rb: RuntimeError"
       refute_includes err, "s3cret"
       assert_empty backtrace_lines(err)
@@ -1424,7 +1601,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--boot", "bööt.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load bööt.rb: RuntimeError"
       refute_includes err.b, "s3cret".b
     end
@@ -1529,10 +1706,10 @@ class CliTest < Minitest::Test
     end
   end
 
-  def test_boot_not_implemented_error_exits_one_cleanly
+  def test_boot_not_implemented_error_exits_three_cleanly
     _, err, status = run_with_boot(%(raise NotImplementedError, "adapter for #{BAD_DATABASE_URL}"\n))
 
-    assert_equal 1, status.exitstatus, err
+    assert_equal 3, status.exitstatus, err
     assert_includes err, "mutineer: cannot load boot.rb: NotImplementedError"
     refute_includes err, "s3cret"
   end
@@ -1551,7 +1728,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "fail_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no db: postgres://u:[REDACTED]@ho st/db"
       refute_includes err, "s3cret"
     end
@@ -1563,7 +1740,7 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "boom_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "[mutineer] load failed: RuntimeError: cannot connect: postgres://u:[REDACTED]@ho st/db"
       assert_includes err, "[mutineer] re-run with --verbose for the backtrace"
       refute_includes err, "s3cret"
@@ -1576,13 +1753,13 @@ class CliTest < Minitest::Test
     end
   end
 
-  def test_source_argument_error_at_load_exits_one
+  def test_source_argument_error_at_load_exits_three
     with_project do |proj|
       File.write(File.join(proj, "bad.rb"), %(def one = 1\nraise ArgumentError, "bad #{BAD_DATABASE_URL}"\n))
       _, err, status = mutineer("run", "bad.rb", "--test", "calculator_strong_test.rb",
                                 chdir: proj, env: { "DATABASE_URL" => BAD_DATABASE_URL })
 
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "cannot load"
       refute_includes err, "s3cret"
       refute_includes err, "needs other files loaded first"
@@ -1617,7 +1794,7 @@ class CliTest < Minitest::Test
     with_source_needs_boot do |proj|
       out, err, status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb",
                                   "--format", "json", "--output", "report.json", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_equal "", out
       refute File.exist?(File.join(proj, "report.json")), "a load failure writes no report"
       assert_source_needs_boot(err, "lib/shop/cart.rb: NameError: uninitialized constant Shop::Cart::Price")
@@ -1626,14 +1803,14 @@ class CliTest < Minitest::Test
 
       _, verbose, verbose_status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb",
                                             "--verbose", chdir: proj)
-      assert_equal 1, verbose_status.exitstatus, verbose
+      assert_equal 3, verbose_status.exitstatus, verbose
       assert_source_needs_boot(verbose, "lib/shop/cart.rb: NameError")
       assert_includes verbose, "cart.rb:"
       refute_includes verbose, "re-run with --verbose"
 
       _, redefine, redefine_status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb",
                                               "--strategy", "redefine", chdir: proj)
-      assert_equal 1, redefine_status.exitstatus, redefine
+      assert_equal 3, redefine_status.exitstatus, redefine
       assert_source_needs_boot(redefine, "lib/shop/cart.rb: NameError")
     end
   end
@@ -1644,7 +1821,7 @@ class CliTest < Minitest::Test
       with_source_needs_boot do |proj|
         File.write(File.join(proj, ".mutineer.yml"), yaml)
         _, err, status = mutineer("run", "lib/shop/cart.rb", "--test", "test/test_cart.rb", chdir: proj)
-        assert_equal 1, status.exitstatus, err
+        assert_equal 3, status.exitstatus, err
         assert_source_needs_boot(err, "lib/shop/cart.rb: NameError: uninitialized constant Shop::Cart::Price")
         refute_includes err, "cannot load lib/shop.rb"
         refute_includes err, "cannot load lib/shop/price.rb"
@@ -1698,7 +1875,7 @@ class CliTest < Minitest::Test
       with_project do |proj|
         File.write(File.join(proj, "box.rb"), "class Box\n  #{body}  def self.size = VALUE\nend\n")
         _, err, status = mutineer("run", "box.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-        assert_equal 1, status.exitstatus, err
+        assert_equal 3, status.exitstatus, err
         assert_source_needs_boot(err, "box.rb: #{error_class}")
       end
     end
@@ -1717,7 +1894,7 @@ class CliTest < Minitest::Test
       with_project do |proj|
         File.write(File.join(proj, "bad.rb"), body)
         _, err, status = mutineer("run", "bad.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-        assert_equal 1, status.exitstatus, err
+        assert_equal 3, status.exitstatus, err
         assert_includes err, "mutineer: cannot load bad.rb: #{error_class}"
         refute_includes err, "needs other files loaded first"
       end
@@ -1727,7 +1904,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "boot.rb"), "MissingBoot376\n")
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                 "--boot", "boot.rb", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load boot.rb: NameError"
       refute_includes err, "needs other files loaded first"
     end
@@ -1736,7 +1913,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "extra.rb"), "MissingRequire376\n")
       File.write(File.join(proj, ".mutineer.yml"), "require:\n  - extra.rb\n")
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "mutineer: cannot load extra.rb: NameError"
       refute_includes err, "needs other files loaded first"
     end
@@ -1834,32 +2011,58 @@ class CliTest < Minitest::Test
     assert_match(/Equivalent#double/, out, "the non-suppressed mutation is still listed")
   end
 
-  # #126: an old-format ignore entry still suppresses its mutant, and the run
-  # warns once, naming the new id and scoping the list to this run.
-  def test_old_format_ignore_entry_warns_with_the_new_id
+  # 2.0 (#244 KTD3): an old-format ignore entry suppresses nothing. The run
+  # warns once and names `mutineer migrate`; the entry is in unmatched_ignores.
+  def test_old_format_ignore_entry_does_not_suppress_and_warns
     with_project do |proj|
       old, new = calculator_ids(proj)
       File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old}\n")
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                                "--operators", "arithmetic", "--jobs", "1", chdir: proj)
-      assert_equal 0, status.exitstatus, err
-      warnings = legacy_warnings(err)
-      assert_equal 1, warnings.size, err
-      assert_includes warnings.first, old
-      assert_includes warnings.first, new
-      assert_match(/only mutants in this run's sources and operators/, warnings.first)
-      assert_match(/every source/, warnings.first)
-      assert_match(/[Rr]eplace/, warnings.first)
-
-      # The JSON report counts the entry, so the Action can annotate it.
       out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                   "--operators", "arithmetic", "--jobs", "1", "--format", "json",
                                   chdir: proj)
       assert_equal 0, status.exitstatus, err
-      assert_equal({ "ignore" => 1, "baseline" => 0 }, JSON.parse(out)["summary"]["legacy_id_matches"])
-      # A matching old id is in use. It is not also an unmatched entry.
-      assert_equal [], JSON.parse(out)["summary"]["unmatched_ignores"]
+      warnings = legacy_warnings(err)
+      assert_equal 1, warnings.size, err
+      assert_equal "[mutineer] ignore entry #{old} is an old-format id. Mutineer 2.0 does not match old ids, " \
+                   "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+                   "of this run to rewrite it.\n", warnings.first
+      doc = JSON.parse(out)
+      assert_equal 0, doc["summary"]["ignored"]
+      assert_includes doc["killed"].map { |row| row["id"] }, new
+      assert_equal [old], doc["summary"]["unmatched_ignores"]
+      refute doc["summary"].key?("legacy_id_matches")
       assert_empty unmatched_warnings(err)
+    end
+  end
+
+  # An old id in a mapping matches nothing either (D1), and warns the same way.
+  def test_an_old_ignore_mapping_suppresses_nothing_and_warns
+    with_project do |proj|
+      old, = calculator_ids(proj)
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - id: #{old}\n    reason: same value\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--operators", "arithmetic", "--jobs", "1", "--format", "json",
+                                  chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 0, JSON.parse(out)["summary"]["ignored"]
+      assert_equal 1, legacy_warnings(err).size, err
+    end
+  end
+
+  # R10: under --only the stale-entry check is off, but an old id that hits a
+  # mutant of the run still warns: that is a fact about this run.
+  def test_only_run_still_warns_about_an_old_ignore_id
+    with_project do |proj|
+      old, = calculator_ids(proj)
+      stale = "0123456789ab"
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old}\n  - #{stale}\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--only", "Calculator#add", "--operators", "arithmetic", "--jobs", "1",
+                                  "--format", "json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, legacy_warnings(err).size, err
+      assert_empty unmatched_warnings(err)
+      assert_equal [old], JSON.parse(out)["summary"]["unmatched_ignores"]
     end
   end
 
@@ -1963,8 +2166,9 @@ class CliTest < Minitest::Test
 
   # #377: pairing drops a requested source that has no test, but its ignore
   # entries are still in use. A real run and a dry run of the same files
-  # list the same unmatched ids. An old-format id in that source still warns
-  # as an old id, not as unmatched.
+  # list the same unmatched ids. An old-format id in that source matches
+  # nothing (2.0): it is listed, and it gets the old-id warning, not the
+  # stale-entry one.
   def test_an_unpaired_source_ignore_is_not_unmatched
     Dir.mktmpdir("mutineer-unpaired") do |proj|
       FileUtils.mkdir_p(File.join(proj, "lib"))
@@ -1999,7 +2203,7 @@ class CliTest < Minitest::Test
       out, err, status = mutineer("run", "lib/a.rb", "lib/b.rb", "--jobs", "1", "--format", "json", chdir: proj)
       assert_equal 0, status.exitstatus, err
       assert_includes err, "no test found by convention for lib/b.rb"
-      assert_equal [stale], JSON.parse(out)["summary"]["unmatched_ignores"]
+      assert_equal [old_id, stale], JSON.parse(out)["summary"]["unmatched_ignores"]
       assert_equal [stale], unmatched_warnings(err).map { |line| line[/[0-9a-f]{12}/] }
       assert_equal 1, legacy_warnings(err).size
       assert_includes legacy_warnings(err).first, old_id
@@ -2007,7 +2211,7 @@ class CliTest < Minitest::Test
 
       dry_out, dry_err, dry = mutineer("run", "lib/a.rb", "lib/b.rb", "--dry-run", "--format", "json", chdir: proj)
       assert_equal 0, dry.exitstatus, dry_err
-      assert_equal [stale], JSON.parse(dry_out)["summary"]["unmatched_ignores"]
+      assert_equal [old_id, stale], JSON.parse(dry_out)["summary"]["unmatched_ignores"]
       assert_equal unmatched_warnings(err), unmatched_warnings(dry_err)
       assert_includes legacy_warnings(dry_err).join, old_id
     end
@@ -2051,7 +2255,7 @@ class CliTest < Minitest::Test
       config = Mutineer::Config.new(sources: [path], project_root: root, operators: ops,
                                     ignore: [stale, dropped_id, old_id, stale])
       extras = Mutineer::JobPlan.collect_jobs(config, classes).last
-      assert_equal [stale], Mutineer::CLI.unmatched_ignore_ids(config, extras)
+      assert_equal [stale, old_id], Mutineer::CLI.unmatched_ignore_ids(config, extras)
       narrowed = Mutineer::Config.new(sources: [path], project_root: root, operators: ops,
                                       ignore: [stale, dropped_id], only: "Str#other")
       assert_equal [], Mutineer::CLI.unmatched_ignore_ids(narrowed, extras)
@@ -2075,7 +2279,7 @@ class CliTest < Minitest::Test
 
   # --dry-run --since prints the same old-format warnings as a real run. No
   # ignored count is compared: a real run does not narrow ignored results.
-  def test_dry_run_with_since_prints_the_same_legacy_warnings
+  def test_dry_run_with_since_prints_the_same_old_id_warning
     with_project do |proj|
       [%w[init -q], %w[config user.email t@t], %w[config user.name t],
        %w[add .], %w[commit -qm base]].each do |args|
@@ -2091,6 +2295,19 @@ class CliTest < Minitest::Test
       assert_equal 0, run.exitstatus, run_err
       refute_empty legacy_warnings(dry_err)
       assert_equal legacy_warnings(run_err), legacy_warnings(dry_err)
+    end
+  end
+
+  # --fail-fast stops at the first survivor, but ids are matched before the
+  # run, so an old id still warns once.
+  def test_fail_fast_still_warns_about_a_bare_old_ignore_id
+    with_project do |proj|
+      old, = calculator_ids(proj)
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old}\n")
+      _, err, = mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb", "--fail-fast",
+                         "--operators", "arithmetic", chdir: proj)
+      assert_equal 1, legacy_warnings(err).size, err
+      assert_empty unmatched_warnings(err)
     end
   end
 
@@ -2244,7 +2461,7 @@ class CliTest < Minitest::Test
       RUBY
       File.write(File.join(proj, "lib/orphan.rb"), "class Orphan; def z(a, b, c); [a > 1, b < 2, c == 3]; end; end\n")
       _out, err, status = mutineer("run", "lib", "--operators", "comparison", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
       refute_includes err, "no mutants were generated"
       refute_includes err, "were not run"
@@ -2280,7 +2497,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "lib/orphan.rb"), "class Orphan; def z(a); a + 2; end; end\n")
       out, err, status = mutineer("run", "lib", "--since", "HEAD", "--format", "json",
                                   "--operators", "arithmetic", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       doc = JSON.parse(out)
       assert_equal 1, doc["summary"]["unpaired_mutants"]
       assert_equal [{ "file" => "lib/orphan.rb", "mutants" => 1 }], doc["unpaired_sources"]
@@ -2939,7 +3156,7 @@ class CliTest < Minitest::Test
   def test_dry_run_allows_output_same_file_as_baseline_without_writing_it
     with_project do |proj|
       baseline = File.join(proj, "base.json")
-      before = JSON.generate("schema_version" => "1.8", "survivors" => [])
+      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => 2 }, "survivors" => [])
       File.write(baseline, before)
       File.write(File.join(proj, ".mutineer.yml"), "baseline: base.json\n")
 
@@ -2957,7 +3174,7 @@ class CliTest < Minitest::Test
   def test_json_dry_run_rejects_output_same_file_as_baseline
     with_project do |proj|
       baseline = File.join(proj, "base.json")
-      before = JSON.generate("schema_version" => "1.8", "survivors" => [])
+      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => 2 }, "survivors" => [])
       File.write(baseline, before)
       File.symlink("base.json", File.join(proj, "link.json"))
 
@@ -3218,11 +3435,11 @@ class CliTest < Minitest::Test
   end
 
   # #283 AE1 end to end: a broken run errors every baseline survivor. Without
-  # --threshold, --baseline still fails it (exit 1), and none reads as fixed.
+  # --threshold, --baseline still fails it (exit 3), and none reads as fixed.
   # The test command is shell only, so it does not depend on which Ruby the
   # external backend picks: it passes on the original file and exits 127
   # (scored error) on any mutant.
-  def test_baseline_exits_one_when_every_baseline_survivor_errors
+  def test_baseline_exits_three_when_every_baseline_survivor_errors
     with_project do |proj|
       _, err, s1 = mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb",
                             "--format", "json", "--output", "base.json", chdir: proj)
@@ -3235,7 +3452,7 @@ class CliTest < Minitest::Test
                                   "--test-command", "sh -c 'cmp -s calculator.rb calculator.rb.orig || exit 127' " \
                                                     "sh %{files}",
                                   "--jobs", "1", "--format", "json", "--baseline", "base.json", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       doc = JSON.parse(out)["baseline"]
       assert_equal true, doc["incomplete"]
       assert_equal false, doc["regressed"]
@@ -3246,9 +3463,52 @@ class CliTest < Minitest::Test
     end
   end
 
-  # The [mutineer] regenerate-baseline warnings in a stderr capture.
-  def baseline_warnings(err)
-    err.lines.grep(/\A\[mutineer\] the baseline/)
+  # 2.0: a run that is both incomplete and regressed exits 3. The highest
+  # code wins: an untrustworthy run (3) beats weak tests (1).
+  def test_incomplete_and_regressed_baseline_run_exits_three
+    with_project do |proj|
+      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "calculator.rb.orig"))
+      common = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--operators", "arithmetic",
+                "--jobs", "1", "--format", "json"]
+      # Every mutant killed: the baseline stores no survivor.
+      _, err, s1 = mutineer(*common, "--output", "base.json",
+                            "--test-command", "sh -c 'cmp -s calculator.rb calculator.rb.orig || exit 1' sh %{files}",
+                            chdir: proj)
+      assert_equal 0, s1.exitstatus, err
+      # A mutant of the % line survives (new); every other mutant errors (exit 127).
+      out, err, status = mutineer(*common, "--baseline", "base.json",
+                                  "--test-command", "sh -c 'cmp -s calculator.rb calculator.rb.orig && exit 0; " \
+                                                    "grep -q \"a % b\" calculator.rb || exit 0; exit 127' sh %{files}",
+                                  chdir: proj)
+      doc = JSON.parse(out)["baseline"]
+      assert_equal true, doc["regressed"], err
+      assert_equal true, doc["incomplete"], err
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "so the --baseline gate fails (exit 3)"
+    end
+  end
+
+  # 2.0 --help names the exit codes of the gates and of migrate.
+  def test_help_names_the_2_0_exit_codes
+    out, _, status = mutineer("--help")
+    assert_equal 0, status.exitstatus
+    flat = out.gsub(/\s+/, " ")
+    assert_includes flat, "--threshold FLOAT Fail (exit 1) when score < FLOAT (default: 0 = off); an incomplete run exits 3"
+    assert_includes flat, "--baseline FILE Fail (exit 1) on NEW survivors or, without --since, a score " \
+                          "drop vs a prior --format json run (CI delta gate); an incomplete run exits 3"
+    assert_includes flat, "exits 1 for a miss, and 3 for a source it cannot read."
+  end
+
+  # A source migrate cannot read is not a stale entry (exit 1): exit 3.
+  def test_migrate_exits_three_when_a_source_cannot_be_parsed
+    skip "root reads any file" if Process.uid.zero?
+    with_project do |proj|
+      File.chmod(0o000, File.join(proj, "calculator.rb"))
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - 0123456789ab\n")
+      _, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "mutineer: error reading:"
+    end
   end
 
   # Rewrites a --format json report as 1.2.0 wrote it: no summary.id_format, and
@@ -3262,11 +3522,10 @@ class CliTest < Minitest::Test
     File.write(path, JSON.generate(doc))
   end
 
-  # #126 AE3 end to end, on the in-process and the external (--test-command)
-  # backend: a baseline in the old id format gives zero new and zero fixed
-  # survivors, one warning, and legacy_id_matches.baseline in the report. The
-  # same baseline in the new format gives no warning.
-  def test_old_format_baseline_matches_on_every_backend
+  # 2.0 (#244 U4): a baseline with no summary.id_format stores old-format ids,
+  # which 2.0 does not match. It exits 2 before the run, on every backend. The
+  # same baseline in the new format runs.
+  def test_baseline_without_id_format_exits_two
     [[], ["--test-command", "true %{files}"]].each do |backend|
       with_project do |proj|
         run = ->(*extra) do
@@ -3275,27 +3534,17 @@ class CliTest < Minitest::Test
         end
         _, err, first = run.("--output", "base.json")
         assert_equal 0, first.exitstatus, err
-        survived = JSON.parse(File.read(File.join(proj, "base.json")))["survivors"].size
-        refute_equal 0, survived
 
         out, err, status = run.("--baseline", "base.json")
         assert_equal 0, status.exitstatus, err
-        assert_empty baseline_warnings(err)
-        assert_equal({ "ignore" => 0, "baseline" => 0 }, JSON.parse(out)["summary"]["legacy_id_matches"])
+        refute JSON.parse(out)["summary"].key?("legacy_id_matches")
 
         downgrade_baseline(proj, File.join(proj, "base.json"))
         out, err, status = run.("--baseline", "base.json")
-        assert_equal 0, status.exitstatus, err
-        doc = JSON.parse(out)
-        assert_empty doc["baseline"]["new_survivors"], "backend #{backend.inspect}"
-        assert_empty doc["baseline"]["fixed_survivors"], "backend #{backend.inspect}"
-        assert_equal({ "ignore" => 0, "baseline" => survived }, doc["summary"]["legacy_id_matches"])
-        warnings = baseline_warnings(err)
-        assert_equal 1, warnings.size, err
-        assert_match(/old id format/, warnings.first)
-        assert_match(/old ids and files/, warnings.first)
-        assert_match(/--format json/, warnings.first)
-        assert_match(/every gate/, warnings.first)
+        assert_equal 2, status.exitstatus, "backend #{backend.inspect}: #{err}"
+        assert_equal "", out
+        assert_includes err, "base.json has no summary.id_format, so it stores old-format ids, which " \
+                             "Mutineer 2.0 does not match. Generate a new baseline with --format json."
       end
     end
   end
@@ -3325,7 +3574,7 @@ class CliTest < Minitest::Test
 
       write.("test/calc_test.rb", "require 'missing_helper'\n")
       _out, err, status = run.call
-      assert_equal 1, status.exitstatus
+      assert_equal 3, status.exitstatus
       assert_match(/no test recorded coverage/, err)
       assert_match(/missing_helper/, err)
     end
@@ -3361,48 +3610,22 @@ class CliTest < Minitest::Test
   end
 
   def test_unmatched_ignore_warning_has_the_full_text
-    _, err = capture_io { Mutineer::CLI.warn_unmatched_ignores(%w[0123456789ab]) }
+    _, err = capture_io { Mutineer::CLI.warn_unmatched_ignores(%w[0123456789ab], Set.new) }
     assert_equal "[mutineer] ignore entry 0123456789ab matched no mutant in this run's sources and operators. " \
                  "If those cover its code, the entry is stale: remove it.\n",
                  err
   end
 
-  def test_old_ignore_warning_has_the_full_text
-    matches = { "aaaaaaaaaaaa" => [{ id: "bbbbbbbbbbbb", file: "a.rb", subject: "A#m" }] }
-    _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(matches) }
-    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa uses the old id format, which did not include the " \
-                 "file path. It matched these new ids: bbbbbbbbbbbb (a.rb, A#m). This list covers only mutants in " \
-                 "this run's sources and operators; a run over every source gives the complete " \
-                 "replacement. Replace aaaaaaaaaaaa with the new ids in your ignore list. To update the file, " \
-                 "run `mutineer migrate`. #{Mutineer::BECOMES_ERROR_IN_2_0}.\n",
-                 err
-  end
-
-  def test_over_match_ignore_warning_has_the_full_text
-    matches = {
-      "aaaaaaaaaaaa" => [
-        { id: "bbbbbbbbbbbb", file: "a.rb", subject: "A#m" },
-        { id: "cccccccccccc", file: "b.rb", subject: "A#m" }
-      ]
-    }
-    _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(matches) }
-    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa uses the old id format, which did not include the " \
-                 "file path. It matched these new ids: bbbbbbbbbbbb (a.rb, A#m), cccccccccccc (b.rb, A#m). " \
-                 "This list covers only mutants in this run's sources and operators; a run over every source " \
-                 "gives the complete replacement. aaaaaaaaaaaa over-matched: the old format could not tell these " \
-                 "mutants apart. Replace aaaaaaaaaaaa and keep only the ids for the mutant you meant to ignore, " \
-                 "not all of them. To update the file, run `mutineer migrate`. #{Mutineer::BECOMES_ERROR_IN_2_0}.\n",
-                 err
-  end
-
-  def test_old_baseline_warning_has_the_full_text
-    _, err = capture_io { Mutineer::CLI.warn_legacy_baseline }
-    assert_equal "[mutineer] the baseline uses the old id format, which did not include the file " \
-                 "path, so survivors were matched on their old ids and files. Please generate a new " \
-                 "baseline with `--format json`, but only after every gate that reads it runs this " \
-                 "mutineer version or later. #{Mutineer::BECOMES_ERROR_IN_2_0}.\n",
-                 err
-    assert_includes err, "generate a new baseline with `--format json`"
+  # An id that is no old id keeps the #377 text and does not name migrate.
+  def test_unmatched_ignore_warning_names_migrate_only_for_an_old_id
+    _, err = capture_io do
+      Mutineer::CLI.warn_unmatched_ignores(%w[aaaaaaaaaaaa 0123456789ab], Set["aaaaaaaaaaaa"])
+    end
+    lines = err.lines
+    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa is an old-format id. Mutineer 2.0 does not match old ids, " \
+                 "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+                 "of this run to rewrite it.\n", lines[0]
+    refute_includes lines[1], "migrate"
   end
 
   def test_migrate_rewrites_old_ids_and_keeps_comments_and_key_order
@@ -3509,23 +3732,39 @@ class CliTest < Minitest::Test
     end
   end
 
-  def test_migrate_then_run_ignores_the_same_mutants_without_a_legacy_warning
+  # 2.0: the old id ignores nothing and warns; after `migrate` the new id
+  # ignores the mutant the old id named, with no warning.
+  def test_migrate_then_run_ignores_the_mutant_the_old_id_did_not
     with_project do |proj|
       old1, new1 = arithmetic_id_pairs(proj).first
       File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old1}\noperators:\n  - arithmetic\n")
       before, err, status = ignored_ids(proj)
       assert_equal 0, status.exitstatus, err
-      assert_equal [new1], before
+      assert_empty before
       refute_empty legacy_warnings(err)
       assert_includes err, "mutineer migrate"
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
 
       _out, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
       assert_equal 0, status.exitstatus, err
 
       after, err, status = ignored_ids(proj)
       assert_equal 0, status.exitstatus, err
-      assert_equal before, after
+      assert_equal [new1], after
+      assert_empty legacy_warnings(err)
+    end
+  end
+
+  # A mapping keeps its reason through migrate, and the run then ignores it.
+  def test_migrate_rewrites_an_ignore_mapping_and_the_run_still_ignores_it
+    with_project do |proj|
+      old1, new1 = arithmetic_id_pairs(proj).first
+      File.write(File.join(proj, ".mutineer.yml"),
+                 "ignore:\n  - id: #{old1}\n    reason: same value\noperators:\n  - arithmetic\n")
+      _out, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      after, err, status = ignored_ids(proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal [new1], after
       assert_empty legacy_warnings(err)
     end
   end
@@ -3907,7 +4146,7 @@ class CliTest < Minitest::Test
         end
       RUBY
       File.write(File.join(proj, "base.json"), JSON.generate("schema_version" => Mutineer::Reporter::SCHEMA_VERSION,
-                                                             "survivors" => []))
+                                                             "summary" => { "id_format" => 2 }, "survivors" => []))
       File.write(File.join(proj, ".mutineer.yml"), yaml)
       [%w[init -q], %w[config user.email t@t], %w[config user.name t], %w[add .], %w[commit -qm base]].each do |args|
         assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), args.join(" ")

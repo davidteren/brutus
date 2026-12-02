@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Upgrade from 1.x
+
+1. On the last 1.x release, make each run free of the warnings that say
+   "becomes an error in Mutineer 2.0": unknown config keys, unknown
+   operators, bad `ignore:` entries, empty runs. One more warning has no
+   such phrase and is an error in 2.0: "expected a YAML mapping of keys to
+   values".
+2. Still on 1.x, or on 2.0: run `mutineer migrate` with the sources and
+   `--operators` of a full run. It rewrites old-format `ignore:` ids. In 2.0
+   an old id ignores nothing.
+3. Make a new baseline with `--format json` if the old one has no
+   `summary.id_format` (a report of Mutineer 1.3 or older).
+4. Where an empty run is expected, pass `--allow-empty`. Action users pass
+   `extra-args: --allow-empty`. A `@v1` workflow with a blank `version`
+   input and `use-bundler: false` installs the newest gem, so it gets 2.0
+   too until #633 is fixed: set `version` to stay on 1.x. With
+   `use-bundler: true`, your Gemfile picks the version. New, with no 1.x warning: a run whose
+   mutants are all in sources with no paired test exits 3; under `--since`,
+   only the mutants on changed lines count.
+5. In CI scripts, handle exit 3. It means the run is not trustworthy. Exit 1
+   now means only that the tests are too weak.
+6. A worker database that cannot be set up stops the run with exit 3. It no
+   longer scores `error` mutants.
+7. Gone: `summary.legacy_id_matches` in the JSON report, and the old-id
+   annotation of the Action.
+
 ### Added
 
 - **The HTML report shows the baseline comparison (#343).** With
@@ -42,6 +68,49 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: an untrustworthy run exits 3 (#244).** Exit 1 now means only
+  that the tests are too weak: a score below `--threshold`, or a
+  `--baseline` regression. A red unmutated suite, a source it cannot read,
+  a boot, source or `require:` file that fails to load, a daemon failure,
+  another run that owns the files, a failure to filter stdout and stderr,
+  an unexpected error, and an incomplete run under
+  `--threshold` or `--baseline` exit 3. A run that is both incomplete and
+  regressed exits 3. `mutineer migrate` exits 3 for a source it cannot read;
+  an entry it cannot map still exits 1. The stderr line for an incomplete
+  run names exit 3. Known limit: a `SystemCallError` or `ArgumentError`
+  raised in the middle of a run still exits 2 (#631).
+- **Breaking: `.mutineer.yml` is strict (#244).** An unknown config key, an
+  unknown operator name, and a config file that is not a YAML mapping exit
+  2. So does each bad `ignore:` form: a value that is not a list, an entry
+  that is not an id or a mapping, a mapping with no `id`, a mapping with a
+  key other than `id` and `reason`, and a `reason` that is not text. The
+  message names the nearest known name where one is close. Any YAML error
+  (an unquoted date such as `since: 2024-01-01`, an alias) and a config
+  file that cannot be read also exit 2; 1.x printed a backtrace and
+  exited 1 there. When
+  `--operators` replaces the file's list, an unknown name in that list still
+  only warns. An unknown operator in a `# mutineer:disable-line` comment
+  still warns.
+- **Breaking: an empty run exits 3 (#244).** A run with no mutants exits 3
+  unless `--allow-empty` is set. A `--since` run whose sources hold mutants
+  and whose changes hold none still passes. A `--since` run whose sources
+  hold no mutant fails, and so does a run whose mutants are all in sources
+  with no paired test. A dry run of such a selection says so on stderr; its
+  own exit code does not change.
+- **Breaking: old-format mutant ids stop matching (#244).** An `ignore:`
+  entry in the format from before ids carried the file path (#126) ignores
+  nothing, bare or in a mapping. The run warns once for each such entry
+  that equals the old id of a mutant in the run, and names `mutineer
+  migrate`, also under `--only`; the entry is listed in
+  `summary.unmatched_ignores`. A baseline with no `summary.id_format` exits
+  2. `summary.legacy_id_matches` is removed from the JSON report.
+- **Breaking (Action): the old-format id annotation is removed (#244).** A
+  2.0 report never has the counts it read.
+- **Breaking: a worker database failure in a mutant fork ends the run
+  (#244).** When the worker database of a `--daemon` mutant fork cannot be
+  set up, the run stops with exit 3 and names the cause. It no longer scores
+  those mutants `error`. An error inside a test body is still one `error`
+  mutant, and so is code under test that calls `exit!(3)`.
 - **Breaking: a parallel `--rails --daemon` worker gives no verdict when its tests
   used a database outside its own copy (#337).** Each worker copies the
   primary database (on a SQLite primary with Rails 7.1 or later, every declared SQLite file, #332). A connection that is not in `config/database.yml` (an
@@ -60,7 +129,7 @@ All notable changes to this project are documented here. The format is based on
   class loaded lazily gives `error` (since #621, a class that uses the
   primary's own config entry with `connects_to` reads the worker copy
   instead). The way out is
-  `--jobs 1`. With `--threshold`, an affected run can exit 1 where 1.x
+  `--jobs 1`. With `--threshold`, an affected run can exit 3 where 1.x
   exited 0. Limits: a database reached without Active Record is not seen
   (#616); one worker runs no check (#617); a second PostgreSQL or MySQL
   database still forces one worker (#618); PostgreSQL with MySQL in one app
@@ -110,7 +179,7 @@ All notable changes to this project are documented here. The format is based on
   verdict is not fixed (#283).** A run where nothing could be scored and
   something broke, or where more than one mutant has no verdict and they
   exceed 10% of those attempted, now sets the new `baseline.incomplete`, and
-  `--baseline` exits 1 without `--threshold`. A baseline survivor counts as
+  `--baseline` exits 3 without `--threshold` (#244 made it 3, not 1). A baseline survivor counts as
   fixed only when this run killed it, ignored it, or no longer has it. Other
   baseline survivors go into the new `baseline.unverified_survivors[]` with
   their status. The human report names them and the Action summary counts
@@ -136,7 +205,7 @@ All notable changes to this project are documented here. The format is based on
   `baseline.fixed_survivors` no longer includes a survivor whose current
   result is undecided. Consumers that require schema `1.x` must support the
   new major and read `baseline.unverified_survivors` for those entries.
-  Existing full-run `1.x` reports remain valid baseline inputs; `--since`
+  Existing full-run `1.x` reports with `summary.id_format` remain valid baseline inputs; `--since`
   reports remain invalid baselines (exit 2). Mutant ids and the gem version
   do not change.
 - **Breaking (Action): the Action rejects a JSON baseline report without a

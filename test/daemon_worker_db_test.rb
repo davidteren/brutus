@@ -5,6 +5,7 @@ require_relative "run_lock_helpers"
 require "mutineer/daemon_client"
 require "mutineer/cli"
 require "mutineer/runner"
+require "mutineer/rails_worker_db"
 require "json"
 require "open3"
 require "stringio"
@@ -684,6 +685,40 @@ class DaemonWorkerDbTest < Minitest::Test
     end
   end
 
+  # 2.0 (#244 U5): a worker database that cannot be set up in a mutant fork
+  # ends the run. A directory at slot 1's worker file makes the copy fail:
+  # the reply is `worker_db_failed`, so the client raises DaemonBootError (exit
+  # 3), and the cause line starts with the marker. Slot 0 still works.
+  def test_a_worker_database_that_fails_in_a_mutant_fork_ends_the_run
+    skip "SQLite worker files run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+    blocker = Mutineer::RailsWorkerDb.worker_database_path(SQLITE_BASE, 1)
+    FileUtils.rm_f(blocker)
+    Dir.mkdir(blocker)
+    original = File.read(ORDER)
+    with_client(errio: StringIO.new) do |client|
+      assert_equal "survived", verdict(client, id: 40, code: original, worker: 0)
+      err = assert_raises(Mutineer::DaemonBootError) { verdict(client, id: 41, code: original, worker: 1) }
+      # The cause after the marker is the driver's own text. Depending on which
+      # step fails first, SQLite names the file or says only "unable to open
+      # database file", so only the marker is asserted (#634).
+      assert err.message.start_with?(Mutineer::ChildCause::WORKER_DB_FAILED), err.message
+    end
+  ensure
+    Dir.rmdir(blocker) if blocker && File.directory?(blocker)
+  end
+
+  # KTD5: the signal is the marker, never the exit status. Code under test can
+  # call `exit!(3)`; that is one errored mutant, and the run goes on.
+  def test_exit_status_three_from_code_under_test_is_one_errored_mutant
+    original = File.read(ORDER)
+    exits = original.sub("quantity * unit_price_cents", "exit!(3)")
+    refute_equal original, exits, "the substitution must actually change the source"
+    with_client(errio: StringIO.new) do |client|
+      assert_equal "error", verdict(client, id: 50, code: exits, worker: 0)
+      assert_equal "survived", verdict(client, id: 51, code: original, worker: 0)
+    end
+  end
+
   # A holder that already took the shared lock must stop a second CLI run.
   def test_a_second_sqlite_run_stops_while_the_first_holds_the_lock
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
@@ -697,7 +732,7 @@ class DaemonWorkerDbTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
     refute_includes out, "mutation score"
     refute_includes out, "not green"
@@ -728,7 +763,7 @@ class DaemonWorkerDbTest < Minitest::Test
     flunk("holder did not start: #{line.inspect}") unless line&.start_with?("READY")
 
     out, status = run_cli(1, env: { "MUTINEER_SECOND_DB" => "1" })
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{extra}"
     refute_includes out, "mutation score"
     assert system("git", "-C", APP, "check-ignore", "-q", "--", "storage/extra.sqlite3-mutineer.lock"),
@@ -755,7 +790,7 @@ class DaemonWorkerDbTest < Minitest::Test
       sleep 180
     RUBY
     out, status = run_cli(1)
-    assert_equal 1, status.exitstatus, out
+    assert_equal 3, status.exitstatus, out
     assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
   ensure
     stop_holder(holder)
@@ -807,7 +842,7 @@ class DaemonWorkerDbTest < Minitest::Test
       seen = run_holds_sqlite_lock?(pid, log)
       assert seen, "run A never held the lock\n#{File.read(log)}"
       out, status = run_cli(1)
-      assert_equal 1, status.exitstatus, out
+      assert_equal 3, status.exitstatus, out
       assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
       refute_includes out, "not green"
       a_status = wait_child(pid, timeout: 240)
@@ -874,7 +909,7 @@ class DaemonWorkerDbTest < Minitest::Test
     RUBY
     Dir.mktmpdir do |dir|
       out, status = run_cli(1, boot: write_coverage_failing_boot(dir, APP))
-      assert_equal 1, status.exitstatus, out
+      assert_equal 3, status.exitstatus, out
       assert_includes out, "daemon coverage map unavailable"
       assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
       refute_match(/mutation score/i, out)

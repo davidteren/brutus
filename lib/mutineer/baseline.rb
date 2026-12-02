@@ -10,7 +10,7 @@ module Mutineer
   # `mutineer run --format json` document (no bespoke format to version).
   # Diff the current run against it by survivor id: a NEW survivor
   # (id present now, absent in the baseline) OR a score drop is a regression the
-  # CLI turns into exit 1. Pure data, stdlib `json` only, no fork, no Rails, so
+  # CLI turns into exit 1 (an incomplete run exits 3). Pure data, stdlib `json` only, no fork, no Rails, so
   # it is testable in isolation from a canned JSON + a hand-built AggregateResult.
   class Baseline
     # The verdict of diffing a current run against the baseline.
@@ -45,20 +45,15 @@ module Mutineer
     #   regressed       - any new survivors OR a score drop.
     #   incomplete      - the run fails the completeness rule
     #                     (AggregateResult#incomplete?, #78). The CLI fails a
-    #                     `--baseline` run on it as well as on `regressed`.
-    #   legacy_matches  - current survivors found in an old-format baseline
-    #                     (no `summary.id_format`) only through their old-format
-    #                     id (#126). Non-zero means the baseline should be
-    #                     regenerated; the CLI warns. Always 0 for a new-format
-    #                     baseline.
+    #                     `--baseline` run on it (exit 3) as well as on
+    #                     `regressed` (exit 1).
     Delta = Data.define(:new_survivors, :fixed_survivors,
                         :score_before, :score_after, :score_drop, :score_comparable, :regressed,
-                        :legacy_matches, :unverified_survivors, :incomplete) do
-      # @param legacy_matches [Integer] survivors matched only through an old-format id.
+                        :unverified_survivors, :incomplete) do
       # @param unverified_survivors [Array<Hash>] stored survivors this run did not decide.
       # @param incomplete [Boolean] the run fails the completeness rule.
       # @return [void]
-      def initialize(legacy_matches: 0, unverified_survivors: [], incomplete: false, **) = super
+      def initialize(unverified_survivors: [], incomplete: false, **) = super
     end
 
     # The statuses that decide a mutant. Any other current result for a stored
@@ -67,8 +62,9 @@ module Mutineer
 
     # Load a prior --format json run. Raises ConfigError (NOT exit: a data class
     # must never kill the host) on a missing/unreadable file, unparseable JSON,
-    # or a doc that is not a baseline shape, so the CLI maps it to exit 2
-    # (usage) like every other bad-path flag.
+    # a doc that is not a baseline shape, or a report with no
+    # `summary.id_format` (old-format ids, which 2.0 does not match), so the
+    # CLI maps it to exit 2 (usage) like every other bad-path flag.
     #
     # @param path [String] baseline JSON file path.
     # @return [Mutineer::Baseline] baseline object.
@@ -86,6 +82,10 @@ module Mutineer
         raise ConfigError, "#{path} was written by a --since run and covers only that diff's " \
                            "mutants; regenerate the baseline from a full run " \
                            "(use --no-since if .mutineer.yml sets since:)"
+      end
+      unless doc.dig("summary", "id_format")
+        raise ConfigError, "#{path} has no summary.id_format, so it stores old-format ids, which " \
+                           "Mutineer 2.0 does not match. Generate a new baseline with --format json."
       end
 
       new(doc)
@@ -112,8 +112,6 @@ module Mutineer
       # Strict literal true only: a malformed value (say the STRING "false" in a
       # hand-edited baseline) must not silently disable the score-drop gate.
       @scoped = doc.dig("summary", "scoped") == true
-      # nil for a report written before ids included the file path (#126).
-      @id_format = doc.dig("summary", "id_format")
     end
 
     # Diff a current AggregateResult against this baseline by survivor id.
@@ -142,16 +140,8 @@ module Mutineer
     # fine across scopes) and still reports both scores, but never sets
     # score_drop.
     #
-    # `id_map` maps each current new-format id to its old-format id (#126). A
-    # baseline without `summary.id_format` stores old-format ids, so a current
-    # survivor matches if its new OR old id is stored, and a stored id seen under
-    # either form is not fixed. Matches made only through the old id are counted
-    # on Delta#legacy_matches. The old id has no file path, so an old-id match
-    # must also come from the same file (the stored survivor's `file`, normalized
-    # against `project_root`): an equal old id from another file is a different
-    # mutant and stays new. A stored `file` that is absolute and outside
-    # `project_root` (a baseline written on another machine) can never equal a
-    # current file, so that survivor matches on its old id alone, as before #126.
+    # Survivors match on the current id only. {.load} refuses a baseline of
+    # old-format ids (2.0).
     #
     # @param aggregate [Mutineer::AggregateResult] current results.
     # @param epsilon [Float] score-drop tolerance.
@@ -159,51 +149,31 @@ module Mutineer
     # @param partial [Boolean] current run can omit mutants (`--only`, `--fail-fast`).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
-    # @param id_map [Hash{String => String}] current new id => old-format id.
     # @param project_root [String] root that survivor `file` paths resolve against.
     # @return [Mutineer::Baseline::Delta] delta summary.
     def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, operators: nil,
-             id_map: {}, project_root: Dir.pwd)
+             project_root: Dir.pwd)
       current = aggregate.surviving_mutants
       baseline_ids = @survivors.map { |h| h["id"] }.to_set
-      # A new-format baseline never matches on old ids.
-      legacy = @id_format.nil? ? id_map : {}
-      file_key = ->(path) { path && ProjectPath.relative(path, project_root) }
-      source_keys = sources&.map { |path| file_key.call(path) }&.to_set
+      source_keys = sources&.map { |path| ProjectPath.relative(path, project_root) }&.to_set
       operator_names = operators&.map(&:to_s)&.to_set
-      # [old id, file] for each stored survivor: an old id alone is ambiguous.
-      baseline_pairs = @survivors.map { |h| [h["id"], file_key.call(h["file"])] }.to_set
-      # Old ids stored with a file from another machine: matched on the id alone.
-      foreign = @survivors.select { |h| foreign_file?(h["file"], file_key) }.to_set
-      foreign_ids = foreign.map { |h| h["id"] }.to_set
-      legacy_pair = ->(r) { [legacy[r.id], file_key.call(r.subject&.file)] }
 
-      new_survivors = []
-      legacy_matches = 0
-      current.each do |r|
-        next if baseline_ids.include?(r.id)
-
-        if legacy[r.id] && (baseline_pairs.include?(legacy_pair.call(r)) || foreign_ids.include?(legacy[r.id]))
-          legacy_matches += 1
-        else
-          new_survivors << r
-        end
-      end
-      survivor_index = match_index(current, legacy, file_key)
-      undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) }, legacy, file_key)
-      fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? }, legacy, file_key)
+      new_survivors = current.reject { |r| baseline_ids.include?(r.id) }
+      survivor_index = match_index(current)
+      undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) })
+      fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? })
       # Under a diff-scoped side an out-of-scope baseline survivor was never
       # re-tested, so reporting it "fixed" would be false: empty is honest.
       unscoped = !scoped && !@scoped
       fixed = []
       unverified = []
       @survivors.each do |h|
-        next if stored_match(survivor_index, h, foreign, file_key)
+        next if survivor_index.key?(h["id"])
 
-        if (r = stored_match(undecided_index, h, foreign, file_key))
+        if (r = undecided_index[h["id"]])
           unverified << h.merge("status" => r.status.to_s)
         elsif unscoped
-          status = if stored_match(fixed_index, h, foreign, file_key) then nil
+          status = if fixed_index.key?(h["id"]) then nil
                    elsif partial || aggregate.total.zero? then "not_run"
                    else absent_status(h, source_keys, operator_names, project_root)
                    end
@@ -223,7 +193,7 @@ module Mutineer
       Delta.new(new_survivors: new_survivors, fixed_survivors: fixed,
                 score_before: @score, score_after: current_score,
                 score_drop: score_drop, score_comparable: comparable,
-                regressed: !new_survivors.empty? || score_drop, legacy_matches: legacy_matches,
+                regressed: !new_survivors.empty? || score_drop,
                 unverified_survivors: unverified, incomplete: aggregate.incomplete?)
     end
 
@@ -273,47 +243,12 @@ module Mutineer
       foreign && !File.exist?(key) ? "foreign_path" : "not_run"
     end
 
-    # Indexes results by the three keys a stored survivor can match on: the
-    # current id, the `[old id, file]` pair, and the old id alone (for a stored
-    # file from another machine). The first result for a key wins.
+    # Indexes results by their current id. The first result for an id wins.
     #
     # @param results [Array<Mutineer::Result>] the current results to index.
-    # @param legacy [Hash{String => String}] current new id => old-format id.
-    # @param file_key [Proc] normalizes a path against the project root.
-    # @return [Hash{Symbol => Hash}] `{ id:, pair:, old_id: }` lookups.
-    def match_index(results, legacy, file_key)
-      index = { id: {}, pair: {}, old_id: {} }
-      results.each do |r|
-        index[:id][r.id] ||= r unless r.id.nil?
-        old = legacy[r.id]
-        next unless old
-
-        index[:pair][[old, file_key.call(r.subject&.file)]] ||= r
-        index[:old_id][old] ||= r
-      end
-      index
-    end
-
-    # The current result a stored survivor matches in an index, or nil.
-    #
-    # @param index [Hash{Symbol => Hash}] from {#match_index}.
-    # @param stored [Hash] a stored survivor.
-    # @param foreign [Set<Hash>] stored survivors whose file is from another machine.
-    # @param file_key [Proc] normalizes a path against the project root.
-    # @return [Mutineer::Result, nil]
-    def stored_match(index, stored, foreign, file_key)
-      index[:id][stored["id"]] || index[:pair][[stored["id"], file_key.call(stored["file"])]] ||
-        (index[:old_id][stored["id"]] if foreign.include?(stored))
-    end
-
-    # True when a stored survivor's `file` is absolute and still absolute after
-    # normalizing against the project root, so it lies outside this checkout.
-    #
-    # @param file [String, nil] the stored survivor's `file`.
-    # @param file_key [Proc] normalizes a path against the project root.
-    # @return [Boolean] whether the file can never equal a current file.
-    def foreign_file?(file, file_key)
-      !file.nil? && File.absolute_path?(file) && File.absolute_path?(file_key.call(file))
+    # @return [Hash{String => Mutineer::Result}]
+    def match_index(results)
+      results.each_with_object({}) { |r, index| index[r.id] ||= r unless r.id.nil? }
     end
   end
 end

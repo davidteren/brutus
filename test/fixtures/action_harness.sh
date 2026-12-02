@@ -181,11 +181,9 @@ run_step case9 STUB_EXIT=0 OUTPUT="$SCRATCH/case9/out.json"
 [ -s "$SCRATCH/case9/out.json" ] && echo "  OK: caller output delivered" || echo "  FAIL: caller output missing"
 grep -A1 'report<<' "$SCRATCH/case9/gh-output.txt" | grep -q "case9/out.json" && echo "  OK: report output names caller path" || echo "  FAIL: report output wrong"
 
-echo; echo "== 10: report counts old-format id matches (expects one old-format id warning) =="
+echo; echo "== 10: a report with 1.x old-format id counts (2.0: no old-format id annotation) =="
 run_step case10 STUB_REPORT="$SCRATCH/report-legacy.json"
-grep 'title=Old-format mutant ids' "$SCRATCH/case10/stdout.txt"
-[ "$(grep -c 'title=Old-format mutant ids' "$SCRATCH/case10/stdout.txt")" = "1" ] && echo "  OK: one old-format id warning" || echo "  FAIL: expected exactly one old-format id warning"
-grep -q 'title=Old-format mutant ids' "$SCRATCH/case1/stdout.txt" && echo "  FAIL: old-format id warning without legacy_id_matches" || echo "  OK: no old-format id warning when the report has no counts"
+grep -q 'title=Old-format mutant ids' "$SCRATCH/case10/stdout.txt" && echo "  FAIL: 2.0 Action still annotates old-format ids" || echo "  OK: no old-format id annotation"
 
 echo; echo "== 11: exit 1 with output and baseline as the same file (expects exit 2, file unchanged) =="
 mkdir -p .mutineer
@@ -570,3 +568,15 @@ grep -q 'resolved mutineer 9%25%0AX, but a baseline' "$SCRATCH/case26h/stdout.tx
 echo; echo "== 26i: the since floor escapes a gem version with % and a newline too =="
 run_step case26i SINCE=none STUB_VERSION=$'0%\nX'
 grep -q 'resolved mutineer 0%25%0AX, but the action' "$SCRATCH/case26i/stdout.txt" && echo "  OK: case26i version escaped" || echo "  FAIL: case26i version not escaped"
+
+echo; echo "== 27: an untrustworthy run (2.0, exit 3) =="
+run_step case27 STUB_EXIT=3
+grep -qx 'exit-code=3' "$SCRATCH/case27/gh-output.txt" && echo "  OK: case27 sets exit-code=3" || echo "  FAIL: case27 exit-code is not 3"
+
+echo; echo "== 28: an empty scoped report: vacuous on exit 0, a reason on exit 3 =="
+jq '.summary.total = 0 | .summary.scoped = true | .survivors = [] | del(.baseline)' "$SCRATCH/report.json" > "$SCRATCH/report-empty-scoped.json"
+run_step case28 STUB_EXIT=0 STUB_REPORT="$SCRATCH/report-empty-scoped.json"
+grep -q 'gate is vacuous' "$SCRATCH/case28/summary.md" && echo "  OK: case28 exit 0 is vacuous" || echo "  FAIL: case28 exit 0 lost the vacuous line"
+run_step case28b STUB_EXIT=3 STUB_REPORT="$SCRATCH/report-empty-scoped.json"
+grep -q 'gate is vacuous' "$SCRATCH/case28b/summary.md" && echo "  FAIL: case28b exit 3 called vacuous" || echo "  OK: case28b exit 3 not vacuous"
+grep -q 'No mutant ran, so the run exits 3' "$SCRATCH/case28b/summary.md" && echo "  OK: case28b names exit 3" || echo "  FAIL: case28b gives no exit-3 reason"

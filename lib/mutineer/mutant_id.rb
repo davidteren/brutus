@@ -64,8 +64,8 @@ module Mutineer
     end
 
     # The pre-1.3 id: the {.for} formula without the path, so it collides across
-    # files. Kept only to match ignore entries and baselines stored in the old
-    # format; removed in 2.0.
+    # files. 2.0 never matches it: it is kept for `mutineer migrate` and for
+    # the warning that names an old-format `ignore:` entry.
     #
     # @param subject [Mutineer::Subject] the subject (method) the mutant lives in.
     # @param mutation [Mutineer::Mutation] the atomic edit whose operator is hashed.

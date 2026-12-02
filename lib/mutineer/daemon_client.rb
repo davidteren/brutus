@@ -9,10 +9,12 @@ require_relative "redaction"
 
 module Mutineer
   # Raised when the daemon cannot be booted or is gone for good: a bad boot path, an
-  # app error, a failed handshake, a spawn the OS refused, or MAX_RESTARTS crashes.
+  # app error, a failed handshake, a spawn the OS refused, MAX_RESTARTS crashes, or
+  # a worker database that could not be set up in a mutant fork (a
+  # `worker_db_failed` reply, #244).
   # It means "stop the run" — a backend that scored the remaining mutants against a
   # dead daemon would report a score covering a fraction of the work. The CLI maps it
-  # to a runtime error (exit 1).
+  # to an untrustworthy run (exit 3).
   class DaemonBootError < StandardError; end
 
   # A boot that has not answered the handshake within DaemonClient::BOOT_TIMEOUT
@@ -149,6 +151,8 @@ module Mutineer
     #   `<db>-<worker>` for isolation. Defaults to 0 (serial).
     # @return [String] one of survived/killed/error/timeout. An `"error"`
     #   reply's cause is in {#last_cause}.
+    # @raise [Mutineer::DaemonBootError] when the reply is `worker_db_failed`:
+    #   the worker database setup raised in the mutant fork, so the run ends.
     def request(id:, payload:, tests:, timeout:, worker: 0)
       @last_cause = nil
       # A write that fails reads no reply, so a stale flag must not name it a hang.
@@ -171,6 +175,9 @@ module Mutineer
           nil
         end
       if reply && reply["id"] == id
+        # The worker database could not be set up: the run is not trustworthy.
+        raise DaemonBootError, reply["details"].to_s if reply["verdict"] == "worker_db_failed"
+
         @last_cause = with_load_env_hint(reply["details"]) if reply["verdict"] == "error"
         return reply["verdict"]
       end

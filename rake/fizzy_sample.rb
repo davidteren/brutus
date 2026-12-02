@@ -28,7 +28,7 @@ module FizzySample
 
   # Integer hashes in `summary`, compared by inner key so a count that moves
   # between operators fails even when the total stays the same.
-  NESTED = %w[declined_by_operator legacy_id_matches].freeze
+  NESTED = %w[declined_by_operator].freeze
 
   # Lines of run.log printed when a run fails.
   LOG_TAIL = 40
@@ -180,7 +180,7 @@ module FizzySample
     end
 
     # True when Mutineer finished: exit 0 (pass) or 1 (gate failed) and a report.
-    # Exit 2 is a usage or config error.
+    # Exit 2 is a usage or config error, and exit 3 is a run that is not trustworthy.
     #
     # @param status [Integer, nil]
     # @param report_path [String]
