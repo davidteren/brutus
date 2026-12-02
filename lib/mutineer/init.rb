@@ -75,7 +75,7 @@ module Mutineer
     end
 
     # Starter config. `since` stays commented so the first run is a full scan.
-    # `--rails` also sets `rails: true` and leaves `daemon` commented.
+    # `--rails` also sets `rails: true` and leaves `daemon: false` commented.
     #
     # @param rails [Boolean] when true, set `rails: true`.
     # @return [String] YAML text.
@@ -96,9 +96,9 @@ module Mutineer
       extra = <<~YAML
         rails: true
 
-        # daemon: true
-        # Leave this commented until the support matrix says the daemon fits.
-        # The matrix is on https://davidteren.github.io/mutineer/rails.html#daemon
+        # daemon: false
+        # Minitest --rails uses the daemon. Remove the # to run in-process, one mutant at a time.
+        # The support matrix is on https://davidteren.github.io/mutineer/rails.html#daemon
       YAML
       "#{body.rstrip}\n\n#{extra}"
     end

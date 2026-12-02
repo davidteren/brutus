@@ -20,15 +20,17 @@ class V2ContractGuardTest < Minitest::Test
                  "a run failure exits 3 in 2.0, not 1"
   end
 
-  # 1.x warnings said "this becomes an error in Mutineer 2.0". In 2.0 each of
-  # those is an error or gone, so neither the phrase nor its constant may
-  # come back with a sync.
+  # 1.x warnings said "this becomes an error in Mutineer 2.0", and the
+  # --rails notice said "in Mutineer 2.0, --rails uses --daemon". In 2.0 each
+  # of those is done or gone, so neither phrase nor the constant may come back
+  # with a sync.
   def test_the_2_0_phrase_is_gone
     root = File.expand_path("..", __dir__)
     files = Dir[File.join(root, "lib/**/*.rb")] + [File.join(root, "action.yml")]
     hits = files.select do |path|
       text = File.read(path)
-      text.match?(/becomes an error in mutineer 2\.0/i) || text.include?("BECOMES_ERROR_IN_2_0")
+      text.match?(/becomes an error in mutineer 2\.0/i) || text.include?("BECOMES_ERROR_IN_2_0") ||
+        (path.include?("/lib/") && (text.match?(/2\.0 will/i) || text.match?(/in Mutineer 2\.0/i)))
     end
     assert_empty hits.map { |path| path.delete_prefix("#{root}/") }
   end

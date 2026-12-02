@@ -97,12 +97,13 @@ module Mutineer
         --no-since-paired-tests  Turn it off for one run (beats a .mutineer.yml
                              since_paired_tests:)
         --jobs N             Parallel worker count (default: processor count);
-                             --test-command, --fail-fast, or --rails
-                             without --daemon forces 1
+                             --test-command, --fail-fast, or an in-process
+                             --rails run forces 1
         --strategy NAME      reload (whole-file) or redefine (surgical); default: reload
         --timeout SECONDS    Per-mutant time limit for in-process runs (default: 10;
-                             not with --daemon or --test-command); a mutant over it
-                             is a timeout, excluded from the score
+                             not with --daemon or --test-command; the daemon limit
+                             is 60 seconds); a mutant over it is a timeout,
+                             excluded from the score
         --capture-timeout SECONDS  Time limit for each coverage-capture subprocess
                              and the clean check (default: 120; not with --test-command);
                              the combined clean check gets the larger of this and
@@ -120,8 +121,10 @@ module Mutineer
         --boot FILE          Require FILE once in the parent before the sources, then
                              fork per mutant (an app entry point or a gem's lib/<name>.rb;
                              needs a test, given or found by convention)
-        --rails              Boot config/environment; without --daemon, defaults to
-                             redefine and serial execution
+        --rails              Boot config/environment. With Minitest tests: the
+                             daemon, reload, and one worker per processor.
+                             --no-daemon, RSpec tests, --matrix and --coverage-from
+                             stay in-process: redefine by default, one worker
         --test-command CMD   Run the target suite in the app's own runtime as a
                              subprocess (for apps on Ruby < 3.4). CMD must contain
                              %{files}. Scrubs Mutineer Ruby PATH pins; set RAILS_ENV
@@ -132,8 +135,8 @@ module Mutineer
         --daemon             Boot the app ONCE in a persistent daemon and fork per
                              mutant, with per-worker DB isolation so --jobs N is safe
                              under Rails (needs --rails/--boot; not with --test-command).
-                             --no-daemon beats a .mutineer.yml daemon: (2.0 will default
-                             --rails to --daemon; --no-daemon keeps it serial)
+                             Minitest --rails turns it on. --no-daemon beats a
+                             .mutineer.yml daemon: and keeps --rails in-process
         --format human|json|html  Report format (default: human)
         --output FILE        Write the report to FILE instead of stdout
         --dry-run            List mutations without executing
@@ -237,8 +240,8 @@ module Mutineer
         o.on("--test-command CMD") { |v| opts[:test_command] = v }
         # Boot the app ONCE in a persistent daemon and fork per mutant, with
         # per-worker DB isolation so --jobs N is safe under Rails.
-        # A typed --no-daemon beats a .mutineer.yml `daemon: true`, and pins the
-        # serial --rails path before 2.0 makes the daemon the default.
+        # A typed --no-daemon beats a .mutineer.yml `daemon: true`, and keeps
+        # a --rails run in-process (Config.apply_rails_defaults!).
         o.on("--[no-]daemon") { |on| opts[:daemon] = on }
       end
 
@@ -490,7 +493,6 @@ module Mutineer
         exit 2
       end
       validate!(config)
-      Config.warn_rails_default_change(config)
 
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
@@ -585,6 +587,10 @@ module Mutineer
       # When --test is omitted, infer each source's test by convention. Autopair
       # also re-detects framework from inferred tests when --framework was not set.
       autopair!(config) unless config.dry_run
+      # Pairing and --test expansion can change the framework, so the --rails
+      # path is decided again, and the jobs warning prints once, for the final path.
+      Config.apply_rails_defaults!(config)
+      warn_in_process_rails_jobs(config)
 
       # Daemon validation runs AFTER autopair so auto-inferred *_spec.rb tests
       # cannot bypass the RSpec rejection (framework would still be minitest if we
@@ -692,13 +698,37 @@ module Mutineer
              "(rspec is not implemented on the daemon path yet)"
         exit 2
       end
-      warn_unused_settings(config, "--daemon", %i[timeout])
+      # A default daemon must not name a flag nobody wrote.
+      warn_unused_settings(config, config.daemon_by_default? ? "the default daemon" : "--daemon", %i[timeout])
       return if config.strategy == "reload"
 
       # --rails defaults strategy to redefine; daemon always whole-file loads.
       warn "[mutineer] --daemon uses --strategy reload " \
            "(redefine is not supported on the daemon path); forcing reload."
       config.strategy = "reload"
+    end
+
+    # A written `--jobs N` above 1 on a `--rails` run that stays in-process
+    # runs one worker. Say so once, with the setting that keeps the run
+    # in-process, as the user wrote it. A dry run runs no tests: no warning.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_in_process_rails_jobs(config)
+      return unless config.rails && !config.daemon && config.explicit?(:jobs) && !config.dry_run
+      return unless config.jobs_before_in_process.to_i > 1
+
+      word = case Config.rails_in_process_field(config)
+             when :daemon
+               config.origin(:daemon).end_with?(CONFIG_FILE) ? "daemon: false in #{CONFIG_FILE}" : "--no-daemon"
+             when :framework then "RSpec tests"
+             when :matrix then config.origin(:matrix)
+             when :coverage_from then config.origin(:coverage_from)
+             when :strategy then "--strategy redefine"
+             else return
+             end
+      warn "[mutineer] #{config.origin(:jobs)} has no effect: this --rails run is in-process (#{word}) and runs one worker."
     end
 
     # Where each setting a backend may ignore applies, for the warning.

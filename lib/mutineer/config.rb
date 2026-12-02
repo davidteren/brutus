@@ -98,8 +98,9 @@ module Mutineer
   #
   # Boot mode adds: boot (a file to require ONCE in the parent so the app env,
   # e.g. Rails, is booted before forking; sources are then NOT manually required)
-  # and rails (sugar: defaults boot to config/environment, prefers redefine without
-  # a daemon, and reconnects ActiveRecord per fork).
+  # and rails (sugar: defaults boot to config/environment, and turns the daemon
+  # on for Minitest unless the run must stay in-process; see
+  # {Config.apply_rails_defaults!}).
   #
   # `extra_load_paths` (file key `load_path`, flag `--load-path` or `-I`) holds
   # the directories the user puts on $LOAD_PATH (#491); see
@@ -170,6 +171,55 @@ module Mutineer
       self.test_map      ||= []
       self.since_paired_tests = false if since_paired_tests.nil?
       self.extra_load_paths ||= []
+    end
+
+    # True when {Config.apply_rails_defaults!} turned the daemon on for a
+    # `--rails` run whose user wrote no `daemon` value. A written `--daemon`
+    # or `daemon: true`, and a programmatic `Config.new(daemon: true)`, stay
+    # false. This mark is the one value tracked by hand (see {.resolve}): a
+    # programmatic config writes no explicit keys, so `!explicit?(:daemon)`
+    # cannot tell "the default" from a daemon set in code. `dup` copies it.
+    #
+    # @return [Boolean]
+    def daemon_by_default?
+      @daemon_by_default == true
+    end
+
+    # Turn the default daemon on: the `reload` strategy unless the user wrote
+    # one, and the jobs value that {#use_in_process!} set aside, if any.
+    #
+    # @return [void]
+    def use_default_daemon!
+      @daemon_by_default = true
+      self.daemon = true
+      self.strategy = "reload" unless explicit?(:strategy)
+      return unless @jobs_before_in_process
+
+      self.jobs = @jobs_before_in_process
+      @jobs_before_in_process = nil
+    end
+
+    # Keep a `--rails` run in-process: no daemon, `redefine` unless the user
+    # wrote a strategy, and one worker (the workers would share the app's one
+    # test database). The jobs value is kept for {#jobs_before_in_process}.
+    # The in-process fallback (CLI.collect_run) calls this too.
+    #
+    # @return [void]
+    def use_in_process!
+      @daemon_by_default = false
+      self.daemon = false
+      self.strategy = "redefine" unless explicit?(:strategy)
+      @jobs_before_in_process ||= jobs
+      self.jobs = 1
+    end
+
+    # The jobs value before {#use_in_process!} set it to 1, for the warning
+    # that a written `--jobs N` has no effect. nil when the run was never set
+    # in-process.
+    #
+    # @return [Integer, nil]
+    def jobs_before_in_process
+      @jobs_before_in_process
     end
 
     # True when the user wrote `key`, on the command line or in the config
@@ -265,7 +315,9 @@ module Mutineer
     # Merges the two user layers, CLI over file, then derives what neither wrote.
     # A layer is a Hash of only the keys the user set, so precedence is `merge`
     # and "did the user write this" is whether the key exists. Nothing tracks
-    # provenance by hand, and `false`/`nil` are ordinary values.
+    # provenance by hand, and `false`/`nil` are ordinary values. The one
+    # exception is {#daemon_by_default?}: a programmatic config writes no keys,
+    # so only a mark can say that {.apply_rails_defaults!} chose the daemon.
     #
     # @param cli_opts [Hash{Symbol => Object}] parsed command-line fields.
     # @param file_hash [Hash{Symbol => Object}] parsed .mutineer.yml fields.
@@ -274,48 +326,54 @@ module Mutineer
       user = file_hash.merge(cli_opts)
       config = new(**user, explicit: user.keys, from_file: file_hash.keys - cli_opts.keys)
 
-      # --rails sugar: boot config/environment. Prefer redefine only for the
-      # in-process path (daemon is whole-file reload only). In-process --rails
-      # shares one test database, so force serial unless --daemon.
-      if config.rails
-        config.boot ||= "config/environment"
-        unless config.daemon || config.explicit?(:strategy)
-          config.strategy = "redefine"
-        end
-        unless config.daemon
-          # A typed --no-daemon already chose the serial run; only an explicit
-          # --jobs N still needs telling that --daemon is the way to get N.
-          if config.jobs.to_i > 1 && (!config.explicit?(:daemon) || config.explicit?(:jobs))
-            warn "[mutineer] --rails without --daemon runs serially (shared test DB); " \
-                 "forcing --jobs 1. Use --daemon for safe --jobs N."
-          end
-          config.jobs = 1
-        end
-      end
-
       # Auto-detect the framework only when the user wrote none: a value from
       # either layer is already on config.framework and always wins. Default
       # minitest unless the test files clearly look RSpec.
       config.framework ||= detect_framework(config.tests)
+      apply_rails_defaults!(config)
       config
     end
 
-    # Mutineer 2.0 makes the daemon the default under --rails for Minitest, so a
-    # run that would change says so now. The CLI calls this after test pairing,
-    # which can still switch the framework to rspec. The runs that 2.0 keeps on this path
-    # stay quiet: RSpec, --test-command, --matrix and --fail-fast cannot use the
-    # daemon, a --dry-run runs no tests, and a written `daemon` value (true or
-    # false) is the user's choice.
+    # `--rails` sugar: boot `config/environment`, and pick the path. A Minitest
+    # run uses the daemon, `reload`, and the jobs value (one worker per
+    # processor by default). A run that {.rails_in_process_field} names stays
+    # in-process: `redefine` unless a strategy is written, and one worker,
+    # because the workers would share the app's one test database. A written
+    # `--daemon` derives nothing.
     #
-    # @api private
+    # It prints nothing; the CLI warns once, after its last call. {.resolve}
+    # calls it, and CLI.validate! calls it again after test pairing, which can
+    # change the framework. The second call can change the path both ways.
+    #
     # @param config [Mutineer::Config] the resolved config.
     # @return [void]
-    def self.warn_rails_default_change(config)
-      return unless config.rails && !config.explicit?(:daemon) && config.framework == "minitest"
-      return if config.test_command || config.matrix || config.fail_fast || config.dry_run
+    def self.apply_rails_defaults!(config)
+      return unless config.rails
 
-      warn "[mutineer] in Mutineer 2.0, --rails uses --daemon by default: parallel workers (unless " \
-           "--jobs 1) and the reload strategy. Pass --no-daemon (or daemon: false) to keep this run as it is."
+      config.boot ||= "config/environment"
+      return if config.explicit?(:daemon) && config.daemon # a written --daemon: nothing is derived
+
+      rails_in_process_field(config) ? config.use_in_process! : config.use_default_daemon!
+    end
+
+    # The setting that keeps a `--rails` run in-process, or nil when the
+    # default daemon applies. In this order: a written `daemon: false`
+    # (`--no-daemon`), RSpec tests, `--matrix` and `--coverage-from` (both work
+    # in-process only), a written `--strategy redefine` (the daemon runs only
+    # `reload`), and `--dry-run` (it runs no tests). `--fail-fast` is not here:
+    # the daemon runs it with one worker.
+    #
+    # @param config [Mutineer::Config]
+    # @return [Symbol, nil] :daemon, :framework, :matrix, :coverage_from, :strategy, :dry_run or nil.
+    def self.rails_in_process_field(config)
+      return :daemon if config.explicit?(:daemon) && !config.daemon
+      return :framework unless config.framework == "minitest"
+      return :matrix if config.matrix
+      return :coverage_from if config.coverage_from
+      return :strategy if config.explicit?(:strategy) && config.strategy == "redefine"
+      return :dry_run if config.dry_run
+
+      nil
     end
 
     # Pick rspec when a MAJORITY of the given test files end with _spec.rb;

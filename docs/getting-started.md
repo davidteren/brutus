@@ -35,9 +35,9 @@ operators:
 
 rails: true
 
-# daemon: true
-# Leave this commented until the support matrix says the daemon fits.
-# The matrix is on https://davidteren.github.io/mutineer/rails.html#daemon
+# daemon: false
+# Minitest --rails uses the daemon. Remove the # to run in-process, one mutant at a time.
+# The support matrix is on https://davidteren.github.io/mutineer/rails.html#daemon
 ```
 
 Exclude the coverage cache in `.gitignore`, but keep the baseline you add in step 6:
