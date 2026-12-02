@@ -1,0 +1,21 @@
+docs/agentic-coding.html
+  s_86a462b1b4a1b2::t_33bf7314bb5247 105
+docs/agentic-coding.md
+  s_86a462b1b4a1b2::t_2aa430ae20e123 107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "185f33561f60453b97d7a8fa3ba8ec85cfea0bf0",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
