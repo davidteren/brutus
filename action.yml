@@ -55,7 +55,7 @@ inputs:
   baseline:
     description: >-
       Path to a prior `--format json` report. Fail (exit 1) on NEW survivors or,
-      on a run without `--since`, a score drop versus this baseline. Fail
+      on a run without `--since` or `--only`, a score drop versus this baseline. Fail
       (exit 3) on an incomplete run.
       If `.mutineer.yml` sets `fail_fast: true`, pass `--no-fail-fast` in
       `extra-args`: mutineer 2.0 exits 2 for a baseline with fail-fast.
