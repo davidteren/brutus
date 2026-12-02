@@ -733,4 +733,92 @@ class BaselineTest < Minitest::Test
       refute_includes render(results, other, format: "human"), hint
     end
   end
+
+  # --- #566: a dropped repeat of an edit names the same mutant ---
+
+  # A baseline doc whose one survivor lists `copies` (dropped repeats of its edit).
+  def copies_doc(id, copies)
+    doc = baseline_doc([id])
+    doc["survivors"][0]["copies"] = copies
+    doc
+  end
+
+  def baseline_lists(delta)
+    [delta.new_survivors.map(&:id), delta.fixed_survivors.map { |h| h["id"] }, unverified(delta)]
+  end
+
+  # Case A of #566: the baseline ran the dropped copy, this run keeps the other.
+  # The issue's form (a report from before 1.8.0 holds both ids) gives the same answer.
+  def test_a_stored_id_dropped_as_a_repeat_of_a_current_survivor_is_not_fixed_and_not_new
+    [%w[copy], %w[kept copy]].each do |ids|
+      delta = Mutineer::Baseline.new(baseline_doc(ids)).diff(agg(survivor("kept")), copies: { "kept" => ["copy"] })
+
+      assert_equal [[], [], []], baseline_lists(delta), ids.inspect
+      refute delta.regressed, ids.inspect
+    end
+  end
+
+  # Case B of #566: the stored report lists the link, this run kept the other copy.
+  def test_a_current_id_in_a_stored_copies_list_is_not_new
+    delta = Mutineer::Baseline.new(copies_doc("kept", ["copy"])).diff(agg(survivor("copy")))
+
+    assert_equal [[], [], []], baseline_lists(delta)
+    refute delta.regressed
+  end
+
+  def test_two_reports_that_kept_different_copies_match_through_a_shared_copy
+    delta = Mutineer::Baseline.new(copies_doc("a", ["c"])).diff(agg(survivor("b")), copies: { "b" => ["c"] })
+
+    assert_equal [[], [], []], baseline_lists(delta)
+  end
+
+  # Test the rule: for each status, a stored copy gets the verdict its kept
+  # mutant would get under its own id.
+  def test_a_stored_copy_gets_the_verdict_of_its_kept_mutant
+    %i[killed ignored survived error timeout no_coverage ran_at_load unplaceable uncapturable skipped].each do |status|
+      current = agg(as_status(status, "kept"))
+      direct = Mutineer::Baseline.new(baseline_doc(%w[kept])).diff(current)
+      linked = Mutineer::Baseline.new(baseline_doc(%w[copy])).diff(current, copies: { "kept" => ["copy"] })
+
+      assert_equal direct.fixed_survivors.size, linked.fixed_survivors.size, status
+      assert_equal direct.unverified_survivors.map { |h| h["status"] },
+                   linked.unverified_survivors.map { |h| h["status"] }, status
+      assert_equal direct.new_survivors.map(&:id), linked.new_survivors.map(&:id), status
+    end
+  end
+
+  # The safe side: a stored edit that still survives under one of its ids is
+  # never listed as fixed, even when another of its ids was killed.
+  def test_a_stored_survivor_still_survives_when_one_of_its_ids_survives
+    delta = Mutineer::Baseline.new(copies_doc("x", ["y"])).diff(agg(as_status(:killed, "x"), survivor("y")))
+
+    assert_empty delta.fixed_survivors
+    assert_empty delta.new_survivors
+    assert_empty delta.unverified_survivors
+  end
+
+  def test_a_stored_survivor_is_unverified_when_one_of_its_ids_is_undecided
+    delta = Mutineer::Baseline.new(copies_doc("x", ["y"])).diff(agg(as_status(:killed, "x"), as_status(:error, "y")))
+
+    assert_equal [%w[x error]], unverified(delta)
+    assert_empty delta.fixed_survivors
+  end
+
+  def test_a_stored_copies_value_that_is_not_a_list_is_ignored
+    current = agg(survivor("copy"), as_status(:killed, "kept"))
+    expected = baseline_lists(Mutineer::Baseline.new(baseline_doc(%w[kept])).diff(current))
+
+    [nil, "copy", { "copy" => true }, 1].each do |value|
+      delta = Mutineer::Baseline.new(copies_doc("kept", value)).diff(current)
+
+      assert_equal expected, baseline_lists(delta), value.inspect
+    end
+  end
+
+  def test_a_copy_of_a_mutant_that_did_not_run_is_not_run_in_a_partial_run
+    delta = Mutineer::Baseline.new(baseline_doc(%w[copy])).diff(agg(as_status(:killed, "other")), partial: true,
+                                                                                                   copies: { "kept" => ["copy"] })
+
+    assert_equal [%w[copy not_run]], unverified(delta)
+  end
 end

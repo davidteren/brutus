@@ -15,13 +15,16 @@ module Mutineer
   class Baseline
     # The verdict of diffing a current run against the baseline.
     #   new_survivors   - current Result objects whose id is absent from
-    #                     the baseline (the regressions to name).
+    #                     the baseline (the regressions to name). An id that
+    #                     either report lists as a dropped repeat (`copies`)
+    #                     names the same mutant (#566).
     #   fixed_survivors - baseline survivor hashes that this run killed or
     #                     ignored, or that it no longer has (informational, never
     #                     gates). Empty when this run has no results, or either
     #                     side is diff-scoped: an out-of-scope baseline survivor
     #                     was never re-tested, so absence does not mean fixed.
     #                     A partial run counts only known kills and ignores.
+    #                     A stored id is matched through `copies` too (#566).
     #   unverified_survivors - baseline survivor hashes whose current result is
     #                     undecided (not killed, survived or ignored: an error,
     #                     a timeout, ran_at_load, no_coverage and so on), each
@@ -152,37 +155,48 @@ module Mutineer
     # Survivors match on the current id only. {.load} refuses a baseline of
     # old-format ids (2.0).
     #
+    # Two operators can make the same edit on one line, and a run keeps one
+    # copy and drops the others (`copies`). The kept copy can differ between
+    # the baseline run and this run, so a stored survivor also matches a
+    # current result through the ids this run dropped as repeats of it
+    # (`copies:`), and through the ids its own stored `copies` list holds
+    # (#566). When a stored survivor matches more than one current result, the
+    # worst kind wins: a survivor, then an undecided result, then a kill or an
+    # ignore. A stored edit that still survives under one id is never fixed.
+    #
     # @param aggregate [Mutineer::AggregateResult] current results.
     # @param epsilon [Float] score-drop tolerance.
     # @param scoped [Boolean] current run was diff-scoped (`--since`).
     # @param partial [Boolean] current run can omit mutants (`--only`, `--fail-fast`).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
+    # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as
+    #   repeats of that edit ({JobPlan.collect_jobs}, #566).
     # @param project_root [String] root that survivor `file` paths resolve against.
     # @return [Mutineer::Baseline::Delta] delta summary.
     def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, operators: nil,
-             project_root: Dir.pwd)
+             copies: {}, project_root: Dir.pwd)
       current = aggregate.surviving_mutants
-      baseline_ids = @survivors.map { |h| h["id"] }.to_set
+      baseline_ids = @survivors.flat_map { |h| stored_ids(h) }.to_set
       source_keys = sources&.map { |path| ProjectPath.relative(path, project_root) }&.to_set
       operator_names = operators&.map(&:to_s)&.to_set
 
-      new_survivors = current.reject { |r| baseline_ids.include?(r.id) }
-      survivor_index = match_index(current)
-      undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) })
-      fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? })
+      new_survivors = current.reject { |r| [r.id, *copies.fetch(r.id, [])].any? { |id| baseline_ids.include?(id) } }
+      survivor_index = match_index(current, copies)
+      undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) }, copies)
+      fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? }, copies)
       # Under a diff-scoped side an out-of-scope baseline survivor was never
       # re-tested, so reporting it "fixed" would be false: empty is honest.
       unscoped = !scoped && !@scoped
       fixed = []
       unverified = []
       @survivors.each do |h|
-        next if survivor_index.key?(h["id"])
+        next if stored_match(survivor_index, h)
 
-        if (r = undecided_index[h["id"]])
+        if (r = stored_match(undecided_index, h))
           unverified << h.merge("status" => r.status.to_s)
         elsif unscoped
-          status = if fixed_index.key?(h["id"]) then nil
+          status = if stored_match(fixed_index, h) then nil
                    elsif partial || aggregate.total.zero? then "not_run"
                    else absent_status(h, source_keys, operator_names, project_root)
                    end
@@ -252,12 +266,43 @@ module Mutineer
       foreign && !File.exist?(key) ? "foreign_path" : "not_run"
     end
 
-    # Indexes results by their current id. The first result for an id wins.
+    # Indexes results by their current id, and by each id this run dropped as
+    # a repeat of that result (#566). The first result for an id wins. One run
+    # never has an id as a result and as a dropped copy ({JobPlan.collect_jobs}
+    # gives a copy no job), so one pass is enough.
     #
     # @param results [Array<Mutineer::Result>] the current results to index.
+    # @param copies [Hash{String => Array<String>}] kept id => dropped ids of this run.
     # @return [Hash{String => Mutineer::Result}]
-    def match_index(results)
-      results.each_with_object({}) { |r, index| index[r.id] ||= r unless r.id.nil? }
+    def match_index(results, copies)
+      index = {}
+      results.each do |r|
+        next if r.id.nil?
+
+        [r.id, *copies.fetch(r.id, [])].each { |id| index[id] ||= r }
+      end
+      index
+    end
+
+    # The current result in `index` that a stored survivor names under any of
+    # its ids, or nil.
+    #
+    # @param index [Hash{String => Mutineer::Result}] from {#match_index}.
+    # @param stored [Hash] a stored survivor.
+    # @return [Mutineer::Result, nil]
+    def stored_match(index, stored)
+      index.values_at(*stored_ids(stored)).compact.first
+    end
+
+    # Every id that names a stored survivor: its own id first, then the ids
+    # its report listed as dropped repeats of the same edit (`copies`, #566).
+    # A `copies` value that is not a list counts as none.
+    #
+    # @param stored [Hash] a stored survivor.
+    # @return [Array<String>]
+    def stored_ids(stored)
+      listed = stored["copies"]
+      [stored["id"], *(listed.is_a?(Array) ? listed : [])]
     end
   end
 end

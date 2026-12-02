@@ -331,6 +331,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **`--baseline` matches a dropped repeat of an edit (#566).** Two operators
+  can make the same edit, and only one copy runs. When the baseline and the
+  run kept different copies, the stored survivor read as fixed and the same
+  edit read as a new survivor, so `--baseline` could exit 1 with no real
+  regression. A stored survivor now also matches through the ids in `copies`,
+  in the baseline report and in this run. The exit code of such a run can
+  change from 1 to 0.
 - **A `connects_to` in `ApplicationRecord` no longer moves a `--rails --daemon`
   fork off its worker database on PostgreSQL and MySQL (#621).** On a SQLite
   primary, #332 (also unreleased) already did this. A fork connected

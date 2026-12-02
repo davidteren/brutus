@@ -853,6 +853,61 @@ class CliTest < Minitest::Test
     end
   end
 
+  # A project where literal_mutation and string_literal make the same edit
+  # ("hi" -> ""), and a test that cannot see it. With `b: false` the source
+  # holds only that one edit.
+  def write_repeat_project(dir, b: true)
+    body = +"class G\n  def a\n    \"hi\"\n  end\n"
+    body << "\n  def b(x)\n    x + 1\n  end\n" if b
+    File.write(File.join(dir, "g.rb"), "#{body}end\n")
+    test = +"require \"minitest/autorun\"\nrequire_relative \"g\"\n\nclass GTest < Minitest::Test\n"
+    test << "  def test_a\n    assert G.new.a\n  end\n"
+    test << "\n  def test_b\n    assert_equal 2, G.new.b(1)\n  end\n" if b
+    File.write(File.join(dir, "g_test.rb"), "#{test}end\n")
+  end
+
+  # #566 case A (probe P1): the baseline ran string_literal only, so it stored
+  # the copy this run drops. Before the fix the stored id read as fixed and the
+  # kept copy as a new survivor (exit 1).
+  def test_baseline_matches_a_survivor_that_this_run_drops_as_a_repeat
+    Dir.mktmpdir("mutineer-repeat") do |dir|
+      write_repeat_project(dir)
+      run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0"]
+      _, err, status = mutineer(*run, "--operators", "string_literal", "--output", "base.json", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      stored = JSON.parse(File.read(File.join(dir, "base.json")))["survivors"].map { |h| h["id"] }
+      assert_equal 1, stored.size
+
+      out, err, status = mutineer(*run, "--operators", "literal_mutation,string_literal",
+                                  "--baseline", "base.json", chdir: dir)
+      doc = JSON.parse(out)
+      assert_equal 0, status.exitstatus, err
+      assert_empty doc["baseline"]["new_survivors"]
+      assert_empty doc["baseline"]["fixed_survivors"]
+      assert_equal stored, doc["survivors"][0]["copies"], "the match goes through this run's copies"
+    end
+  end
+
+  # #566 case B (AE2): the baseline ran both operators and lists the dropped
+  # copy on its survivor. This run keeps that copy.
+  def test_baseline_matches_a_survivor_through_its_stored_copies
+    Dir.mktmpdir("mutineer-repeat") do |dir|
+      write_repeat_project(dir, b: false)
+      run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0"]
+      _, err, status = mutineer(*run, "--operators", "literal_mutation,string_literal", "--output", "base.json", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      stored = JSON.parse(File.read(File.join(dir, "base.json")))["survivors"]
+      assert_equal 1, stored.size
+      refute_nil stored[0]["copies"], "the stored survivor lists its dropped copy"
+
+      out, err, status = mutineer(*run, "--operators", "string_literal", "--baseline", "base.json", chdir: dir)
+      doc = JSON.parse(out)
+      assert_equal 0, status.exitstatus, err
+      assert_equal stored[0]["copies"], doc["survivors"].map { |h| h["id"] }
+      %w[new_survivors fixed_survivors unverified_survivors].each { |key| assert_empty doc["baseline"][key], key }
+    end
+  end
+
   def test_dry_run_prints_breakdown
     with_project do |proj|
       out, _, status = mutineer("run", "calculator.rb", "--dry-run", chdir: proj)

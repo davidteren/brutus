@@ -162,6 +162,10 @@ Issue #284 is the gate for the 2.0 release.
   In 1.x it compares the scores rounded to one decimal.
   In 2.0 it compares `killed / (killed + survived)` from both reports, so an exit code can change either way.
   A stored report with no integer counts is still compared on its rounded score.
+- **`--baseline` treats a dropped repeat as the same mutant.** Documented only.
+  Two operators can make the same edit. One copy runs, and the report lists the other id in `copies`.
+  In 1.x, a change of the operator list can change which copy runs. The stored id then reads as fixed, and the copy that runs reads as a new survivor (exit 1).
+  In 2.0 both ids name one mutant, so that survivor is not fixed and not new. The run can still exit 1 for another reason, for example the score check when the operator list changed.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
   A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.

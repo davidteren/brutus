@@ -1254,6 +1254,7 @@ module Mutineer
                               partial: config.fail_fast || !config.only.nil?,
                               sources: config.sources,
                               operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
+                              copies: extras.fetch(:copies, {}),
                               project_root: config.project_root)
               end
       phases = extras.fetch(:timing, {})
