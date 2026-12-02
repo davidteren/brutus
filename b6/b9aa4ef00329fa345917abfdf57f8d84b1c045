@@ -1,0 +1,25 @@
+action.yml
+  s_86a462b1b4a1b2::t_a39a71889ae4c6 47-49
+docs/index.html
+  s_86a462b1b4a1b2::t_5e0bf95830a51f 187
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_d17d78ad27e4a5 558
+skills/mutineer/SKILL.md
+  s_86a462b1b4a1b2::t_5b9ee9c70e32c5 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6b9aa4ef00329fa345917abfdf57f8d84b1c045",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
