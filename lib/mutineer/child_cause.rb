@@ -20,6 +20,14 @@ module Mutineer
     # The longest line sent, in characters, including the `...` of a cut line.
     LIMIT = 500
 
+    # Marker at the start of the cause line when the worker database setup
+    # ({RailsWorkerDb.after_fork}) raised in a mutant fork (2.0). Its one writer
+    # is `DaemonServer#run_mutant` in the child; its one reader is
+    # `DaemonServer#run_mutant` in the parent, which turns the `error` verdict
+    # into `worker_db_failed`, so the client ends the run (exit 3). A marker,
+    # not an exit status: code under test can call `exit!(3)` too.
+    WORKER_DB_FAILED = "worker database setup failed: "
+
     # Fixed text when `--matrix` ends early after a serial database error (KTD5).
     MATRIX_EARLY_END =
       "a test failed with a database error, then the child ended before the suite finished"

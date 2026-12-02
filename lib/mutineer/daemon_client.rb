@@ -149,6 +149,8 @@ module Mutineer
     #   `<db>-<worker>` for isolation. Defaults to 0 (serial).
     # @return [String] one of survived/killed/error/timeout. An `"error"`
     #   reply's cause is in {#last_cause}.
+    # @raise [Mutineer::DaemonBootError] when the reply is `worker_db_failed`:
+    #   the worker database setup raised in the mutant fork, so the run ends.
     def request(id:, payload:, tests:, timeout:, worker: 0)
       @last_cause = nil
       # A write that fails reads no reply, so a stale flag must not name it a hang.
@@ -171,6 +173,9 @@ module Mutineer
           nil
         end
       if reply && reply["id"] == id
+        # The worker database could not be set up: the run is not trustworthy.
+        raise DaemonBootError, reply["details"].to_s if reply["verdict"] == "worker_db_failed"
+
         @last_cause = with_load_env_hint(reply["details"]) if reply["verdict"] == "error"
         return reply["verdict"]
       end

@@ -60,10 +60,13 @@ module Mutineer
   #               "hook_def":{"line":12,"name":"total","singleton":false}, #297)
   #              (a reload run adds "callback_growth_log":"/tmp/...", the file
   #               the child appends a class whose callback count grew to, #479)
-  #   verdict  : {"id":N,"verdict":"survived"|"killed"|"error"|"timeout"}
+  #   verdict  : {"id":N,"verdict":"survived"|"killed"|"error"|"timeout"|"worker_db_failed"}
   #              (an "error" adds "details" when the child sent a cause line:
   #               a raise → "Class: message" (#388); an in-test database error →
   #               "a test failed with a database error: Class: message" (#417))
+  #              ("worker_db_failed": the worker database setup raised in a
+  #               mutant fork, before any test; "details" starts with
+  #               ChildCause::WORKER_DB_FAILED. The client ends the run, exit 3)
   #   quit in  : {"cmd":"quit"}
   #
   # Worker isolation: when the app is Rails, each fork is routed to its own
@@ -452,16 +455,23 @@ module Mutineer
           # and silence the child's stdout so test output stays out of the diagnostics.
           Process.setpgid(0, 0) rescue nil # rubocop:disable Style/RescueModifier
           OrphanGuard.start(daemon)
+          setup_failed = false
           code =
             begin
               ChildStdout.silence
               ChildCoverage.allow_start
               close_protocol
               # Route THIS fork at its own worker database before any test loads.
-              # A routing failure raises here and is scored `error`, never a false verdict.
-              # SQLite databases in shared_databases keep the base file.
-              @worker_db&.after_fork(worker, first_use ? @schema_path : nil,
-                                     seed: first_use, shared: Array(@shared_databases))
+              # A routing failure raises here and ends the run (worker_db_failed,
+              # exit 3), never a false verdict. SQLite databases in
+              # shared_databases keep the base file.
+              begin
+                @worker_db&.after_fork(worker, first_use ? @schema_path : nil,
+                                       seed: first_use, shared: Array(@shared_databases))
+              rescue Exception # rubocop:disable Lint/RescueException
+                setup_failed = true
+                raise
+              end
               apply_payload(req["payload"])
               # A reload can run the probed expression while the file loads.
               # Drop that write before tests, matching the in-process child (#345).
@@ -481,7 +491,11 @@ module Mutineer
               result
             rescue Exception => e # rubocop:disable Lint/RescueException
               @errio.puts("[daemon-child] #{describe_error(e)}")
-              ChildCause.write(cause_wr, e, child)
+              if setup_failed
+                ChildCause.write_text("#{ChildCause::WORKER_DB_FAILED}#{ChildCause.line(e)}")
+              else
+                ChildCause.write(cause_wr, e, child)
+              end
               2
             ensure
               ChildCause.disarm!
@@ -505,6 +519,8 @@ module Mutineer
         reply = { "id" => req["id"], "verdict" => verdict }
         cause = verdict == "error" && ChildCause.read(cause_rd)
         reply["details"] = cause if cause
+        # The marker, not the exit status, says the setup failed (KTD5).
+        reply["verdict"] = "worker_db_failed" if cause && cause.start_with?(ChildCause::WORKER_DB_FAILED)
         reply
       ensure
         cause_rd&.close

@@ -189,4 +189,18 @@ class ChildCauseTest < Minitest::Test
   ensure
     ENV["DATABASE_URL"] = saved
   end
+
+  # #244 U5: the worker database marker survives the write and read, so the
+  # parent can tell a setup failure from an error raised by a test.
+  def test_marker_line_round_trips
+    rd, wr = IO.pipe
+    Mutineer::ChildCause.arm!(wr, Process.pid)
+    Mutineer::ChildCause.write_text("#{Mutineer::ChildCause::WORKER_DB_FAILED}RuntimeError: no slot")
+    wr.close
+    assert_equal "worker database setup failed: RuntimeError: no slot", Mutineer::ChildCause.read(rd)
+  ensure
+    Mutineer::ChildCause.disarm!
+    rd&.close
+    wr&.close unless wr&.closed?
+  end
 end

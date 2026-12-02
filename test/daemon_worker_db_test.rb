@@ -5,6 +5,7 @@ require_relative "run_lock_helpers"
 require "mutineer/daemon_client"
 require "mutineer/cli"
 require "mutineer/runner"
+require "mutineer/rails_worker_db"
 require "json"
 require "open3"
 require "stringio"
@@ -681,6 +682,38 @@ class DaemonWorkerDbTest < Minitest::Test
         assert_equal "killed", verdict(client, id: 20 + w, code: mutant, worker: w),
                      "arithmetic mutant is killed on worker #{w}'s DB"
       end
+    end
+  end
+
+  # 2.0 (#244 U5): a worker database that cannot be set up in a mutant fork
+  # ends the run. A directory at slot 1's worker file makes the copy fail:
+  # the reply is `worker_db_failed`, so the client raises DaemonBootError (exit
+  # 3), and the cause line starts with the marker. Slot 0 still works.
+  def test_a_worker_database_that_fails_in_a_mutant_fork_ends_the_run
+    skip "SQLite worker files run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+    blocker = Mutineer::RailsWorkerDb.worker_database_path(SQLITE_BASE, 1)
+    FileUtils.rm_f(blocker)
+    Dir.mkdir(blocker)
+    original = File.read(ORDER)
+    with_client(errio: StringIO.new) do |client|
+      assert_equal "survived", verdict(client, id: 40, code: original, worker: 0)
+      err = assert_raises(Mutineer::DaemonBootError) { verdict(client, id: 41, code: original, worker: 1) }
+      assert err.message.start_with?(Mutineer::ChildCause::WORKER_DB_FAILED), err.message
+      assert_includes err.message, "test-1.sqlite3"
+    end
+  ensure
+    Dir.rmdir(blocker) if blocker && File.directory?(blocker)
+  end
+
+  # KTD5: the signal is the marker, never the exit status. Code under test can
+  # call `exit!(3)`; that is one errored mutant, and the run goes on.
+  def test_exit_status_three_from_code_under_test_is_one_errored_mutant
+    original = File.read(ORDER)
+    exits = original.sub("quantity * unit_price_cents", "exit!(3)")
+    refute_equal original, exits, "the substitution must actually change the source"
+    with_client(errio: StringIO.new) do |client|
+      assert_equal "error", verdict(client, id: 50, code: exits, worker: 0)
+      assert_equal "survived", verdict(client, id: 51, code: original, worker: 0)
     end
   end
 
