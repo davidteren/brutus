@@ -16,6 +16,25 @@ class MacroRemovalTest < Minitest::Test
     Mutineer::Project.discover([path], macros: true).select(&:macro?)
   end
 
+  # Rails raises at load when accepts_nested_attributes_for names an
+  # association that is gone, so that removal is declined (#397).
+  def test_declines_an_association_that_nested_attributes_names
+    source = <<~RUBY
+      class Order
+        has_many :line_items
+        has_many :notes
+        accepts_nested_attributes_for :line_items
+      end
+    RUBY
+    with_source(source) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "has_many(:line_items)" => [0, 1], "has_many(:notes)" => [1, 0] }, found)
+    end
+  end
+
   def test_removes_each_listed_macro
     source = <<~RUBY
       class Card
