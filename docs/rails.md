@@ -170,11 +170,11 @@ Details: [Rails parallel tests, Spring, Bootsnap, and Redis](https://github.com/
 
 ## Daemon
 
-`--daemon` gives each worker its own test database.
+A Minitest `--rails` run uses the daemon by default. It gives each worker its own test database.
 It works with Minitest on a SQLite file, PostgreSQL, or MySQL 8 (`mysql2` or `trilogy`).
 MariaDB and MySQL 9 or later are not tested: `--daemon` prints a warning and runs.
 If Mutineer cannot read the server version, it prints a warning and runs.
-On MySQL older than 8.0 (such as 5.7), `--daemon` stops the run before it copies any database.
+On MySQL older than 8.0 (such as 5.7), the default daemon prints one warning and runs in-process with one worker; a written `--daemon` stops the run before it copies any database.
 Pass `--no-daemon` (or set `daemon: false`) there.
 On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file database in `config/database.yml`, except those shared through `shared_databases`. So an app whose test databases are all SQLite files runs in parallel.
 A shared database and all other names for its file use the base file, unless it is the primary file. Every name for the primary file uses the worker copy, even if an alias is listed in `shared_databases`.
@@ -185,7 +185,6 @@ Transactional tests open a connection to every database with a test pool, so che
 On a SQLite primary, a SQLite connection to a file that is not a plain file in `config/database.yml` (an inline hash, or a `file:` name) stops the run when the app registers it at boot. A SQLite file config with a custom config class (no `_database=`) also stops the run. When a test opens such an inline or `file:` connection and it is still registered when the tests end, the mutant scores `error`, also with one worker.
 Any other connection that is not in `config/database.yml`, or a second class on the primary database (except on a SQLite primary with Rails 7.1 or later, where that class follows the worker copy), gives one worker when the app registers it at boot. When a test first opens it in a parallel run, the mutants whose tests open it score `error`.
 See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database).
-On another adapter, `--daemon` stops the run with an error before it scores any mutant.
+On another adapter, the default daemon runs in-process with one warning, and a written `--daemon` stops the run with an error before it scores any mutant.
 The [support matrix](https://github.com/davidteren/mutineer#is-it-production-ready) lists each case.
-Leave `daemon` commented in `.mutineer.yml` until that matrix says your app fits.
-Run without the daemon to stay serial on other adapters.
+When that matrix says your app does not fit, set `daemon: false` in `.mutineer.yml` (the `init --rails` template has the line) to stay in-process and serial.

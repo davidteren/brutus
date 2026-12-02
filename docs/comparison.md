@@ -51,9 +51,9 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 | Cost | MIT, free for every use; mutant charges private or commercial apps |
 | Dependencies | No runtime gems |
 | GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors or an incomplete run. A full scan (`since: none`) also fails on score drops |
-| Rails isolation | With `--daemon` (Minitest), each parallel worker gets its own test database, including MySQL 8 |
+| Rails isolation | Minitest `--rails` uses the daemon by default: each parallel worker gets its own test database, including MySQL 8 |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |
-| RSpec | No `--daemon`; Rails runs are serial |
+| RSpec | No daemon; Rails runs are in-process and serial |
 | Mutant's strengths | Most mature tool; supports more frameworks |
 
 ## Does Mutineer fit my app?
@@ -65,12 +65,12 @@ Check whether the Mutineer gem (https://github.com/davidteren/mutineer) suits th
 
 1. Ruby: read .ruby-version, Gemfile and Gemfile.lock. Mutineer needs Ruby 3.4 or later. On an older Ruby it can still run with --test-command, but serially and with no coverage narrowing.
 2. OS for CI and development: Linux or macOS is required (it forks). Windows is not supported.
-3. Test framework: Minitest or RSpec. Inspect the test files and Gemfile; paths such as test/**/*_test.rb, test/**/test_*.rb and spec/**/*_spec.rb are examples. Both work. With RSpec: no --daemon, so Rails runs are serial. A spec whose first failure is an Active Record connection or lock error scores errored, on the same classes as Minitest.
+3. Test framework: Minitest or RSpec. Inspect the test files and Gemfile; paths such as test/**/*_test.rb, test/**/test_*.rb and spec/**/*_spec.rb are examples. Both work. With RSpec: no daemon, so Rails runs are serial. A spec whose first failure is an Active Record connection or lock error scores errored, on the same classes as Minitest.
 4. Rails: is it a Rails app (config/application.rb)? Note the Rails version. If config/database.yml has several databases, note that an app with more than one database runs one worker, unless its test databases are all SQLite files (Rails 7.1 or later), or shared_databases in .mutineer.yml lists each database the tests never use (Rails 7.1 or later).
 5. Test database adapter (config/database.yml, test env):
-   - sqlite3 with a file path, postgresql, or mysql2/trilogy on MySQL 8.0: parallel runs work with --daemon (Minitest only).
-   - sqlite3 :memory:: serial only.
-   - MySQL older than 8.0: --daemon refuses to run.
+   - sqlite3 with a file path, postgresql, or mysql2/trilogy on MySQL 8.0: parallel runs work on the daemon, the default for Minitest --rails.
+   - sqlite3 :memory:: serial only (the default daemon falls back in-process with a warning).
+   - MySQL older than 8.0: the default daemon falls back in-process; a written --daemon refuses to run.
    - MariaDB or MySQL 9+: not tested; runs with a warning.
    - Any other adapter: --daemon is not supported.
 6. Suite shape: does the full suite pass now? Mutineer stops if the unchanged code fails a test. Note slow tests; default limits are 10 s per mutant and 120 s for coverage capture (--timeout, --capture-timeout). Do test files mirror source paths (app/models/x.rb -> test/models/x_test.rb or spec/models/x_spec.rb, or packs/p/app/models/x.rb -> packs/p/test/models/x_test.rb)? Then --test can be left out. Note tests that commit rows outside a transaction; under --daemon those rows stay in that worker's database.

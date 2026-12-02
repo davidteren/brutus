@@ -15,11 +15,11 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
-| `--jobs N` | Parallel workers | One per CPU; `1` under `--rails` without `--daemon`, `--test-command`, or `--fail-fast` |
-| `--rails` | Boot `config/environment` once; reconnect Active Record per fork | Off |
+| `--jobs N` | Parallel workers | One per CPU; `1` under `--test-command`, `--fail-fast`, or an in-process `--rails` run |
+| `--rails` | Boot `config/environment` once; reconnect Active Record per fork. Minitest uses the daemon; `--no-daemon`, RSpec, `--matrix` and `--coverage-from` stay in-process with one worker | Off |
 | `--boot FILE` | Require this file once before the sources, then fork. An app entry point, or a gem's `lib/<name>.rb` | None |
-| `--[no-]daemon` | Boot once; separate worker test databases. Minitest only; requires `--rails` or `--boot` | Off |
-| `--strategy reload\|redefine` | Reload file or redefine mutated method | `reload`; `redefine` under `--rails` without `--daemon` |
+| `--[no-]daemon` | Boot once; separate worker test databases. Minitest only; requires `--rails` or `--boot`. A default daemon that cannot set up worker databases falls back in-process with one warning; a written `--daemon` exits 3 | On for Minitest `--rails`, else off |
+| `--strategy reload\|redefine` | Reload file or redefine mutated method. A written `redefine` keeps a `--rails` run in-process | `reload`; `redefine` on an in-process `--rails` run |
 | `--test-command CMD` | Run tests in another Ruby subprocess; include `%{files}` as a word of its own (`--files=%{files}` exits 2). Forces one worker and sets `PARALLEL_WORKERS=1`; a wrapper can reset it. Run the tests in a fixed order: for Minitest, put `SEED=1` before the `mutineer` command (not inside `CMD`); for RSpec, add `--order defined` to `CMD` and keep `--order rand` out of `SPEC_OPTS` | None |
 | `--timeout SECONDS` | Per-mutant limit, in-process | `10` |
 | `--capture-timeout SECONDS` | In-process and `--daemon` coverage capture and clean-run limit; `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times the summed capture time of its files, rounded up | `120` |
@@ -96,7 +96,7 @@ Pass sources as positional arguments and tests with `--test`.
 |-----|-------------------|
 | `operators` | Operator name or list; defaults to Tier-1 |
 | `threshold` | 0 to 100; 0 disables the score gate |
-| `jobs` | Positive integer; defaults to CPU count. `test_command`, `fail_fast`, or `--rails` without `--daemon` forces 1 |
+| `jobs` | Positive integer; defaults to CPU count. `test_command`, `fail_fast`, or an in-process `--rails` run forces 1 |
 | `only` | Fully-qualified subject, such as `Calculator#add` |
 | `require` | Extra file path or list. These files load after the boot file, or after the sources when no boot file is set, so a source cannot use them while it loads. `--test-command` does not load them |
 | `boot` | File to require once before the sources. An app entry point, or a gem's entry file (`lib/<name>.rb`) |
@@ -110,7 +110,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `baseline` | Prior JSON report path |
 | `fail_fast` | Boolean; stops scheduling after first survivor |
 | `test_command` | External Ruby test command containing `%{files}` as a word of its own; see [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34) |
-| `daemon` | Boolean; persistent app daemon with separate worker databases |
+| `daemon` | Boolean; persistent app daemon with separate worker databases. On by default for Minitest `--rails`; `false` keeps the run in-process |
 | `timeout` | Positive integer; seconds per mutant (default 10) |
 | `capture_timeout` | Positive integer; coverage capture and clean-run seconds (default 120); `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times its files' summed capture time, rounded up |
 | `cache_dir` | Coverage cache directory (default `.mutineer`) |
@@ -181,7 +181,7 @@ Mutineer captures coverage for each test file in the run and checks it clean, al
 A run of one mapped source loads every test of its entries.
 `--test-command` runs every test in the run for every mutant.
 A mutant that many test files cover can pass the time limit for one mutant.
-The in-process limit is 10 seconds by default; `--daemon` uses a separate 60-second default, and `--daemon` and `--test-command` ignore `--timeout`.
+The in-process limit is 10 seconds by default; the daemon uses its own limit of 60 seconds for each mutant, and the daemon and `--test-command` ignore `--timeout` (a written value warns). No setting changes the daemon limit yet ([#639](https://github.com/davidteren/mutineer/issues/639)).
 Quote a pattern that starts with `*`.
 Quote a pattern with braces inside a `[...]` list.
 `--test` replaces pairing and the map.

@@ -33,7 +33,7 @@ RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --test 'test
 | `--boot FILE` | Boots another entry point. |
 | Tests | A real run in boot mode requires a conventionally found test, a matching `tests:` map entry, or `--test`. A dry run needs no `--test`, with or without `--rails` or `--boot`, and its human listing counts mutants in sources with no paired test (`--format json` omits that count). Mutants run only tests covering their line. |
 | Coverage | Captured in a fork of the booted app, then cached. |
-| Default strategy | `redefine` without `--daemon`; `reload` with `--daemon`. |
+| Default strategy | `reload` for a Minitest run, which uses the daemon. `redefine` for an in-process run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`), unless `--strategy` is written. |
 | `redefine` | Reloads the mutated method and each directly enclosing method, not the whole file. |
 | Methods nested in blocks | A method inside a block such as `define_method` can falsely survive. Use `--strategy reload`. |
 
@@ -126,14 +126,26 @@ Bootsnap.setup(
 
 ### Faster, parallel-safe Rails (the `--daemon` backend)
 
-`--rails` runs mutants serially because parallel workers would share a test database and overwrite fixtures.
-`--daemon` boots once in a persistent helper, forks per mutant, and gives each worker its own database.
-Parallel verdicts are proven identical to serial verdicts.
+A Minitest `--rails` run uses the daemon by default (2.0): it boots once in a persistent helper, forks per mutant,
+and gives each worker its own database, with the `reload` strategy and one worker per CPU.
+CI compares each mutant's verdict by id between `--jobs 8` and `--jobs 1` on SQLite, PostgreSQL 16 and MySQL 8.
+An in-process run cannot run in parallel: its workers would share a test database and overwrite fixtures.
+So `--no-daemon` (or `daemon: false`), RSpec, `--matrix` and `--coverage-from` runs are in-process and serial,
+and use `redefine` unless `--strategy` is written. A written `--strategy redefine` also keeps the run in-process.
+
+When the default daemon cannot set up worker databases, because Mutineer refuses the database on purpose (SQLite in
+memory, an adapter it cannot copy, MySQL older than 8.0, a PostgreSQL role without CREATEDB, a lost connection, or a
+template database that another session uses), the run prints one warning and runs again in-process, with one worker:
+the in-process fallback. The app then boots two times ([#637](https://github.com/davidteren/mutineer/issues/637)).
+A written `--daemon` exits 3 for the same failure. A held run lock never falls back (see "Concurrent runs"), and any
+other daemon failure exits 3 and names `--no-daemon`. The JSON report says which path ran (`summary.backend` and
+`summary.strategy`). Some verdicts differ between `redefine` and `reload`, so a score can change between the two paths
+([#284](https://github.com/davidteren/mutineer/issues/284)).
 
 ```sh
 RAILS_ENV=test bundle exec mutineer run \
   app/models/order.rb --test test/models/order_test.rb \
-  --rails --daemon --jobs 4
+  --rails --jobs 4
 ```
 
 | Feature | Behaviour |
@@ -169,7 +181,7 @@ Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minite
 | MySQL 8 | Creates `<base>-mutineer-<N>`, shortened to fit 64 bytes. Loads `schema.rb` or `structure.sql`, then copies rows before workers start. |
 | MySQL recovery | Does not recopy after an error or timeout. The exception is a run whose first daemon did not boot: when its one worker daemon respawns, it copies again. Databases remain after the run; the next run drops and rebuilds them. |
 | MySQL cleanup | Run ``DROP DATABASE `myapp_test-mutineer-0`;``. MySQL requires backticks around the name. |
-| `:memory:` | Not supported by `--daemon`. The first mutant fork cannot route to a copy, so the run stops with exit 3 (2.0). |
+| `:memory:` | Not supported by the daemon. A SQLite primary in memory, blank, or a memory URI is refused before coverage: the default daemon takes the in-process fallback, and a written `--daemon` exits 3. |
 | Concurrent runs | A second `--rails --daemon` run on the same test database stops with `another Mutineer run is using <base>`. This covers PostgreSQL, MySQL, and file-backed SQLite databases, including a `file:` URI that names a disk file (a `--rails --daemon` run on a `file:` primary stops before the lock, #626). A memory URI takes no lock. On a SQLite primary with Rails 7.1 or later, the lock also covers every other SQLite file database of the test environment, also one in `shared_databases` (#626): each file gets a `<file>-mutineer.lock` beside it, and a run that uses one of them stops with `another Mutineer run is using <file>`. A one-worker run keeps its first daemon, and that daemon's lock, until the run ends, unless that daemon dies (see "First daemon dies mid-run" below). When the first daemon fails to boot with an error, the run's one worker daemon takes the lock itself, and the run copies its worker database as a normal run does. Such a run prints `daemon coverage map unavailable` first. When another run holds the lock, it stops with `mutineer: daemon failed to boot under the app bundle: Mutineer::RailsWorkerDb::RunLocked: another Mutineer run is using <base>` and exit 3. A boot timeout of the first daemon stops the run instead, with no fallback. A `--boot` run without `--rails` routes no database and takes no lock. |
 
 The run lock does not cover every case. Each limit below is tracked in #416.
@@ -178,7 +190,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 
 | Run lock limit | Detail |
 | --- | --- |
-| Runs without `--daemon` | A `--rails` run without `--daemon`, and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
+| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`, the in-process fallback), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
 | Boot file and `--require` files | A run takes its lock after its boot file and its `--require` files have loaded. A second run can write the test database in those files before it stops. |
 | First daemon dies mid-run | If the first daemon of a one-worker run dies after it has booted, the run does not replace it. The worker daemon still holds its shared lock, but while that worker respawns no process holds the lock. |
 | Parallel worker respawn | A parallel run holds no lock while all of its worker daemons are down at the same moment, until one of them has booted again. |
@@ -194,8 +206,8 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 | `structure.sql` | Requires the `mysql` client on `PATH`. |
 | Worker limit | At most 256 workers. |
 | MySQL older than 8.0, including 5.7 | Unsupported. Stops before copying with `could not provision <base>: MySQL <version> is not supported`. |
-| Older MySQL fallback | Use `--no-daemon` or `daemon: false`. The run is serial. |
-| MariaDB or MySQL 9 or later | Untested. Prints a warning and runs. |
+| Older MySQL fallback | The default daemon takes the in-process fallback by itself, with one warning. With a written `--daemon`, use `--no-daemon` or `daemon: false`. The run is serial. |
+| MariaDB or MySQL 9 or later | Untested. Prints a warning and runs, also on the default daemon. |
 | Unreadable server version | Prints a warning and runs. |
 
 #### Extra load paths
@@ -429,4 +441,4 @@ A verdict that can be wrong is marked.
 
 Each `error` verdict leaves the score's denominator, so the score stays honest, but real kills can drop out of it.
 
-For Ruby ≥ 3.4 with Minitest and a supported database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. RSpec and other serial-only setups use `--rails` without `--daemon`.
+For Ruby ≥ 3.4 with Minitest and a supported database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. RSpec and other serial-only setups stay in-process under `--rails`.

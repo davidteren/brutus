@@ -201,8 +201,8 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `operators` | `""` | Comma-separated operators; empty uses Tier-1 (default set) |
 | `framework` | `""` | `minitest` or `rspec`; empty auto-detects |
 | `strategy` | `""` | `reload` or `redefine` |
-| `jobs` | `""` | Parallel workers; empty uses CPU count. `rails` without `--daemon`, `--fail-fast` and `--test-command` force one worker |
-| `rails` | `"false"` | Boot `config/environment` |
+| `jobs` | `""` | Parallel workers; empty uses CPU count. `--test-command`, `--fail-fast`, or an in-process `rails` run forces one worker |
+| `rails` | `"false"` | Boot `config/environment`. Minitest uses the daemon; `--no-daemon` in `extra-args` keeps the run in-process |
 | `format` | `"json"` | `human`, `json`, or `html`; JSON enables summaries and annotations |
 | `output` | `""` | Report path; cannot be the baseline file |
 | `extra-args` | `""` | Appended flags, such as `--daemon` |
