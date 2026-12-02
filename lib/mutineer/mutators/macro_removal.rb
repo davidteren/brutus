@@ -51,11 +51,21 @@ module Mutineer
         siblings(node).any? do |other|
           next false unless other.is_a?(Prism::CallNode) && other.receiver.nil? && needers.include?(other.name)
 
-          # skip_callback :save, :before, :name: the event and the kind come first.
           args = other.arguments&.arguments || []
-          args = args.drop(2) if other.name == :skip_callback
+          args = callback_names_of_skip(args) if other.name == :skip_callback
           args.any? { |arg| arg.is_a?(Prism::SymbolNode) && names.include?(arg.value) }
         end
+      end
+
+      # The arguments of `skip_callback` after its event and its optional kind:
+      # `skip_callback :save, :before, :name` and `skip_callback :save, :name`.
+      #
+      # @param args [Array<Prism::Node>] the call's arguments.
+      # @return [Array<Prism::Node>]
+      def callback_names_of_skip(args)
+        rest = args.drop(1)
+        kind = rest.first
+        kind.is_a?(Prism::SymbolNode) && %w[before after around].include?(kind.value) ? rest.drop(1) : rest
       end
 
       # The statements of the body that holds the call, the call included.

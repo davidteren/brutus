@@ -50,7 +50,9 @@ class MacroRemovalTest < Minitest::Test
       class Card
         before_save :normalize
         after_save :save
+        before_save :trim
         skip_callback :save, :before, :normalize, if: :imported?
+        skip_callback :save, :trim
       end
     RUBY
     with_source(model) do |path, text|
@@ -58,7 +60,8 @@ class MacroRemovalTest < Minitest::Test
         operator = Mutineer::Mutators::MacroRemoval.new
         [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
       end
-      assert_equal({ "before_save(:normalize)" => [0, 1], "after_save(:save)" => [1, 0] }, found)
+      assert_equal({ "before_save(:normalize)" => [0, 1], "after_save(:save)" => [1, 0],
+                     "before_save(:trim)" => [0, 1] }, found)
     end
     with_source(source) do |path, text|
       found = macro_subjects(path).to_h do |subject|
