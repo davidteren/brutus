@@ -165,7 +165,8 @@ module Mutineer
       while (entry = nodes.pop)
         node, stored = entry
         # Names count everywhere: a read in any body can hand the lambda on.
-        named[node.name] += 1 if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+        # `F ||= x`, `F &&= x` and `F += x` read `F` too, with no read node.
+        named[node.name] += 1 if NAME_READ_NODES.any? { |type| node.is_a?(type) }
         unless stored
           return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
           return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
@@ -183,6 +184,10 @@ module Mutineer
 
       stores.flat_map { |store| or_writes(store.value) }
     end
+
+    # The nodes that read a constant by its name ({deferred_or_writes}).
+    NAME_READ_NODES = [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::ConstantOrWriteNode,
+                       Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode].freeze
 
     # The calls a file may make outside its stored lambdas and still have
     # their `||=` placed ({deferred_or_writes}). None of them calls a method
