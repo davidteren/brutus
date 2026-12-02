@@ -715,8 +715,38 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, ".mutineer.yml"), "operators: [bogus]\n")
       out, err, status = mutineer("run", "calculator.rb", "--dry-run", "--operators", "arithmetic", chdir: proj)
       assert_equal 0, status.exitstatus, err
-      assert_includes err, "unknown operator"
+      assert_equal 1, err.scan('unknown operator "bogus"').size, err
+      assert_includes err, "not used: --operators replaces this list"
       assert_match(/arithmetic: [1-9]/, out)
+    end
+  end
+
+  # 2.0 strict config: each mistake in .mutineer.yml exits 2 before the run.
+  def test_unknown_config_key_exits_two
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "threshhold: 80\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_equal "", out
+      assert_includes err, 'mutineer: .mutineer.yml: unknown config key "threshhold" (did you mean "threshold"?)'
+    end
+  end
+
+  def test_unknown_operator_in_the_config_file_exits_two
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "operators: [arithmetic, comparsion]\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, 'mutineer: .mutineer.yml: unknown operator "comparsion" (did you mean "comparison"?)'
+    end
+  end
+
+  def test_unknown_ignore_mapping_key_exits_two
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - id: 0123456789ab\n    reasn: typo\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, 'mutineer: ignore entry 1 in .mutineer.yml has unknown key "reasn" (did you mean "reason"?)'
     end
   end
 

@@ -57,37 +57,45 @@ class ConfigTest < Minitest::Test
     end
   end
 
-  def test_from_file_warns_on_unknown_key_and_drops_it
+  def test_from_file_rejects_an_unknown_key
     with_config("operatros: [arithmetic]\n") do |path| # typo
-      _, err = capture_io { @hash = Config.from_file(path) }
-      assert_includes err, "unknown config key"
-      assert_empty @hash
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_match(/\A\.mutineer\.yml: unknown config key "operatros"/, err.message)
     end
   end
 
-  def test_unknown_key_warning_suggests_a_close_key_and_names_2_0
+  def test_unknown_key_error_suggests_a_close_key
     with_config("threshhold: 80\n") do |path|
-      _, err = capture_io { Config.from_file(path) }
-      assert_includes err, 'did you mean "threshold"?'
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_includes err.message, 'did you mean "threshold"?'
+      assert_includes err.message, "(known: operators,"
     end
   end
 
-  def test_unknown_operator_warning_suggests_a_close_name_and_names_2_0
+  def test_unknown_operator_error_suggests_a_close_name
     with_config("operators: [comparsion, arithmetic]\n") do |path|
-      _, err = capture_io { @hash = Config.from_file(path) }
-      assert_includes err, 'did you mean "comparison"?'
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      assert_equal ["arithmetic"], @hash[:operators]
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_includes err.message, '.mutineer.yml: unknown operator "comparsion" (did you mean "comparison"?)'
     end
   end
 
   def test_unknown_operator_with_no_close_name_gets_no_hint
     with_config("operators: [zzzzzz, arithmetic]\n") do |path|
-      _, err = capture_io { Config.from_file(path) }
-      assert_includes err, "unknown operator"
-      refute_includes err, "did you mean"
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_includes err.message, "unknown operator"
+      refute_includes err.message, "did you mean"
     end
+  end
+
+  # 1.x warned and ignored the whole file. 2.0 refuses it: the run would use none of it.
+  def test_from_file_rejects_a_file_that_is_not_a_mapping
+    ["- arithmetic\n", "just text\n"].each do |yaml|
+      with_config(yaml) do |path|
+        err = assert_raises(Mutineer::ConfigError, yaml) { Config.from_file(path) }
+        assert_equal ".mutineer.yml: expected a YAML mapping of keys to values", err.message
+      end
+    end
+    with_config("") { |path| assert_equal({}, Config.from_file(path)) }
   end
 
   def test_from_file_rejects_non_numeric_threshold
@@ -429,11 +437,10 @@ class ConfigTest < Minitest::Test
     end
   end
 
-  def test_from_file_warns_on_unknown_operator_and_drops_it
+  def test_from_file_rejects_an_unknown_operator_among_known_ones
     with_config("operators: [arithmetic, bogus]\n") do |path|
-      _, err = capture_io { @hash = Config.from_file(path) }
-      assert_includes err, "unknown operator"
-      assert_equal ["arithmetic"], @hash[:operators]
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_match(/\A\.mutineer\.yml: unknown operator "bogus"/, err.message)
     end
   end
 
@@ -466,22 +473,18 @@ class ConfigTest < Minitest::Test
     assert_equal ["a.rb"], Config.parse(:require_paths, "a.rb")
   end
 
-  # Every name unknown: the warning still names the typo, then the file is
-  # an error so the empty list cannot exit 0.
+  # Every name unknown: the first unknown name is the error.
   def test_from_file_rejects_operators_that_are_all_unknown
     with_config("operators: [bogus]\n") do |path|
-      err = nil
-      _, stderr = capture_io do
-        err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
-      end
-      assert_includes stderr, "unknown operator"
-      assert_equal ".mutineer.yml: operators must name at least one known operator", err.message
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_match(/\A\.mutineer\.yml: unknown operator "bogus"/, err.message)
     end
   end
 
   # --operators replaces the file list. A blank or unknown file list must not
-  # raise before that replacement. Called alone, the file still raises.
-  def test_from_file_defers_a_blank_or_unknown_list_for_the_cli
+  # raise before that replacement; an unknown name warns that it is not used.
+  # Called alone, the file still raises.
+  def test_deferred_operators_drop_unknown_names
     with_config("operators: []\n") do |path|
       hash = Config.from_file(path, defer_operators: true)
       cfg = Config.resolve({ operators: ["arithmetic"] }, hash)
@@ -490,7 +493,8 @@ class ConfigTest < Minitest::Test
     with_config("operators: [bogus]\n") do |path|
       hash = nil
       _, stderr = capture_io { hash = Config.from_file(path, defer_operators: true) }
-      assert_includes stderr, "unknown operator"
+      assert_includes stderr, 'unknown operator "bogus" in .mutineer.yml'
+      assert_includes stderr, "not used: --operators replaces this list"
       cfg = Config.resolve({ operators: ["arithmetic"] }, hash)
       assert_equal ["arithmetic"], cfg.operators
     end
@@ -589,22 +593,39 @@ class ConfigTest < Minitest::Test
     end
   end
 
-  # A mapping with no id, and one with an unknown key, each warn and are dropped.
-  def test_ignore_mapping_without_id_or_with_an_unknown_key_warns
-    yaml = <<~YAML
-      ignore:
-        - reason: missing
-        - id: abc123def456
-          reasn: typo
-    YAML
-    with_config(yaml) do |path|
-      _out, err = capture_io { @hash = Config.from_file(path) }
-      assert_includes err, "ignore entry 1"
-      assert_includes err, "ignore entry 2"
-      assert_includes err, "unknown key \"reasn\""
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      assert_equal [], @hash[:ignore]
-      assert_equal({}, @hash[:ignore_reasons])
+  # Each bad ignore: form is a config error (2.0), one test per raise site.
+  def test_ignore_mapping_without_an_id_is_an_error
+    with_config("ignore:\n  - reason: missing\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal "ignore entry 1 in .mutineer.yml has no id", err.message
+    end
+  end
+
+  def test_ignore_mapping_unknown_key_is_an_error
+    with_config("ignore:\n  - id: abc123def456\n    reasn: typo\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal 'ignore entry 1 in .mutineer.yml has unknown key "reasn" (did you mean "reason"?)', err.message
+    end
+  end
+
+  def test_ignore_that_is_not_a_list_is_an_error
+    with_config("ignore: 1.5\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal "ignore in .mutineer.yml must be a list", err.message
+    end
+  end
+
+  def test_ignore_entry_that_is_not_an_id_or_a_mapping_is_an_error
+    with_config("ignore:\n  - abc123def456\n  - [nested]\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal "ignore entry 2 in .mutineer.yml is not an id or a mapping", err.message
+    end
+  end
+
+  def test_ignore_mapping_reason_that_is_not_text_is_an_error
+    with_config("ignore:\n  - id: abc123def456\n    reason: 42\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal "ignore entry 1 in .mutineer.yml reason must be text", err.message
     end
   end
 
