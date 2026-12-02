@@ -622,9 +622,24 @@ class DaemonBackendContractTest < Minitest::Test
   # daemon gets the request, as for any placeable mutant.
   def test_a_def_in_an_or_constant_in_a_stored_lambda_reaches_the_daemon
     path = File.expand_path("fixtures/lambda_or_builder.rb", __dir__)
+    source = File.binread(path)
     subject = Mutineer::Project.discover([path], only: "LambdaOrPoint#value").first
     refute subject.not_reloaded
-    refute subject.unplaceable?("reload")
+    mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
+    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+    client = Object.new
+    def client.start = self
+    def client.quit = nil
+    def client.requests = (@requests ||= [])
+    def client.request(**kwargs)
+      requests << kwargs
+      "killed"
+    end
+    results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+      Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+    end
+    assert_equal %i[killed], results.map(&:status)
+    assert_equal 1, client.requests.size, "the mutant reached the daemon"
   end
 
   # #187: the daemon's map ships the lines that ran at boot, and a survivor on

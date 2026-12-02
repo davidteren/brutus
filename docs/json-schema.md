@@ -270,7 +270,8 @@ that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= St
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
 `private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
-boot code is not seen. Names match by their last part, so `defined?(A::Cell)` matches a write of
+boot code is not seen: that call sets the constant first, the mutant load then skips the `||=`, and a
+mutant there can score a false `survived`. Use `--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 `else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
