@@ -1,0 +1,21 @@
+lib/mutineer/pairing.rb
+  s_86a462b1b4a1b2::t_b38e0d61881cb0 260-262
+test/pairing_test.rb
+  s_86a462b1b4a1b2::t_67830729c5476e 387-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c991c39c10fa4d97007f7c426cc2fb9c6340541a",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
