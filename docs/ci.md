@@ -193,7 +193,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | Input | Default | What it does |
 |-------|---------|--------------|
 | `sources` | required | Space-separated files or directories |
-| `test` | `""` | Test files or directories. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory also needs mutineer 1.9.0 or later |
+| `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory or a glob also needs mutineer 1.9.0 or later. The CLI expands a glob, so `**` matches every directory level |
 | `since` | `""` | Git ref; PR base on `pull_request`; `none` scans all |
 | `threshold` | `""` | Fail below this score |
 | `baseline` | `""` | Saved `--format json` report. With a `format` other than `json`, the gem must be 2.0.0 or later (a 2.0.0 prerelease also passes); the action exits 2 for an older gem |
@@ -216,9 +216,14 @@ An older gem rejects a directory.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
 If a directory is rejected, check that version.
-Bash expands a glob in `test` and in `extra-args`.
-`**` matches one directory level.
-That limit is issue #406 (Action globs match one directory level).
+The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
+The CLI expands a glob in a `--test` value, and `**` matches every directory level.
+In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.
+A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only (issue #648): pass the directory.
+No input brings the bash expansion back: write a narrower pattern when the count on stderr (`--test <glob>: N test files`) is too high.
+Another pattern in `extra-args`, such as a source pattern, reaches the CLI as written and exits 2 with `no such file`: pass the files or the directory.
+A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).
+A glob in `sources` is still expanded by bash at one level (issue #644): pass the directory.
 
 ## Refresh the baseline
 

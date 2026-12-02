@@ -12,11 +12,14 @@ inputs:
     description: >-
       Space-separated source files or directories to mutate (positional args to
       `mutineer run`). A directory is expanded to its **/*.rb files.
+      A glob here is expanded by the shell, where `**` matches one directory
+      level (#644): pass the directory.
     required: true
   test:
     description: >-
-      Space-separated test files or directories covering the sources.
-      A directory needs mutineer 1.9.0 or later. An older gem rejects it.
+      Space-separated test files, directories or globs covering the sources.
+      The CLI expands a glob, so `**` matches every directory level.
+      A directory or a glob needs mutineer 1.9.0 or later. An older gem rejects it.
       Optional. When omitted, Mutineer pairs each source to its test
       by convention and applies any `tests:` map in `.mutineer.yml` with
       Mutineer 1.9.0 or later (with `use-bundler: true`, the bundle selects
@@ -105,7 +108,10 @@ inputs:
     required: false
     default: ""
   extra-args:
-    description: "Any additional raw flags appended verbatim to the mutineer invocation."
+    description: >-
+      Any additional raw flags appended to the mutineer invocation. The words
+      are split on spaces and passed as typed: the shell expands no glob. The
+      CLI expands a glob only in a `--test` value.
     required: false
     default: ""
   working-directory:
@@ -175,6 +181,9 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
+        # #406: no pathname expansion. The CLI expands a glob in `test` and in a
+        # `--test` value of `extra-args`, so `**` matches every directory level on every runner.
+        set -f
         # A preflight failure is a usage error: the documented exit-code
         # output is 2 there, not empty (#584). The step itself still fails.
         usage_exit() { echo "exit-code=2" >> "$GITHUB_OUTPUT"; exit 2; }
@@ -444,7 +453,10 @@ runs:
         fi
 
         args=(run)
+        # The CLI takes no glob for a source, so bash still expands one here (#406, #644).
+        set +f
         for s in $SOURCES; do args+=("$s"); done
+        set -f
         for t in $TESTS; do args+=(--test "$t"); done
         [ -n "$NO_SINCE" ]         && args+=(--no-since)
         [ -n "$SINCE" ]            && args+=(--since "$SINCE")

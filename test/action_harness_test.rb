@@ -34,7 +34,8 @@ class ActionHarnessTest < Minitest::Test
       "case13b" => 2, "case14c" => 2,
       "case20" => 1, "case21" => 1, "case22" => 1, "case23" => 2, "case24" => 0, "case25" => 1,
       "case26" => 2, "case26b" => 2, "case26c" => 2, "case26d" => 1, "case26e" => 0, "case26f" => 0,
-      "case26g" => 1, "case26h" => 2, "case26i" => 2, "case27" => 3, "case28" => 0, "case28b" => 3 }.each do |c, code|
+      "case26g" => 1, "case26h" => 2, "case26i" => 2, "case27" => 3, "case28" => 0, "case28b" => 3,
+      "case29" => 0, "case29b" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -130,6 +131,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case28 exit 0 is vacuous"
     assert_includes out, "OK: case28b exit 3 not vacuous"
     assert_includes out, "OK: case28b names exit 3"
+    assert_includes out, "OK: case29 patterns passed as typed"
+    assert_includes out, "OK: case29b source glob still expands"
     assert_includes out, "::error file=lib/we%2Cird%3Aname.rb", "property escaping regressed"
     assert_includes out, "100%25", "msg percent-escaping of the survivor token regressed"
     refute_match(/::(?:error|warning)[^\n]*<\n/, out, "msg must collapse newlines in the survivor token")

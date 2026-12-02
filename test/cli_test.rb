@@ -2833,6 +2833,29 @@ class CliTest < Minitest::Test
     end
   end
 
+  # AE11 (#406, #648): the Action passes `test/*` to the CLI in 2.0. The CLI's
+  # glob keeps files only, so it selects 1 file where the 1.x bash expansion
+  # (`test/a test/top_test.rb`) selected 3. The stderr count shows each number.
+  def test_a_test_glob_that_matches_a_directory_keeps_files_only
+    Dir.mktmpdir("mutineer-glob-dir") do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib"))
+      FileUtils.mkdir_p(File.join(proj, "test", "a", "b"))
+      File.write(File.join(proj, "lib", "calc.rb"), "class Calc\n  def one = 1\nend\n")
+      %w[test/top_test.rb test/a/one_test.rb test/a/b/two_test.rb].each do |path|
+        File.write(File.join(proj, path), "require \"minitest/autorun\"\n")
+      end
+
+      _, glob_err, glob_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/*", chdir: proj)
+      assert_equal 0, glob_status.exitstatus, glob_err
+      assert_includes glob_err, "[mutineer] --test test/*: 1 test file\n"
+
+      _, dir_err, dir_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/a",
+                                        "--test", "test/top_test.rb", chdir: proj)
+      assert_equal 0, dir_status.exitstatus, dir_err
+      assert_includes dir_err, "[mutineer] --test test/a: 2 test files"
+    end
+  end
+
   # A bad --test-command is reported before an unmatched --test glob.
   def test_test_command_error_comes_before_a_test_glob_error
     with_test_expand_project do |proj|

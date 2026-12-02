@@ -45,6 +45,11 @@ All notable changes to this project are documented here. The format is based on
 9. With `--test-command`, each `load_path` entry must be a directory with no
    `:` in its path, or the run exits 2. Fix a mistyped path, or pass `-I`
    inside the test command for a path `RUBYLIB` cannot hold.
+10. Action users: the CLI now expands a `test` glob. `**` matches every
+    directory level, and a pattern that matches a directory no longer runs
+    the tests in it. Check the test count on stderr (`--test <glob>: N test
+    files`), and pass a directory or a narrower pattern when it is wrong. A
+    source pattern in `extra-args` exits 2: pass the files or the directory.
 
 ### Added
 
@@ -94,6 +99,14 @@ All notable changes to this project are documented here. The format is based on
   its path. 1.11 skipped it with a warning. The run now exits 2 before the
   test command starts, also under `--dry-run`: fix a mistyped path, or pass
   `-I` inside the test command for a path `RUBYLIB` cannot hold.
+- **Breaking (Action): a glob in `test` and `extra-args` reaches the CLI as typed (#406).**
+  The `Run mutineer` step no longer lets bash expand a pattern. The CLI
+  expands a `--test` glob, so `**` matches every directory level, and keeps
+  files only: a pattern that matches a directory (`test/*`) no longer runs
+  the tests in it (#648). Another pattern in `extra-args` reaches the CLI
+  as written. A glob in `sources` is still expanded by bash at one level
+  (#644). A gem older than 1.9.0 exits 2 with `no such file` for a `test`
+  glob (#646).
 - **Breaking: a Minitest `--rails` run uses the daemon by default (#245).**
   With no `daemon` value, it boots the app once, gives each worker its own
   test database, uses the `reload` strategy, and runs one worker per
