@@ -1164,37 +1164,11 @@ module Mutineer
       exit 2
     end
 
-    # Runs the mutants. When the default daemon could not set up worker
-    # databases because RailsWorkerDb refused (WorkerDatabaseRefused), the run
-    # takes the in-process fallback: one worker, in this process, and the app
-    # boots a second time. A written `--daemon` raises the error again (exit
-    # 3). A held lock (RunLockHeld) and any other daemon error never fall
-    # back: an in-process run takes no lock.
-    #
-    # @api private
-    # @param config [Mutineer::Config] run configuration.
-    # @return [Array] aggregate, source map, and run extras.
-    # @raise [Mutineer::DaemonBootError] when the daemon cannot run, except a
-    #   refusal under the default daemon.
-    def self.collect_run(config)
-      Runner.execute(config)
-    rescue WorkerDatabaseRefused => e
-      raise unless config.daemon_by_default?
-
-      warn "[mutineer] the daemon could not set up worker databases (#{Redaction.text(e.message)}). " \
-           "This run uses the in-process fallback: one worker, in this process. " \
-           "Pass --no-daemon to choose that path, or --daemon to stop the run on this failure."
-      config.use_in_process!
-      # The daemon warning said a written timeout had no effect; in-process it does.
-      warn "[mutineer] #{config.origin(:timeout)} applies to this in-process run." if config.explicit?(:timeout)
-      Runner.execute(config)
-    end
-
     # The path that made the verdicts, for the report: "test_command",
     # "daemon" or "in_process".
     #
     # @api private
-    # @param config [Mutineer::Config] run configuration, after {collect_run}.
+    # @param config [Mutineer::Config] run configuration, after the run.
     # @return [String]
     def self.backend_name(config)
       if config.test_command then "test_command"
@@ -1208,7 +1182,7 @@ module Mutineer
     # mutant to the file and runs the app's own command).
     #
     # @api private
-    # @param config [Mutineer::Config] run configuration, after {collect_run}.
+    # @param config [Mutineer::Config] run configuration, after the run.
     # @return [String, nil]
     def self.run_strategy(config)
       config.test_command ? nil : config.strategy
@@ -1229,7 +1203,7 @@ module Mutineer
       unpaired, failures, unpaired_ids = JobPlan.unpaired_counts(config, operator_classes)
       warn_unpaired_count_failures(failures)
 
-      aggregate, source_map, extras = collect_run(config)
+      aggregate, source_map, extras = Runner.execute(config)
       # Pairing drops unpaired sources before collect_jobs. Their ids still
       # count, so a real run agrees with a dry run of the same files.
       # Matched before --since narrows the jobs, so an entry for a mutant
@@ -1320,7 +1294,7 @@ module Mutineer
     #
     # @api private
     # @param baseline [Mutineer::Baseline]
-    # @param config [Mutineer::Config] run configuration, after {collect_run}.
+    # @param config [Mutineer::Config] run configuration, after the run.
     # @return [void]
     def self.warn_baseline_strategy(baseline, config)
       strategy = run_strategy(config)

@@ -81,8 +81,7 @@ module Mutineer
     # @return [Array(Mutineer::AggregateResult, Hash<String, String>, Hash)] aggregate,
     #   source map, and run extras.
     # @raise [Mutineer::WorkerDatabaseRefused] when a daemon run could not set up
-    #   worker databases because RailsWorkerDb refused (CLI.collect_run may then
-    #   run the in-process fallback).
+    #   worker databases because RailsWorkerDb refused, under a written --daemon.
     # @raise [Mutineer::RunLockHeld] when another run holds the database lock.
     def self.execute(config)
       # Rails reads PARALLEL_WORKERS when a test helper calls parallelize.

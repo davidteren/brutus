@@ -24,15 +24,15 @@ module Mutineer
 
   # Another Mutineer run holds the run lock of the app's test database (the
   # daemon reply kind `locked`). The run stops with exit 3 and never takes the
-  # in-process fallback: an in-process run takes no lock, so it would share
+  # one-worker fallback: that worker takes no lock, so it would share
   # the database with the other run.
   class RunLockHeld < DaemonBootError; end
 
   # The first daemon booted, and RailsWorkerDb refused to set up worker
   # databases on purpose (the `provision` reply kind `refused`): an in-memory
   # SQLite database, an adapter it cannot copy, or a server that refused the
-  # copy. The one signal for the in-process fallback of a default daemon
-  # (CLI.collect_run). A written `--daemon` exits 3.
+  # copy. The one signal for the one-worker fallback of a default daemon
+  # (DaemonBackend.use_base_database). A written `--daemon` exits 3.
   class WorkerDatabaseRefused < DaemonBootError; end
 
   # Tool-side handle for the app-side daemon.
@@ -138,7 +138,7 @@ module Mutineer
     # fails or another run holds the database, so the caller stops before any
     # mutant is scored. The class follows the reply's `kind`. A reply with no
     # kind, or no reply, is a plain DaemonBootError: a lost signal stops the
-    # run, never starts the in-process fallback.
+    # run, never starts the one-worker fallback.
     #
     # @param slots [Integer] worker slots to create.
     # @return [void]
@@ -159,6 +159,20 @@ module Mutineer
               else DaemonBootError
               end
       raise klass, detail
+    end
+
+    # Turn worker-database routing off in this daemon, after a refused
+    # provision of the default daemon: its coverage forks then use the test
+    # database itself, as the one worker of the run does (db_role "base").
+    #
+    # @return [void]
+    # @raise [Mutineer::DaemonBootError] when the daemon does not answer ok.
+    def use_base_database
+      raise DaemonBootError, "daemon is not running" if @stdin.nil?
+
+      send_line("cmd" => "use_base_database")
+      reply = read_line(BOOT_TIMEOUT)
+      raise DaemonBootError, "the daemon did not turn worker databases off" unless reply && reply["ok"]
     end
 
     # Run one mutant: ship the payload + covering tests, return the verdict string.

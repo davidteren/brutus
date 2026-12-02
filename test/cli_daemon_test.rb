@@ -118,62 +118,10 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "mutineer: shared_databases lists primary"
   end
 
-  # --- 20-D2: the in-process fallback (CLI.collect_run) ---
-
-  # A Runner.execute stand-in that raises `error` on its first call and
-  # records the path of each call.
-  def runner_raising_once(error, calls)
-    lambda do |config|
-      calls << [config.daemon, config.jobs, config.strategy, config.daemon_by_default?]
-      raise error if calls.size == 1
-
-      [Mutineer::AggregateResult.new([]), {}, {}]
-    end
-  end
+  # --- 20-D2: the default daemon at the CLI ---
 
   def default_daemon_config(extra = {})
     Mutineer::Config.resolve({ rails: true, tests: ["test/order_test.rb"], jobs: 4 }.merge(extra), {})
-  end
-
-  def test_collect_run_runs_one_more_time_in_process
-    refusal = Mutineer::WorkerDatabaseRefused.new("NotImplementedError: worker-DB isolation needs a file or named database")
-    calls = []
-    config = default_daemon_config
-    _out, err = capture_io do
-      Mutineer::Runner.stub(:execute, runner_raising_once(refusal, calls)) { Mutineer::CLI.collect_run(config) }
-    end
-    assert_equal [[true, 4, "reload", true], [false, 1, "redefine", false]], calls
-    assert_equal 1, err.scan("This run uses the in-process fallback: one worker, in this process.").size
-    assert_includes err, "worker-DB isolation needs a file or named database"
-    refute_includes err, "applies to this in-process run"
-
-    calls = []
-    timed = default_daemon_config(timeout: 30)
-    _out, err = capture_io do
-      Mutineer::Runner.stub(:execute, runner_raising_once(refusal, calls)) { Mutineer::CLI.collect_run(timed) }
-    end
-    assert_includes err, "[mutineer] --timeout applies to this in-process run."
-
-    calls = []
-    written = default_daemon_config(daemon: true)
-    Mutineer::Runner.stub(:execute, runner_raising_once(refusal, calls)) do
-      assert_raises(Mutineer::WorkerDatabaseRefused) { Mutineer::CLI.collect_run(written) }
-    end
-    assert_equal 1, calls.size
-  end
-
-  # KTD5: the fallback takes no lock, so a held lock must stop the run. Any
-  # other daemon error is not a refusal either.
-  def test_collect_run_does_not_fall_back_for_a_lock_or_an_unexpected_error
-    [Mutineer::RunLockHeld.new("another Mutineer run is using db"), Mutineer::DaemonBootError.new("boom")].each do |error|
-      calls = []
-      config = default_daemon_config
-      Mutineer::Runner.stub(:execute, runner_raising_once(error, calls)) do
-        assert_raises(error.class) { Mutineer::CLI.collect_run(config) }
-      end
-      assert_equal 1, calls.size, error.class.to_s
-      assert config.daemon, error.class.to_s
-    end
   end
 
   # R13: an exit 3 of a default-daemon run names --no-daemon, except for a

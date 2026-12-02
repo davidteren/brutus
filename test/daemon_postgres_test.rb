@@ -175,12 +175,12 @@ class DaemonPostgresTest < Minitest::Test
   end
 
   # 20-D2 (thread T19 of #245): the same role with the default daemon. The
-  # real PostgreSQL permission error has kind "refused", so the run takes
-  # the in-process fallback and scores. The fixture's test_helper loads the
-  # schema with `force: true`, so the role must own the tables for the
-  # in-process run. The tables go back to the current user afterwards, before
-  # DROP OWNED, which would drop them.
-  def test_a_role_without_createdb_uses_the_in_process_fallback_when_the_daemon_is_the_default
+  # real PostgreSQL permission error has kind "refused", so the run keeps the
+  # daemon with one worker on the test database itself, scores, and names the
+  # grant that brings parallel workers back. The fixture's test_helper loads
+  # the schema with `force: true`, so the role must own the tables. They go
+  # back to the current user afterwards, before DROP OWNED, which would drop them.
+  def test_a_role_without_createdb_gets_one_worker_on_the_test_database_by_default
     out, status = fixture_ruby(<<~RUBY)
       require "pg"
       conn = PG.connect(#{pg_connect_literal("dbname: #{BASE.inspect}")})
@@ -211,11 +211,15 @@ class DaemonPostgresTest < Minitest::Test
       out, status = run_resolved_cli(4, report, env: { "PGUSER" => "mutineer_no_createdb",
                                                        "PGPASSWORD" => "mutineer_no_createdb" })
       assert_equal 0, status.exitstatus, out
-      fallback = out.lines.grep(/This run uses the in-process fallback/)
-      assert_equal 1, fallback.size, out
-      assert_match(/permission denied/i, fallback.first)
+      # The server's error text spans lines, so the warning is read whole.
+      assert_equal 1, out.scan("This run uses one daemon worker on the test database itself.").size, out
+      assert_match(/permission denied to create database/i, out)
+      assert_includes out, 'ALTER ROLE "mutineer_no_createdb" CREATEDB;'
       summary = JSON.parse(File.read(report)).fetch("summary")
-      assert_equal %w[in_process redefine], summary.values_at("backend", "strategy")
+      assert_equal %w[daemon reload], summary.values_at("backend", "strategy")
+      assert_equal 100.0, summary["score"], out
+      assert_operator summary["killed"], :>, 0
+      assert_equal 0, summary["errored"], out
     end
   ensure
     fixture_ruby(<<~RUBY)

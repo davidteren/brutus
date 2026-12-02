@@ -326,6 +326,22 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # A role that may not create databases gets the one grant that brings the
+  # parallel workers back, naming the role and the database (#245).
+  def test_a_create_permission_failure_names_the_grant
+    db = Mutineer::RailsWorkerDb
+    pg = db.stub(:current_config_hash, { adapter: "postgresql", username: "app_ci" }) do
+      db.provision_failure("app_test", "app_test-mutineer-0", "ERROR:  permission denied to create database")
+    end
+    assert_includes pg, 'ALTER ROLE "app_ci" CREATEDB;'
+    assert_includes pg, "own copy of app_test"
+    my = db.stub(:current_config_hash, { adapter: "mysql2", username: "app_ci" }) do
+      db.provision_failure("app_test", "app_test-mutineer-0", "Access denied for user 'app_ci'@'%' to database 'app_test-mutineer-0'")
+    end
+    assert_includes my, "GRANT ALL PRIVILEGES ON `app_test-mutineer-%`.* TO 'app_ci'@'%';"
+    refute_includes db.provision_failure("a", "a-mutineer-0", "disk full"), "GRANT"
+  end
+
   # A held lock is re-raised by its class, whatever its text says, so the
   # PostgreSQL and MySQL rescues never wrap it into a refusal.
   def test_provision_wrapped_matches_a_run_lock_by_class

@@ -87,6 +87,33 @@ class DaemonProvisionTest < Minitest::Test
     end
   end
 
+  # The one worker of the one-worker fallback boots as "base": no routing,
+  # no lock, no copy, even when the app has ActiveRecord.
+  def test_a_base_worker_routes_nothing
+    db = Mutineer::RailsWorkerDb
+    calls = []
+    db.stub(:available?, true) do
+      db.stub(:ruby_schema_path, "db/schema.rb") do
+        db.stub(:prepare_worker!, -> { calls << :lock }) do
+          db.stub(:provision, ->(_n) { calls << :copy }) do
+            daemon.send(:setup_worker_db, "rails" => true, "db_role" => "base")
+          end
+        end
+      end
+    end
+    assert_nil daemon.instance_variable_get(:@worker_db)
+    assert_nil daemon.instance_variable_get(:@schema_path)
+    assert_empty calls
+  ensure
+    daemon.instance_variable_set(:@worker_db, nil)
+  end
+
+  # The client turns routing off with one command, and a missing reply stops the run.
+  def test_use_base_database_needs_an_ok_reply
+    assert_nil client_replying("ok" => true).use_base_database
+    assert_raises(Mutineer::DaemonBootError) { client_replying(nil).use_base_database }
+  end
+
   # An ordinary error reply stays one errored mutant.
   def test_an_error_reply_is_still_one_errored_mutant
     client = client_replying("id" => 8, "verdict" => "error", "details" => "RuntimeError: boom")

@@ -819,27 +819,29 @@ class DaemonWorkerDbTest < Minitest::Test
     stop_holder(holder)
   end
 
-  # 20-D2: the in-process fallback end to end on SQLite, as a user runs it.
+  # 20-D2: the one-worker fallback end to end on SQLite, as a user runs it.
   # An inline SQLite pool registered at boot is refused at provision (kind
-  # "refused"), so a default-daemon run warns once, runs in-process with the
-  # app loaded in the Mutineer process, and scores.
-  def test_a_refused_inline_pool_takes_the_in_process_fallback
+  # "refused"), so a default-daemon run warns once, keeps the daemon and
+  # reload with one worker on the test database itself, and scores.
+  def test_a_refused_inline_pool_takes_the_one_worker_fallback
     skip "SQLite tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
 
     Dir.mktmpdir do |dir|
+      File.delete(File.expand_path("storage/test-1.sqlite3", APP)) if File.exist?(File.expand_path("storage/test-1.sqlite3", APP))
       report = File.join(dir, "report.json")
       out, status = run_resolved_cli(2, report, env: { "MUTINEER_INLINE_POOL" => "boot" })
       assert_equal 0, status.exitstatus, out
-      assert_equal 1, out.scan("This run uses the in-process fallback").size, out
+      assert_equal 1, out.scan("This run uses one daemon worker on the test database itself.").size, out
       summary = JSON.parse(File.read(report)).fetch("summary")
-      assert_equal %w[in_process redefine], summary.values_at("backend", "strategy")
+      assert_equal %w[daemon reload], summary.values_at("backend", "strategy")
       assert_equal 100.0, summary["score"]
+      assert_operator summary["killed"], :>, 0
+      refute File.exist?(File.expand_path("storage/test-1.sqlite3", APP)), "a second worker must not start"
     end
   end
 
-  # The command a user types, under the app's own bundle: an in-process
-  # --rails run loads the app in the Mutineer process, so it needs the app's
-  # gems (rails), which the gem's own bundle does not have. No daemon value is
+  # The command a user types, under the app's own bundle (`bundle exec
+  # mutineer` in the app), so every path of the run has the app's gems. No daemon value is
   # written, so the daemon is the --rails default. Writes a JSON report.
   def run_resolved_cli(jobs, report, env: {})
     Open3.capture2e(app_env.merge("DATABASE_URL" => nil, "RAILS_ENV" => "test").merge(env),

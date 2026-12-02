@@ -344,42 +344,68 @@ class DaemonBackendContractTest < Minitest::Test
       end
     end
 
-    assert_equal [nil, 1, nil], results[true]
-    assert_equal [nil, 4, nil], results[false]
+    assert_equal [nil, 1, nil, nil], results[true]
+    assert_equal [nil, 4, nil, nil], results[false]
     assert_includes err, "daemon coverage map unavailable"
     assert_equal 1, err.scan("could not list this app's databases (the first daemon did not boot); " \
                              "Mutineer runs one worker.").size
   end
 
-  # 20-D2: an in-memory database stops at provision, before coverage, for a
-  # default config and a written --daemon alike. The class the client raises
-  # (WorkerDatabaseRefused) reaches the CLI, which alone picks the in-process
-  # fallback or exit 3 (CLI.collect_run).
-  def test_an_in_memory_database_stops_the_daemon_before_coverage
-    detail = 'NotImplementedError: worker-DB isolation needs a file or named database (got ":memory:").'
-    [{}, { daemon: true }].each do |extra|
-      client = Object.new
-      client.instance_variable_set(:@covered, false)
-      def client.start = self
-      def client.quit = nil
-      def client.databases = { "names" => %w[primary], "primary" => "primary" }
-      def client.covered = @covered
-      client.define_singleton_method(:provision) { |_slots| raise Mutineer::WorkerDatabaseRefused, detail }
-      def client.coverage
-        @covered = true
-        { "map" => {}, "failed_test_files" => [] }
-      end
-      config = Mutineer::Config.resolve({ rails: true, tests: ["test/order_test.rb"], jobs: 2 }.merge(extra), {})
-      assert_equal extra.empty?, config.daemon_by_default?
-
-      error = assert_raises(Mutineer::WorkerDatabaseRefused) do
-        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
-          Mutineer::DaemonBackend.send(:prepare_run, config, [], 2)
-        end
-      end
-      assert_equal detail, error.message
-      refute client.covered, "coverage must not run after a refusal (#{extra.inspect})"
+  # A stand-in first daemon whose provision raises WorkerDatabaseRefused.
+  def refusing_client(detail)
+    client = Object.new
+    client.instance_variable_set(:@covered, false)
+    client.instance_variable_set(:@base, false)
+    def client.start = self
+    def client.quit = nil
+    def client.databases = { "names" => %w[primary], "primary" => "primary" }
+    def client.covered = @covered
+    def client.base = @base
+    def client.use_base_database = (@base = true)
+    client.define_singleton_method(:provision) { |_slots| raise Mutineer::WorkerDatabaseRefused, detail }
+    def client.coverage
+      @covered = true
+      { "map" => {}, "failed_test_files" => [] }
     end
+    client
+  end
+
+  # 20-D2: a refused copy (here an in-memory database) never reaches a
+  # mutant on a worker database. The default daemon takes the one-worker
+  # fallback: routing off, one worker on the test database itself ("base"),
+  # coverage on the same daemon. A written --daemon stops before coverage.
+  def test_a_refused_copy_gives_the_default_daemon_one_worker_on_the_test_database
+    detail = 'NotImplementedError: worker-DB isolation needs a file or named database (got ":memory:").'
+    client = refusing_client(detail)
+    config = Mutineer::Config.resolve({ rails: true, tests: ["test/order_test.rb"], jobs: 4 }, {})
+    result = nil
+    _out, err = capture_io do
+      Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+        result = Mutineer::DaemonBackend.send(:prepare_run, config, [], 4)
+      end
+    end
+    assert_equal [1, client, "base"], result[1..]
+    assert client.base, "routing must be off before coverage"
+    assert client.covered
+    assert_equal 1, err.scan("This run uses one daemon worker on the test database itself.").size
+    assert_includes err, detail
+
+    written = refusing_client(detail)
+    config = Mutineer::Config.resolve({ rails: true, daemon: true, tests: ["test/order_test.rb"], jobs: 4 }, {})
+    error = assert_raises(Mutineer::WorkerDatabaseRefused) do
+      Mutineer::DaemonClient.stub(:new, ->(**) { written }) do
+        Mutineer::DaemonBackend.send(:prepare_run, config, [], 4)
+      end
+    end
+    assert_equal detail, error.message
+    refute written.covered, "a written --daemon must stop before coverage"
+    refute written.base
+  end
+
+  # The "base" worker routes nothing, and the run lock is not its job.
+  def test_boot_config_passes_the_base_role
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest", rails: true)
+    assert_equal "base", Mutineer::DaemonBackend.boot_config(config, [], db_role: "base")[:db_role]
   end
 
   # R12: with no worker-DB adapter, Mutineer cannot isolate the workers'

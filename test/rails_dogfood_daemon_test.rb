@@ -95,13 +95,13 @@ class RailsDogfoodDaemonTest < Minitest::Test
     assert config.daemon_by_default?
 
     aggregate = nil
-    _out, err = capture_subprocess_io { aggregate, = Mutineer::CLI.collect_run(config) }
+    _out, err = capture_subprocess_io { aggregate, = Mutineer::Runner.execute(config) }
 
     assert_equal 100.0, aggregate.mutation_score
     assert config.daemon
     assert_equal "reload", config.strategy
     assert_equal 2, config.jobs
-    refute_includes err, "in-process fallback"
+    refute_includes err, "one daemon worker on the test database"
     refute_match(/Mutineer runs one worker/, err)
     slots.each { |path| assert File.exist?(path), "#{File.basename(path)} must exist" }
   ensure

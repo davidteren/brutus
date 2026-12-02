@@ -38,7 +38,10 @@ All notable changes to this project are documented here. The format is based on
    the JSON report says which path ran. If a job uses `--baseline`, record a
    new baseline with the 2.0 default, or pass `--no-daemon` to keep the old
    one: a baseline from the in-process path can show new survivors on the
-   daemon with no code change.
+   daemon with no code change. A test database role that may not create
+   databases still gets a working run: one daemon worker on the test database
+   itself, with a warning that names the grant (for PostgreSQL,
+   `ALTER ROLE <role> CREATEDB`) that gives each worker its own copy.
 
 ### Added
 
@@ -95,7 +98,7 @@ All notable changes to this project are documented here. The format is based on
   adapter or MySQL
   version it cannot copy, a PostgreSQL role
   without CREATEDB, a lost connection, a busy template database), the run
-  prints one warning and runs in-process with one worker; a written
+  prints one warning and runs one daemon worker on the test database itself; a written
   `--daemon` exits 3. A held run lock never falls back. An app with no
   ActiveRecord runs one worker on the default daemon (#640). A written
   `timeout:` has no effect on the daemon (#639). Some verdicts differ between
@@ -190,7 +193,8 @@ All notable changes to this project are documented here. The format is based on
   `config/database.yml` (an inline `establish_connection` hash on a file, or a
   `file:` name for a file, the primary included) is refused before any
   mutant if the app registers it at boot, on any Rails version: a written
-  `--daemon` stops the run, and the 2.0 default daemon runs in-process (#245). If a test
+  `--daemon` stops the run, and the 2.0 default daemon runs one worker on the
+  test database (#245). If a test
   opens it later and it is still registered when the tests end, each mutant
   whose tests open it scores `error`, also with one worker. A connection in
   memory (`:memory:`) is private to each process and is not refused; on Rails

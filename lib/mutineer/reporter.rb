@@ -106,7 +106,7 @@ module Mutineer
     # (`summary.tests_narrowed`). Left out, it is false.
     # `backend` ("daemon", "in_process" or "test_command") and `strategy`
     # ("reload" or "redefine") name the path that made the verdicts (2.0): the
-    # same command can run on the daemon or take the in-process fallback, and
+    # same command can run on the daemon or in-process, and
     # the two strategies differ for some mutants. The JSON report writes
     # `summary.backend` and `summary.strategy`, and the human and HTML reports
     # print a `Backend:` row. Left out, JSON has null and no row prints.

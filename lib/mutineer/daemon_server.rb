@@ -38,6 +38,7 @@ module Mutineer
   #               one worker: its mutant forks check the databases their tests used, #337)
   #              (db_role: "prepare" copies databases on the provision command, "worker"
   #               takes the shared lock, "solo" provisions one slot at boot (#416),
+  #               "base" routes nothing: the one worker uses the test database itself (#245),
   #               absent provisions "slots" at boot)
   #              ("load_paths" holds the test-helper roots and the user's
   #               load_path directories; boot! unshifts each in turn, #491;
@@ -55,7 +56,10 @@ module Mutineer
   #               RailsWorkerDb raised on purpose (an adapter or database it cannot
   #               copy, a server that refused the copy), else "error". "refused"
   #               exists only on this reply: the client then raises
-  #               WorkerDatabaseRefused, the one signal for the in-process fallback)
+  #               WorkerDatabaseRefused, the one signal for the one-worker fallback)
+  #   use_base_database: {"cmd":"use_base_database"} -> {"ok":true}
+  #              (after a refused provision of the default daemon: routing off, so
+  #               the coverage forks use the test database itself)
   #   run  in  : {"id":N,"worker":I,"payload":{"code":"<ruby>","source_file":"app/models/order.rb"},
   #               "tests":["test/models/order_test.rb"],"timeout":30}
   #              (a mutant with a reach probe, #345 and #493, also sends "reach_path" and "reach_key" inside
@@ -154,6 +158,14 @@ module Mutineer
           # The first daemon does this. A restarted worker daemon does not.
           if req["cmd"] == "provision"
             output.puts(JSON.generate(provision_slots(req["slots"])))
+            output.flush
+            next
+          end
+          # After a refused copy: run on the test database itself, unrouted.
+          if req["cmd"] == "use_base_database"
+            @worker_db = nil
+            @schema_path = nil
+            output.puts(JSON.generate("ok" => true))
             output.flush
             next
           end
@@ -292,6 +304,10 @@ module Mutineer
         case cfg["db_role"]
         when "prepare"
           nil
+        when "base"
+          # One worker on the test database itself: no copy, no routing.
+          @worker_db = nil
+          @schema_path = nil
         when "worker"
           @worker_db.prepare_worker!
         when "solo"
@@ -379,7 +395,7 @@ module Mutineer
 
       # The kind of a provisioning failure, for the client. Typed, never read
       # from the message text, so a reworded message cannot change which runs
-      # take the in-process fallback.
+      # take the one-worker fallback.
       #
       # "locked": another run holds the lock ({RailsWorkerDb::RunLocked}).
       # "refused": an error {RailsWorkerDb} raises on purpose. That is a

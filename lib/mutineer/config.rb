@@ -202,7 +202,6 @@ module Mutineer
     # Keep a `--rails` run in-process: no daemon, `redefine` unless the user
     # wrote a strategy, and one worker (the workers would share the app's one
     # test database). The jobs value is kept for {#jobs_before_in_process}.
-    # The in-process fallback (CLI.collect_run) calls this too.
     #
     # @return [void]
     def use_in_process!

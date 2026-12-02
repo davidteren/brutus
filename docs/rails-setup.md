@@ -135,8 +135,9 @@ and use `redefine` unless `--strategy` is written. A written `--strategy redefin
 
 When the default daemon cannot set up worker databases, because Mutineer refuses the database on purpose (SQLite in
 memory, an adapter it cannot copy, MySQL older than 8.0, a PostgreSQL role without CREATEDB, a lost connection, or a
-template database that another session uses), the run prints one warning and runs again in-process, with one worker:
-the in-process fallback. The app then boots two times ([#637](https://github.com/davidteren/mutineer/issues/637)).
+template database that another session uses), the run prints one warning and keeps the daemon and `reload` with one worker on the test database itself, unrouted:
+the one-worker fallback. One worker shares the database with nothing, as an in-process run does, and the warning names
+the grant that gives each worker its own copy (for PostgreSQL, `ALTER ROLE <role> CREATEDB`).
 A written `--daemon` exits 3 for the same failure. A held run lock never falls back (see "Concurrent runs"), and any
 other daemon failure exits 3 and names `--no-daemon`. The JSON report says which path ran (`summary.backend` and
 `summary.strategy`). Some verdicts differ between `redefine` and `reload`, so a score can change between the two paths
@@ -153,7 +154,7 @@ RAILS_ENV=test bundle exec mutineer run \
 | Shared boot | Boots once, then forks per mutant. |
 | Mutant run | Stops at the first failing test, as the in-process run does. |
 | Coverage | Runs only covering tests. Uncovered lines receive `no_coverage`, keeping scores comparable with in-process `--rails`. If coverage is unavailable, each mutant runs the full test set and the score is not comparable. |
-| Worker databases | Separate databases prevent fixture interference. On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file database that `shared_databases` does not list, so an app whose test databases are all SQLite files runs in parallel. On Postgres and MySQL, an extra database forces one worker, unless `shared_databases` lists it (Rails 7.1 or later, [More than one database](#more-than-one-database)). A connection that is not in `config/database.yml` also forces one worker; on a SQLite primary, an inline SQLite connection to a file, or a `file:` name for a file, stops the run (a written `--daemon`; the default daemon takes the in-process fallback) when registered at boot. Initial copies include rows written during boot by initializers or `require:` files. |
+| Worker databases | Separate databases prevent fixture interference. On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file database that `shared_databases` does not list, so an app whose test databases are all SQLite files runs in parallel. On Postgres and MySQL, an extra database forces one worker, unless `shared_databases` lists it (Rails 7.1 or later, [More than one database](#more-than-one-database)). A connection that is not in `config/database.yml` also forces one worker; on a SQLite primary, an inline SQLite connection to a file, or a `file:` name for a file, stops the run (a written `--daemon`; the default daemon takes the one-worker fallback) when registered at boot. Initial copies include rows written during boot by initializers or `require:` files. |
 | Load paths | Does not pass `RUBYOPT` or `RUBYLIB` to the app, so a `-I` path set there is missing. Set `load_path:` or `-I DIR` instead; see [Extra load paths](#extra-load-paths). When you set `RUBYLIB`, or a `RUBYOPT` with `-I`, a mutant that errors on a missing file says so in the JSON report's `no_verdict[].details`. The coverage build and the clean check add the same note to their message when they fail that way. So does the first `coverage skipped for <file>` warning for a test file that could not load a file ([#537](https://github.com/davidteren/mutineer/issues/537)). `--verbose` adds the full message and the first backtrace frame. |
 | Backend choice | Requires `--rails` or `--boot`. Cannot combine with `--test-command`. |
 
@@ -181,7 +182,7 @@ Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minite
 | MySQL 8 | Creates `<base>-mutineer-<N>`, shortened to fit 64 bytes. Loads `schema.rb` or `structure.sql`, then copies rows before workers start. |
 | MySQL recovery | Does not recopy after an error or timeout. The exception is a run whose first daemon did not boot: when its one worker daemon respawns, it copies again. Databases remain after the run; the next run drops and rebuilds them. |
 | MySQL cleanup | Run ``DROP DATABASE `myapp_test-mutineer-0`;``. MySQL requires backticks around the name. |
-| `:memory:` | Not supported by the daemon. A SQLite primary in memory, blank, or a memory URI is refused before coverage: the default daemon takes the in-process fallback, and a written `--daemon` exits 3. |
+| `:memory:` | Not supported by the daemon. A SQLite primary in memory, blank, or a memory URI is refused before coverage: the default daemon takes the one-worker fallback, and a written `--daemon` exits 3. |
 | Concurrent runs | A second daemon run (`--rails` with Minitest, or `--rails --daemon`) on the same test database stops with `another Mutineer run is using <base>`. This covers PostgreSQL, MySQL, and file-backed SQLite databases, including a `file:` URI that names a disk file (a `--rails --daemon` run on a `file:` primary stops before the lock, #626). A memory URI takes no lock. On a SQLite primary with Rails 7.1 or later, the lock also covers every other SQLite file database of the test environment, also one in `shared_databases` (#626): each file gets a `<file>-mutineer.lock` beside it, and a run that uses one of them stops with `another Mutineer run is using <file>`. A one-worker run keeps its first daemon, and that daemon's lock, until the run ends, unless that daemon dies (see "First daemon dies mid-run" below). When the first daemon fails to boot with an error, the run's one worker daemon takes the lock itself, and the run copies its worker database as a normal run does. Such a run prints `daemon coverage map unavailable` first. When another run holds the lock, it stops with `mutineer: daemon failed to boot under the app bundle: Mutineer::RailsWorkerDb::RunLocked: another Mutineer run is using <base>` and exit 3. A boot timeout of the first daemon stops the run instead, with no fallback. A `--boot` run without `--rails` routes no database and takes no lock. |
 
 The run lock does not cover every case. Each limit below is tracked in #416.
@@ -190,7 +191,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 
 | Run lock limit | Detail |
 | --- | --- |
-| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`, the in-process fallback), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
+| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`, the one-worker fallback), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
 | Boot file and `--require` files | A run takes its lock after its boot file and its `--require` files have loaded. A second run can write the test database in those files before it stops. |
 | First daemon dies mid-run | If the first daemon of a one-worker run dies after it has booted, the run does not replace it. The worker daemon still holds its shared lock, but while that worker respawns no process holds the lock. |
 | Parallel worker respawn | A parallel run holds no lock while all of its worker daemons are down at the same moment, until one of them has booted again. |
@@ -206,7 +207,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 | `structure.sql` | Requires the `mysql` client on `PATH`. |
 | Worker limit | At most 256 workers. |
 | MySQL older than 8.0, including 5.7 | Unsupported. Stops before copying with `could not provision <base>: MySQL <version> is not supported`. |
-| Older MySQL fallback | The default daemon takes the in-process fallback by itself, with one warning. With a written `--daemon`, use `--no-daemon` or `daemon: false`. The run is serial. |
+| Older MySQL fallback | The default daemon takes the one-worker fallback by itself, with one warning. With a written `--daemon`, use `--no-daemon` or `daemon: false`. The run is serial. |
 | MariaDB or MySQL 9 or later | Untested. Prints a warning and runs, also on the default daemon. |
 | Unreadable server version | Prints a warning and runs. |
 
@@ -258,8 +259,8 @@ A database with `database_tasks: false` counts too. A replica does not.
 | One database | Each worker gets its own copy. |
 | A second SQLite file database in `config/database.yml`, on a SQLite primary with Rails 7.1 or later | Each worker gets its own copy of it too. |
 | Any other second database in `config/database.yml` | One worker, unless `shared_databases` lists it. |
-| On a SQLite primary: a SQLite connection to a file that is not a plain file in `config/database.yml` (an inline hash on a file, or a `file:` name for a file) | Registered at boot: the run stops before any mutant (a written `--daemon`; the default daemon takes the in-process fallback). Opened in a test and still registered when its tests end: the mutant scores `error`, also with one worker. |
-| On a SQLite primary: a SQLite file config whose class has no `_database=` (a custom config class, not Rails' hash or URL config) | The run stops before any mutant and names the config (a written `--daemon`; the default daemon takes the in-process fallback) (#626). |
+| On a SQLite primary: a SQLite connection to a file that is not a plain file in `config/database.yml` (an inline hash on a file, or a `file:` name for a file) | Registered at boot: the run stops before any mutant (a written `--daemon`; the default daemon takes the one-worker fallback). Opened in a test and still registered when its tests end: the mutant scores `error`, also with one worker. |
+| On a SQLite primary: a SQLite file config whose class has no `_database=` (a custom config class, not Rails' hash or URL config) | The run stops before any mutant and names the config (a written `--daemon`; the default daemon takes the one-worker fallback) (#626). |
 | Any other connection that is not from `config/database.yml`, registered when the app has booted (an inline `establish_connection` hash or URL) | One worker. The warning names the class and the database. |
 | A second class connected to the primary database | One worker. The warning names the class. On a SQLite primary with Rails 7.1 or later, it follows the worker copy instead. On PostgreSQL and MySQL a class that uses the primary's config with `connects_to` and is loaded at boot still gives one worker (#629). |
 | Such a connection, or a replica of the primary, first used in a test of a parallel run | The mutant scores `error`. Run with `--jobs 1`. A class that uses the primary's own config entry with `connects_to` reads the worker copy instead. On a SQLite primary with Rails 7.1 or later, a replica or a class on a SQLite file entry that `shared_databases` does not list also uses a worker copy. |

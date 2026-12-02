@@ -69,8 +69,8 @@ Check whether the Mutineer gem (https://github.com/davidteren/mutineer) suits th
 4. Rails: is it a Rails app (config/application.rb)? Note the Rails version. If config/database.yml has several databases, note that an app with more than one database runs one worker, unless its test databases are all SQLite files (Rails 7.1 or later), or shared_databases in .mutineer.yml lists each database the tests never use (Rails 7.1 or later).
 5. Test database adapter (config/database.yml, test env):
    - sqlite3 with a file path, postgresql, or mysql2/trilogy on MySQL 8.0: parallel runs work on the daemon, the default for Minitest --rails.
-   - sqlite3 :memory:: serial only (the default daemon falls back in-process with a warning).
-   - MySQL older than 8.0: the default daemon falls back in-process; a written --daemon refuses to run.
+   - sqlite3 :memory:: serial only (the default daemon falls back to one daemon worker on the test database, with a warning).
+   - MySQL older than 8.0: the default daemon falls back to one daemon worker on the test database; a written --daemon refuses to run.
    - MariaDB or MySQL 9+: not tested; runs with a warning.
    - Any other adapter: --daemon is not supported.
 6. Suite shape: does the full suite pass now? Mutineer stops if the unchanged code fails a test. Note slow tests; default limits are 10 s per mutant and 120 s for coverage capture (--timeout, --capture-timeout). Do test files mirror source paths (app/models/x.rb -> test/models/x_test.rb or spec/models/x_spec.rb, or packs/p/app/models/x.rb -> packs/p/test/models/x_test.rb)? Then --test can be left out. Note tests that commit rows outside a transaction; under --daemon those rows stay in that worker's database.

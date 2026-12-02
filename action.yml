@@ -78,7 +78,7 @@ inputs:
       Set to 'true' to boot config/environment once (Rails apps). With Minitest
       tests the run uses the daemon, the reload strategy and one worker per
       processor. A default daemon that cannot set up worker databases runs
-      in-process with one worker and one warning. extra-args: '--no-daemon'
+      one daemon worker on the test database, with one warning. extra-args: '--no-daemon'
       (or daemon: false in .mutineer.yml), RSpec tests, --matrix and
       --coverage-from stay in-process: redefine by default, one worker.
     required: false

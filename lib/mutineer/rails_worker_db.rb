@@ -104,7 +104,7 @@ module Mutineer
 
     # Another Mutineer run holds the run lock of this database. The daemon
     # reports it as kind `locked`, so the run stops and never takes the
-    # in-process fallback (an in-process run takes no lock). A subclass of
+    # one-worker fallback (that worker takes no lock). A subclass of
     # RuntimeError, so the rescues that read a provision failure still match.
     class RunLocked < RuntimeError; end
 
@@ -1829,7 +1829,10 @@ module Mutineer
     end
 
     # Failure text for a copy that did not happen. Names the database and the
-    # server's cause. A busy template also says to close other sessions.
+    # server's cause. A busy template also says to close other sessions. A
+    # role that may not create databases also gets the grant that gives each
+    # worker its own copy (#245). The text is a hint only: the failure's kind
+    # comes from its class (DaemonServer#failure_kind), never from this text.
     #
     # @param base [String]
     # @param name [String]
@@ -1838,7 +1841,28 @@ module Mutineer
     def self.provision_failure(base, name, cause)
       message = "could not provision #{name} from #{base}: #{cause}"
       message += ". Close other sessions on #{base}." if cause.match?(/other users|being accessed/i)
+      if cause.match?(/permission denied to create database|access denied for user/i)
+        message += ". #{create_grant_hint(base)}"
+      end
       message
+    end
+
+    # The one-line grant that lets the app's test role create the worker
+    # databases, for the provision failure text.
+    #
+    # @param base [String] the test database name.
+    # @return [String]
+    def self.create_grant_hint(base)
+      hash = current_config_hash
+      role = hash[:username] || hash[:user] || ENV["PGUSER"] || ENV["USER"] || "<role>"
+      if mysql_adapter?(hash[:adapter].to_s)
+        "To give each worker its own copy, grant #{role} CREATE and DROP on the worker databases: " \
+          "GRANT ALL PRIVILEGES ON `#{base}#{WORKER_NAME_MARK}%`.* TO '#{role}'@'%';"
+      else
+        "To give each worker its own copy of #{base}, let the role create databases: ALTER ROLE #{quote_ident(role)} CREATEDB;"
+      end
+    rescue StandardError
+      "To give each worker its own copy of #{base}, let the test database role create databases."
     end
 
     # Create MySQL slots `0...count`, load the app schema into each, and copy

@@ -98,7 +98,7 @@ job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `fil
   every row. An in-process run uses `redefine` unless you write `--strategy`. RSpec, `--matrix` and `--coverage-from`
   runs are in-process and serial. `--daemon` is Minitest only.
 - When the default daemon cannot set up worker databases (SQLite in memory, or a PostgreSQL role that cannot create
-  databases), the run prints one warning and runs in-process with one worker. A written `--daemon` exits 3 instead.
+  databases), the run prints one warning and runs one daemon worker on the test database itself. A written `--daemon` exits 3 instead.
   An app with an extra database that no worker copies runs one daemon worker, with the default daemon and with `--daemon`.
 - CI compares each mutant by id between `--jobs 8` and `--jobs 1` on PostgreSQL 16 and MySQL 8. The proof on three
   reference apps, one on PostgreSQL, is [#284](https://github.com/davidteren/mutineer/issues/284), before the 2.0 release.
@@ -112,7 +112,7 @@ job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `fil
   A connection that is not in `config/database.yml` (an inline `establish_connection`), or a second class on the
   primary database, also gives one worker when the app registers it at boot. When a test first opens it in a
   parallel run, the mutants whose tests open it score `error`. On a SQLite primary, an inline SQLite connection to a
-  file, or a disk `file:` name, stops a written `--daemon` run when registered at boot (the default daemon runs in-process), and scores `error` when a test opens it and it is still registered when the tests end, also with
+  file, or a disk `file:` name, stops a written `--daemon` run when registered at boot (the default daemon runs one worker on the test database), and scores `error` when a test opens it and it is still registered when the tests end, also with
   one worker; a second class on the primary follows the worker copy on Rails 7.1 or later.
 - Postgres worker databases are copied once at the start; MySQL 8 worker databases are created then and the rows copied.
 - A test that commits rows outside a transaction leaves them in that worker's

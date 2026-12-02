@@ -839,3 +839,4 @@ Built by Opus 5.5, effort medium, on `integration/v2.0` at `38868d43` (with #624
 - U2 step 3: the `--jobs` warning skips every `--dry-run`, also one with `--no-daemon`.
 - U3 step 7: `test_default_daemon_with_several_databases_uses_one_daemon_worker` became `..._stays_on_the_daemon`. After #335 two SQLite files are both copied, so the fixture app cannot show one worker on SQLite. The one-worker rule is the same function for both paths and keeps its unit tests.
 - Limits filed: L1 #635, L2 #636, L5 #637, L6 #638, L7 #639, L8 #640.
+- Changed after CI (David's request, 2026-12-02): a refusal under the default daemon no longer runs the mutants in-process. The run keeps the daemon and `reload` with one worker on the test database itself, unrouted (`DaemonBackend.use_base_database`, worker role `base`), and the warning names the grant that gives each worker its own copy. `CLI.collect_run` is gone; #637 (two boots) no longer applies.
