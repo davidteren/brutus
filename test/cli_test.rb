@@ -752,6 +752,16 @@ class CliTest < Minitest::Test
         assert_includes err, "mutineer: .mutineer.yml parse error:"
       end
     end
+    return if Process.uid.zero? # root reads a mode-000 file
+
+    with_project do |proj|
+      path = File.join(proj, ".mutineer.yml")
+      File.write(path, "jobs: 1\n")
+      File.chmod(0o000, path)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "mutineer: .mutineer.yml cannot be read:"
+    end
   end
 
   # A count that failed is not "no mutants", but the run still exits 3

@@ -219,7 +219,8 @@ module Mutineer
     # raise ConfigError (exit 2). An empty file is `{}`. Pass
     # +defer_operators: true+ only when the command line replaces that list:
     # an unknown or blank file list then warns and does not block
-    # +--operators+. A YAML syntax error raises ConfigError: never a silent
+    # +--operators+. Any YAML error (a syntax error, an unquoted date, an
+    # alias) and a file that cannot be read raise ConfigError: never a silent
     # fallback to defaults, and never an exit from the lib layer.
     #
     # @param path [String] config file path.
@@ -253,10 +254,12 @@ module Mutineer
         out[field] = parsed
       end
       out
-    rescue Psych::Exception, SystemCallError => e
-      # Any YAML error (syntax, an unquoted date, an alias) or an unreadable
-      # file is a config mistake: exit 2, never the last-resort exit 3.
+    rescue Psych::Exception => e
+      # Any YAML error (syntax, an unquoted date, an alias) is a config
+      # mistake: exit 2, never the last-resort exit 3.
       raise ConfigError, "#{File.basename(path)} parse error: #{e.message}"
+    rescue SystemCallError => e
+      raise ConfigError, "#{File.basename(path)} cannot be read: #{e.message}"
     end
 
     # Merges the two user layers, CLI over file, then derives what neither wrote.
