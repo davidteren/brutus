@@ -506,7 +506,8 @@ module Mutineer
       exit 2
     rescue Mutineer::ConfigError => e
       # A config value that only the booted app can check (`shared_databases`
-      # naming the primary database). A usage error, raised before any mutant runs.
+      # naming the primary database), or a macro operator without --test-command
+      # (#397). A usage error, raised before any mutant runs.
       warn "mutineer: #{e.message}"
       exit 2
     rescue SystemCallError => e
@@ -572,6 +573,8 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.validate!(config)
+      # Before every other check, so a dry run refuses a macro run too (#397).
+      config.check_macro_operators!
       # First, so a conflict is reported before another check rewrites the config.
       validate_matrix!(config) if config.matrix
       validate_test_command!(config) if config.test_command

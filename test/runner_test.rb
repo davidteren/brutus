@@ -1987,6 +1987,35 @@ class RunnerTest < Minitest::Test
     end
   end
 
+  # KTD8 (#397): every backend but --test-command refuses, before boot or a child,
+  # and PARALLEL_WORKERS keeps the caller's value.
+  def test_runner_execute_refuses_macro_operators_on_every_backend
+    prior = ENV["PARALLEL_WORKERS"]
+    path = File.join(Dir.tmpdir, "macro-refuse.rb")
+    File.write(path, "class Card\n  validates :name, presence: true\nend\n")
+    boom = ->(*) { flunk "refused before any backend work" }
+    ENV["PARALLEL_WORKERS"] = "4"
+    Mutineer::RailsRunEnv.stub(:pin_process!, boom) do
+      Mutineer::DaemonBackend.stub(:execute, boom) do
+        Mutineer::Isolation.stub(:run, boom) do
+          Mutineer::ConcernBlocks.stub(:load_mutant, boom) do
+            [{ strategy: "reload" }, { strategy: "redefine" }, { daemon: true }].each do |extra|
+              config = Mutineer::Config.new(
+                sources: [path], tests: [], operators: ["macro_removal"],
+                jobs: 1, cache_dir: Dir.tmpdir, project_root: Dir.tmpdir, **extra
+              )
+              error = assert_raises(Mutineer::ConfigError, extra.inspect) { Mutineer::Runner.execute(config) }
+              assert_includes error.message, "--test-command"
+              assert_equal "4", ENV["PARALLEL_WORKERS"]
+            end
+          end
+        end
+      end
+    end
+  ensure
+    prior.nil? ? ENV.delete("PARALLEL_WORKERS") : ENV["PARALLEL_WORKERS"] = prior
+  end
+
   # AE6: one dispatch in collect_jobs gives each operator subjects of its kind only.
   def test_each_operator_gets_only_subjects_of_its_kind
     Dir.mktmpdir do |root|

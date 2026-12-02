@@ -83,6 +83,8 @@ module Mutineer
     # @raise [Mutineer::WorkerDatabaseRefused] when a daemon run could not set up
     #   worker databases because RailsWorkerDb refused, under a written --daemon.
     # @raise [Mutineer::RunLockHeld] when another run holds the database lock.
+    # @raise [Mutineer::ConfigError] when `operators` names a class-body macro
+    #   operator and `test_command` is not set (#397).
     # @raise [ArgumentError] when a `test_command` run has a `load_path` entry
     #   the command cannot use (#645).
     def self.execute(config)
@@ -92,6 +94,8 @@ module Mutineer
       filter_owned = false
       urls_owned = false
       previous_parallel_workers = ENV["PARALLEL_WORKERS"]
+      # Before boot, coverage or a daemon. The ensure below puts PARALLEL_WORKERS back (#397).
+      config.check_macro_operators!
       RailsRunEnv.pin_process!
       # The CLI installs the filter first and owns it for the report that
       # follows this method. A library caller owns it for the run itself.

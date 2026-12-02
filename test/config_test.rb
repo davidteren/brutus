@@ -333,6 +333,33 @@ class ConfigTest < Minitest::Test
     assert_equal "--daemon", cfg.origin(:daemon)
   end
 
+  # KTD8 (#397): the macro operators need --test-command.
+  def test_check_macro_operators_raises_without_test_command
+    error = assert_raises(Mutineer::ConfigError) do
+      Config.new(operators: %w[arithmetic macro_removal]).check_macro_operators!
+    end
+    assert_includes error.message, "need --test-command"
+    refute error.message.start_with?("mutineer:"), "CLI.run adds the prefix"
+  end
+
+  def test_check_macro_operators_passes_with_test_command_or_without_macro_names
+    assert_nil Config.new(operators: %w[macro_option_removal], test_command: "bin/rails test %{files}").check_macro_operators!
+    assert_nil Config.new(operators: %w[arithmetic]).check_macro_operators!
+    assert_nil Config.new.check_macro_operators!
+  end
+
+  def test_the_macro_message_names_where_the_operators_came_from
+    {
+      "--operators" => Config.resolve({ operators: %w[macro_removal] }, {}),
+      "operators in .mutineer.yml" => Config.resolve({}, { operators: %w[macro_removal] })
+    }.each do |where, cfg|
+      error = assert_raises(Mutineer::ConfigError) { cfg.check_macro_operators! }
+      assert_includes error.message, "remove both names from #{where}."
+      assert_includes error.message, "rails:"
+      assert_includes error.message, "boot:"
+    end
+  end
+
   def test_known_keys_come_from_the_schema
     assert_equal Mutineer::CONFIG_OPTIONS.filter_map(&:yaml_key), Mutineer::KNOWN_KEYS
     assert_includes Mutineer::KNOWN_KEYS, "tests"
