@@ -1,0 +1,24 @@
+.expectation-fit/decisions/mutators-and-equivalent-skips.md
+  h_e8a5bb9272fa34 21
+lib/mutineer/mutators/macro_option_removal.rb
+  h_e8a5bb9272fa34 95-101
+lib/mutineer/mutators/macro_removal.rb
+  h_e8a5bb9272fa34 73-74,79-81,91,104-109,111-113
+test/mutators/macro_option_removal_test.rb
+  h_e8a5bb9272fa34 118-126
+test/mutators/macro_removal_test.rb
+  h_e8a5bb9272fa34 133-148
+test/rails_macro_test_command_test.rb
+  h_e8a5bb9272fa34 24-33,83-85,87,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c55f396826d7de4982cbc2fd5f400e39893c27c",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
