@@ -333,6 +333,27 @@ Otherwise leave that database out of `shared_databases`.
 On a SQLite primary with Rails 7.1 or later, each worker copies the file and the run stays parallel.
 On Postgres or MySQL, an extra database keeps the run on one worker.
 
+### Class-body macros
+
+The operators `macro_removal` and `macro_option_removal` change a class-body macro, such as a `has_many`, a `validates`, a `scope` or a callback ([#397](https://github.com/davidteren/mutineer/issues/397)).
+They are off by default. In 2.0 they run only with `--test-command`, because each mutant needs a class body that Ruby runs from the start.
+With `--rails`, `--boot`, `--daemon` or the in-process run, Mutineer exits 2 and names the command to use.
+
+`--test-command` also exits 2 when `.mutineer.yml` sets `rails: true` or `boot:`, and no flag turns `rails` off for one run ([#660](https://github.com/davidteren/mutineer/issues/660)).
+Mutineer reads one `.mutineer.yml`, so take those lines out of it for this run, for example on a branch or with a copy you restore after.
+The command:
+
+```sh
+SEED=1 mutineer run app/models --test test/models \
+  --test-command "bin/rails test %{files}" \
+  --operators arithmetic,comparison,boolean_connector,boolean_literal,statement_removal,macro_removal,macro_option_removal
+```
+
+If the clean run fails with `Gem::LoadError` for `uri`, your Mutineer has issue [#611](https://github.com/davidteren/mutineer/issues/611): no setting of Mutineer avoids it, so update to a release with its fix.
+
+Pass a wide `--test`, such as `--test test/models`. Only the test files of the run judge a macro mutant, so a test in another file that checks the macro cannot kill it.
+The README part [Class-body macros](https://github.com/davidteren/mutineer#class-body-macros) gives the list of macros, the cost and what is not mutated.
+
 ### Apps on Ruby < 3.4
 
 Mutineer needs Ruby ≥ 3.4 for stdlib Prism.

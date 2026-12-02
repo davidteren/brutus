@@ -190,20 +190,22 @@ class DocsContractTest < Minitest::Test
   def test_operator_pages_name_every_registered_operator
     defaults = Mutineer::MutatorRegistry::DEFAULT_NAMES
     tier2 = Mutineer::MutatorRegistry::TIER2_NAMES
+    macros = Mutineer::MutatorRegistry::MACRO_NAMES
     %w[README.md docs/index.md docs/index.html].each do |path|
       text = File.read(path)
-      (defaults + tier2).each do |name|
+      Mutineer::MutatorRegistry::ALL.each_key do |name|
         assert text.include?("`#{name}`") || text.include?(%(<td class="op">#{name}</td>)),
           "#{path} does not list the #{name} operator"
       end
     end
-    total = defaults.size + tier2.size
-    assert_includes File.read("README.md"), "| Operators | #{total} (#{defaults.size} by default, #{tier2.size} opt-in) |"
+    total = Mutineer::MutatorRegistry::ALL.size
+    assert_includes File.read("README.md"), "| Operators | #{total} (#{defaults.size} by default, #{total - defaults.size} opt-in) |"
     assert_includes File.read("docs/index.html"), %(<b class="odo" data-from="0">#{total}</b> types of code change)
     assert_includes File.read("docs/llms.txt"), "#{total} mutation operators"
     index = File.read("docs/index.html")
     assert_includes index, "<h2>#{count_word(total)} ways to break your code.</h2>"
     assert_includes index, "#{count_word(defaults.size)} run by default. #{count_word(tier2.size)} Tier-2 operators"
+    assert_includes index, "#{count_word(macros.size)} Tier-3 operators"
   end
 
   # Spells a count below 100 as the landing page does: 22 -> "Twenty-two".

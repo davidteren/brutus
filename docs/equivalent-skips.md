@@ -6,7 +6,7 @@ name only, so they are not always equivalent. The endless-range skip applies
 only when the receiver is an array or string literal, where `(1..)` and
 `(1...)` select the same elements.
 Mutineer counts every skip on this page when its operator runs. The collection-method,
-rescue-body, chain-link, call-to-receiver and range operators are not in the default set, so their skips
+rescue-body, chain-link, call-to-receiver, range and macro-option operators are not in the default set, so their skips
 are counted only when `--operators` selects them. The dry run prints the count,
 and the JSON report gives it in `summary.declined_by_operator`.
 
@@ -229,3 +229,21 @@ The value is discarded only when the `begin ... end` block, or the `x rescue y` 
 A body that is `nil`, `(nil)` or `()`, and an empty body, give no mutant at all, because the edit would change nothing. They are not counted as declined.
 
 On the Fizzy copy measured for #418, this skip declined none of the rescue bodies in `app/` and `lib/`.
+
+## Macro option removal
+
+The `macro_option_removal` operator is not in the default set, and in 2.0 it runs only with `--test-command` ([#397](https://github.com/davidteren/mutineer/issues/397)).
+It replaces one keyword option of a class-body macro with `**{}`. It skips an option when Rails raises without it while the file loads:
+
+- The last validator key of `validates`, such as `presence:` in `validates :name, presence: true, allow_nil: true`. `if`, `unless`, `on`, `allow_blank`, `allow_nil`, `strict` and `except_on` are not validators.
+- The last required key of a `validates_*_of` call, such as `with:` of `validates_format_of` or `in:` of `validates_inclusion_of`.
+- An association key that another key of the call needs, such as `through:` beside `source:`, or `as:` beside `foreign_type:`.
+
+Each skipped option counts as declined.
+
+A known equivalent: a `class_name:` that names the class Rails finds without it, such as `has_many :cards, class_name: "Card"`.
+Put `# mutineer:disable-line macro_option_removal` on the line that the report shows for the mutant. The marker hides each option mutant of that line.
+
+A removal that makes the file raise at load in another way, such as a `has_many` that a later `accepts_nested_attributes_for` needs, scores `killed` on `--test-command` when the app loads its classes lazily.
+With eager loading the suite stops before its summary, and the same mutant scores `error`.
+To leave it out, add an `ignore:` entry with a reason.

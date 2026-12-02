@@ -66,6 +66,21 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Macro mutants on `--test-command` (#397).** Two Tier-3 operators,
+  `macro_removal` and `macro_option_removal`, remove a class-body macro
+  (`has_many`, `validates`, `scope`, a callback and others) or one of its
+  keyword options. They are off by default. In 2.0 they run only with
+  `--test-command`; every other backend exits 2 and names that flag, and a
+  minor release can let more backends run them. `macro_option_removal`
+  declines an option that Rails needs while the file loads. Only the test
+  files of the run judge a macro mutant, so pass a wide `--test`. If the
+  clean run fails with `Gem::LoadError` for `uri`, your Mutineer has issue
+  #611: no setting of Mutineer avoids it, so update to a release with its
+  fix. Limits: #656 (scope and callback bodies), #657 (macros not on the
+  list), #658 (`with_options`, conditions, `class << self`), #659 (share of
+  load-error mutants), #660 (no flag turns `rails` off), #661 (ids of
+  calls that share a name).
+
 - **`summary.backend` and `summary.strategy` in the JSON report (#245).**
   They name the path that made the verdicts: `daemon`, `in_process` or
   `test_command`, and `reload` or `redefine`. The human and HTML reports
