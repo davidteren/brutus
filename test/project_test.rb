@@ -1654,7 +1654,16 @@ class ProjectTest < Minitest::Test
     m20: "F = -> { X ||= Struct.new(:a) do def m20; end end }\nconstants.map(&Object.method(:const_get))\n",
     m21: "F = -> { X ||= Struct.new(:a) do def m21; end end }\nObjectSpace.each_object(Proc) { 1 }\n",
     m22: "F = -> { X ||= Struct.new(:a) do def m22; end end }\ng = \"public_send\"\n",
-    m23: "F = -> { X ||= Struct.new(:a) do def m23; end end }\ninstance_eval { 1 }\n"
+    m23: "F = -> { X ||= Struct.new(:a) do def m23; end end }\ninstance_eval { 1 }\n",
+    m24: "(F = -> { X ||= Struct.new(:a) do def m24; end end }).call\n",
+    m25: "G = F = -> { X ||= Struct.new(:a) do def m25; end end }\nG.call\n",
+    m26: "f = F = -> { X ||= Struct.new(:a) do def m26; end end }\nf.call\n",
+    m27: "[F = -> { X ||= Struct.new(:a) do def m27; end end }].each(&:call)\n",
+    m28: "(class C\n  F = -> { X ||= Struct.new(:a) do def m28; end end }\nend).call\n",
+    m29: "F = -> { X ||= Struct.new(:a) do def m29; end end }\n\"F\".constantize.call\n",
+    m30: "F = -> { X ||= Struct.new(:a) do def m30; end end }\nERB.new(t).result(binding)\n",
+    m31: "F = -> { X ||= Struct.new(:a) do def m31; end end }\nObject.method(:\"const_\#{1}\").call(:F)\n",
+    m32: "F = -> { X ||= Struct.new(:a) do def m32; end end }\nObject.method(\"const_\" \"get\").call(:F)\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
@@ -1670,7 +1679,9 @@ class ProjectTest < Minitest::Test
     # #615: a `||=` in a lambda the load only stores runs after the load.
     n7: "F = -> { X ||= Struct.new(:a) do def n7; end end }\n",
     n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
-    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n"
+    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
+    n10: "module M\n  F = -> { X ||= Struct.new(:a) do def n10; end end }\n  Y = 1\nend\n",
+    n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only

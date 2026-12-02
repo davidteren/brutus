@@ -140,7 +140,8 @@ module Mutineer
     end
 
     # The constant `||=` writes, at any depth, inside a `->` lambda that the
-    # file stores in a constant and names nowhere else (#615). The load only
+    # file stores in a constant, in a statement whose value nothing reads
+    # ({lambda_stores}), and names nowhere else (#615). The load only
     # stores such a lambda, so it runs none of these writes: a test runs them,
     # and a second load does not skip them. Fail closed: a `lambda` or `proc`
     # block, a lambda the file stores in a variable, and a constant the file
@@ -158,18 +159,44 @@ module Mutineer
       named = Hash.new(0)
       nodes = [program]
       while (node = nodes.pop)
-        return [] if node.is_a?(Prism::CallNode) && NAMING_CALLS.include?(node.name)
+        return [] if node.is_a?(Prism::CallNode) && (NAMING_CALLS.include?(node.name) || computed_method_read?(node))
+        # Compared as strings: a literal with invalid bytes has no Symbol.
         return [] if (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) &&
-                     NAMING_CALLS.include?(node.unescaped.to_sym)
-        if (node.is_a?(Prism::ConstantWriteNode) || node.is_a?(Prism::ConstantPathWriteNode)) &&
-           node.value.is_a?(Prism::LambdaNode)
-          stores << node
-        end
+                     NAMING_CALLS.any? { |call| call.name == node.unescaped }
+        stores.concat(lambda_stores(node, node.equal?(program.statements))) if node.is_a?(Prism::StatementsNode)
         named[node.name] += 1 if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
         nodes.concat(node.compact_child_nodes)
       end
       stores.reject { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
             .flat_map { |store| or_writes(store.value) }
+    end
+
+    # The statements of `statements` that store a `->` lambda in a constant
+    # and whose value nothing reads: a statement before the last one, or any
+    # statement of the file's own top level. The last statement of a body,
+    # block or `begin` is its value, and a write inside an expression
+    # (`(F = -> { }).call`, `G = F = -> { }`) hands the lambda on, so neither
+    # counts ({deferred_or_writes}).
+    #
+    # @param statements [Prism::StatementsNode]
+    # @param top [Boolean] whether these are the file's top-level statements.
+    # @return [Array<Prism::ConstantWriteNode, Prism::ConstantPathWriteNode>]
+    def self.lambda_stores(statements, top)
+      statements.body.each_with_index.select do |statement, index|
+        (top || index < statements.body.size - 1) &&
+          (statement.is_a?(Prism::ConstantWriteNode) || statement.is_a?(Prism::ConstantPathWriteNode)) &&
+          statement.value.is_a?(Prism::LambdaNode)
+      end.map(&:first)
+    end
+
+    # Whether `call` is a {METHOD_READS} call whose name is not one plain
+    # literal (`method(:"const_#{x}")`), so it may return any method.
+    #
+    # @param call [Prism::CallNode]
+    # @return [Boolean]
+    def self.computed_method_read?(call)
+      first = call.arguments&.arguments&.first
+      METHOD_READS.include?(call.name) && !(first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode))
     end
 
     # The constant `||=` writes in `node`, at any depth.
@@ -273,7 +300,8 @@ module Mutineer
     # in the source. A file with one, or with a symbol or string of one
     # (`method(:const_get)`), may call a stored lambda while it loads
     # ({deferred_or_writes}).
-    NAMING_CALLS = (%i[const_get each_object] + SEND_CALLS + STRING_EVALS).freeze
+    NAMING_CALLS = (%i[const_get constantize safe_constantize binding each_object reachable_objects_from] +
+                    SEND_CALLS + STRING_EVALS).freeze
 
     # The calls that return a method by name for a later `call`
     # (`k.method(:alias_method).call(...)`).
