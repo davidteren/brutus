@@ -91,6 +91,8 @@ module Mutineer
         # An `ActiveModel::EachValidator` raises at load without `attributes:`,
         # and the source does not say which kind the validator is (#397).
         return symbol_key(pair) == :attributes if node.name == :validates_with
+        # A `with:` or `without:` regexp with `^` or `$` raises at load without `multiline: true`.
+        return true if symbol_key(pair) == :multiline && node.name == :validates_format_of && anchored_regexp?(rest)
 
         required = REQUIRED_OPTION_KEYS[node.name]
         if required && required.include?(symbol_key(pair))
@@ -99,6 +101,18 @@ module Mutineer
 
         needers = DEPENDENT_OPTION_KEYS.fetch(symbol_key(pair), [])
         rest.any? { |other| needers.include?(symbol_key(other)) }
+      end
+
+      # True when a `with:` or `without:` pair holds a regexp literal whose
+      # source has a line anchor, `^` or `$`. Rails then needs `multiline: true`.
+      #
+      # @param pairs [Array<Prism::AssocNode>] the other keyword pairs.
+      # @return [Boolean]
+      def anchored_regexp?(pairs)
+        pairs.any? do |other|
+          %i[with without].include?(symbol_key(other)) && other.value.is_a?(Prism::RegularExpressionNode) &&
+            other.value.unescaped.match?(/[\^$]/)
+        end
       end
 
       # The pair's key as a Symbol, or nil when it is not a symbol literal.

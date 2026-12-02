@@ -237,6 +237,7 @@ It replaces one keyword option of a class-body macro with `**{}`. It skips an op
 
 - The last validator key of `validates`, such as `presence:` in `validates :name, presence: true, allow_nil: true`. `if`, `unless`, `on`, `allow_blank`, `allow_nil`, `strict` and `except_on` are not validators.
 - The last required key of a `validates_*_of` call, such as `with:` of `validates_format_of` or `in:` of `validates_inclusion_of`.
+- `multiline: true` of `validates_format_of` when its regexp has `^` or `$`.
 - The `attributes:` key of `validates_with`. An `ActiveModel::EachValidator` needs it, and the source does not show which kind of validator the call names.
 - An association key that another key of the call needs, such as `through:` beside `source:`, or `as:` beside `foreign_type:`.
 
@@ -247,6 +248,6 @@ Put `# mutineer:disable-line macro_option_removal` on the line that the report s
 
 The `macro_removal` operator skips a call that a later statement of the same body names, because Rails raises while the file loads without it: an association that `accepts_nested_attributes_for` names, and a callback that a `skip_` call of the same name or a `skip_callback` names, such as `before_action :load_card` with `skip_before_action :load_card`. Each skipped removal counts as declined.
 
-A `macro_removal` or `macro_option_removal` mutant that makes the file raise at load in another way, such as the removal of a parent's `before_action` that a subclass in another file skips, scores `killed` on `--test-command` when the app loads its classes lazily ([#659](https://github.com/davidteren/mutineer/issues/659)).
+A `macro_removal` or `macro_option_removal` mutant that makes the file raise at load in another way, such as the removal of a parent's `before_action` that a subclass skips, or of an association that a concern's `included` block names, scores `killed` on `--test-command` when the app loads its classes lazily ([#659](https://github.com/davidteren/mutineer/issues/659)).
 With eager loading the suite stops before its summary, and the same mutant scores `error`.
 To leave it out, add an `ignore:` entry with a reason.

@@ -39,6 +39,7 @@ VALIDATION_ROWS = [
   "validates_confirmation_of :email, case_sensitive: false",
   "validates_exclusion_of :name, in: %w[a], allow_nil: true",
   "validates_format_of :name, with: /a/, allow_nil: true",
+  "validates_format_of :name, with: /^a$/, multiline: true, allow_nil: true",
   "validates_inclusion_of :name, in: %w[a], allow_nil: true",
   "validates_length_of :name, maximum: 5, allow_nil: true",
   "validates_size_of :name, maximum: 5, allow_nil: true",

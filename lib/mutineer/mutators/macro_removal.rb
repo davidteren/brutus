@@ -35,7 +35,7 @@ module Mutineer
       # `skip_before_action` (any `skip_` of the callback's name) or a
       # `skip_callback` that names a callback symbol. Every test would then
       # fail and the mutant would score killed with no test checking the macro
-      # (#397). A raise in another file, such as a subclass that skips a
+      # (#397). A raise from another body, such as a subclass that skips a
       # parent's callback, is #659.
       #
       # @param node [Prism::CallNode] macro call.

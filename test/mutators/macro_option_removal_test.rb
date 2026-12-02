@@ -81,6 +81,16 @@ class MacroOptionRemovalTest < Minitest::Test
     assert_includes text.byteslice(mutations.first.start_offset...mutations.first.end_offset), "except_on:"
   end
 
+  # Rails raises at load when an anchored regexp loses multiline: true (#397).
+  def test_declines_multiline_beside_an_anchored_regexp
+    mutations, declined, = mutations_for("class Card\n  validates_format_of :zip, with: /^\\d+$/, multiline: true\nend\n")
+    assert_equal 0, mutations.size
+    assert_equal 2, declined
+    mutations, declined, = mutations_for("class Card\n  validates_format_of :zip, with: /\\A\\d+\\z/, multiline: true\nend\n")
+    assert_equal 1, mutations.size
+    assert_equal 1, declined
+  end
+
   def test_validates_with_declines_only_attributes
     source = "class Card\n  validates_with FooValidator, if: :x\nend\n"
     mutations, declined, text = mutations_for(source)
