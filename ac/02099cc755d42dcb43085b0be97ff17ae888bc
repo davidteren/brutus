@@ -1,0 +1,57 @@
+action.yml
+  s_86a462b1b4a1b2::t_5fc1ed46d1708b 658
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_40310f92f5d58d 31-34,39,102,554,626
+docs/results.md
+  s_86a462b1b4a1b2::t_95602ead366190 124,132,134,138,142-143,145,147,152
+lib/mutineer/baseline.rb
+  s_86a462b1b4a1b2::t_43f401cdc09d23 48-49,52,56,65-67,86-89,143-144,155,158,161-164,171,173,176,196,246,249-251
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_81b898b4698a1c 1142,1144-1145,1149,1174,1356-1364,1372-1373,1376,1383-1385,1387-1391,1419-1423,1426,1428,1430-1437,1452
+lib/mutineer/job_plan.rb
+  s_86a462b1b4a1b2::t_8315bee1a6c33e 35-39,69,135,146,156,936-938,940,956,991,1027
+lib/mutineer/mutant_id.rb
+  s_86a462b1b4a1b2::t_331b6097b1c9b7 67-68
+lib/mutineer/reporter.rb
+  s_86a462b1b4a1b2::t_28296f8ae92eb5 83-84,108,118,288-289,300,336-337,340-342
+lib/mutineer/runner.rb
+  s_86a462b1b4a1b2::t_a05b1d35725888 66
+rake/fizzy_sample.rb
+  s_86a462b1b4a1b2::t_b7eed8c3a4d794 31
+test/action_harness_test.rb
+  s_86a462b1b4a1b2::t_b3ec899cf8a386 12,82
+test/baseline_test.rb
+  s_86a462b1b4a1b2::t_ddf8ad4cdb9ae3 36,98-103,105-106,342,344-351,354-355,357,360,442-444,446,448-449,549
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_a0459f09cdee8b 22-23,26,1944-1946,1950-1952,1956-1966,1968-1972,1977-1993,1995,2099-2101,2136,2144,2188,2212,2231-2243,3089,3107,3455-3458,3470,3474-3477,3543,3549-3558,3665-3667,3673,3682-3697,4079
+test/daemon_backend_contract_test.rb
+  s_86a462b1b4a1b2::t_e71bff68734376 1028-1030,1040,1045,1055
+test/equivalent_mutant_test.rb
+  s_86a462b1b4a1b2::t_a126083082402c 214-216,219,225,230,234,237-239,243,247-248,252-253,256-263,265-267,298,300,310,317-319,323-326,436-437,444-447
+test/fixtures/action_harness.sh
+  s_86a462b1b4a1b2::t_b45a4afa1355f7 184,186
+test/fizzy_sample_test.rb
+  s_86a462b1b4a1b2::t_e5347703a84fda 14,36
+test/json_reporter_test.rb
+  s_86a462b1b4a1b2::t_ca8625bbb7b234 656-657,660
+test/runner_test.rb
+  s_86a462b1b4a1b2::t_112e2e42edd1e6 1359-1361,1366,1368-1370
+test/v2_contract_guard_test.rb
+  s_86a462b1b4a1b2::t_45dff8070dae79 23-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac02099cc755d42dcb43085b0be97ff17ae888bc",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
