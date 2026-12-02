@@ -65,7 +65,7 @@ Use the gate’s sources, test files and operators.
 mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json   # exit 1 on NEW survivors or a score drop, exit 3 on an incomplete run
 ```
 
-A `--baseline` run must reach every mutant. With `fail_fast` on, Mutineer 2.0 exits 2 before the run. Pass `--no-fail-fast`, as the commands on this page do.
+A `--baseline` run must not stop at the first survivor. With `fail_fast` on, Mutineer 2.0 exits 2 before the run. Pass `--no-fail-fast`, as the commands on this page do.
 
 `--baseline` reports new survivors by [mutant id](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). It checks score drops only on full runs: a `--since` run and an `--only` run skip that check.
 With `--threshold`, the worse result sets the exit code.

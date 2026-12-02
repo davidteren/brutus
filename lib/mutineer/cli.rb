@@ -1280,6 +1280,7 @@ module Mutineer
                               sources: config.sources,
                               operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
                               copies: extras.fetch(:copies, {}),
+                              diff_of: reporter.method(:unified_diff),
                               project_root: config.project_root)
               end
       phases = extras.fetch(:timing, {})

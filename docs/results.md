@@ -28,6 +28,7 @@ They are not in the score.
 The JSON report lists their ids on the kept mutant as `copies`.
 `--baseline` treats a dropped copy as the mutant it repeats.
 A baseline survivor also matches through an id in `copies`, in the baseline report or in this run's report (#566).
+An id from the baseline's `copies` counts only when that survivor's stored `diff` shows the same edit.
 
 The [JSON schema](https://davidteren.github.io/mutineer/json-schema.html#summary) explains the rarer Uncapturable, Unplaceable, and Ran at load results.
 

@@ -163,7 +163,13 @@ module Mutineer
     # the baseline run and this run, so a stored survivor also matches a
     # current result through the ids this run dropped as repeats of it
     # (`copies:`), and through the ids its own stored `copies` list holds
-    # (#566). When a stored survivor matches more than one current result, the
+    # (#566). A stored copy id is old evidence: the source can change under it
+    # and MutantId can give a different edit the same id (a `" "` emptied
+    # yesterday, a `""` filled today). So a match through a stored `copies`
+    # id also needs the stored `diff` to equal this result's diff (`diff_of:`),
+    # hunk line numbers aside. Without that evidence the link does not count,
+    # and the result reads as a new survivor (loud, never a silent pass).
+    # When a stored survivor matches more than one current result, the
     # worst kind wins: a survivor, then an undecided result, then a kill or an
     # ignore. A stored edit that still survives under one id is never fixed.
     #
@@ -175,17 +181,23 @@ module Mutineer
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
     # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as
     #   repeats of that edit ({JobPlan.collect_jobs}, #566).
+    # @param diff_of [#call, nil] result => its unified diff text (Reporter#unified_diff); the
+    #   evidence a stored `copies` id needs. nil makes every stored `copies` link count as none.
     # @param project_root [String] root that survivor `file` paths resolve against.
     # @return [Mutineer::Baseline::Delta] delta summary.
     def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, operators: nil,
-             copies: {}, project_root: Dir.pwd)
+             copies: {}, diff_of: nil, project_root: Dir.pwd)
       current = aggregate.surviving_mutants
-      baseline_ids = @survivors.flat_map { |h| stored_ids(h) }.to_set
       source_keys = sources&.map { |path| ProjectPath.relative(path, project_root) }&.to_set
       operator_names = operators&.map(&:to_s)&.to_set
 
-      new_survivors = current.reject { |r| [r.id, *copies.fetch(r.id, [])].any? { |id| baseline_ids.include?(id) } }
       survivor_index = match_index(current, copies)
+      stored_by_id = Hash.new { |hash, id| hash[id] = [] }
+      @survivors.each { |h| stored_ids(h).each { |id| stored_by_id[id] << h } }
+      new_survivors = current.reject do |r|
+        index = match_index([r], copies)
+        index.keys.flat_map { |id| stored_by_id.fetch(id, []) }.any? { |h| stored_match(index, h, diff_of) }
+      end
       undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) }, copies)
       fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? }, copies)
       # Under a diff-scoped side an out-of-scope baseline survivor was never
@@ -194,12 +206,12 @@ module Mutineer
       fixed = []
       unverified = []
       @survivors.each do |h|
-        next if stored_match(survivor_index, h)
+        next if stored_match(survivor_index, h, diff_of)
 
-        if (r = stored_match(undecided_index, h))
+        if (r = stored_match(undecided_index, h, diff_of))
           unverified << h.merge("status" => r.status.to_s)
         elsif unscoped
-          status = if stored_match(fixed_index, h) then nil
+          status = if stored_match(fixed_index, h, diff_of) then nil
                    elsif partial || aggregate.total.zero? then "not_run"
                    else absent_status(h, source_keys, operator_names, project_root)
                    end
@@ -291,13 +303,37 @@ module Mutineer
     end
 
     # The current result in `index` that a stored survivor names under any of
-    # its ids, or nil.
+    # its ids, or nil. Its own id needs no more evidence. An id from its stored
+    # `copies` list counts only when the stored diff is this result's diff.
     #
     # @param index [Hash{String => Mutineer::Result}] from {#match_index}.
     # @param stored [Hash] a stored survivor.
+    # @param diff_of [#call, nil] result => its unified diff text.
     # @return [Mutineer::Result, nil]
-    def stored_match(index, stored)
-      index.values_at(*stored_ids(stored)).compact.first
+    def stored_match(index, stored, diff_of)
+      stored_ids(stored).each_with_index do |id, i|
+        r = index[id]
+        return r if r && (i.zero? || same_edit?(stored, r, diff_of))
+      end
+      nil
+    end
+
+    # True when a stored survivor's `diff` and a current result's diff show
+    # the same edit. The `@@` hunk header is left out, so a line shift above
+    # the edit does not break the match. A missing diff on either side is
+    # no evidence.
+    #
+    # @param stored [Hash] a stored survivor.
+    # @param result [Mutineer::Result] a current result.
+    # @param diff_of [#call, nil] result => its unified diff text.
+    # @return [Boolean]
+    def same_edit?(stored, result, diff_of)
+      before = stored["diff"]
+      now = diff_of&.call(result)
+      return false unless before.is_a?(String) && now.is_a?(String)
+
+      edit = ->(text) { text.lines.reject { |line| line.start_with?("@@") } }
+      edit.(before) == edit.(now)
     end
 
     # Every id that names a stored survivor: its own id first, then the ids

@@ -352,7 +352,10 @@ All notable changes to this project are documented here. The format is based on
   run kept different copies, the stored survivor read as fixed and the same
   edit read as a new survivor, so `--baseline` could exit 1 with no real
   regression. A stored survivor now also matches through the ids in `copies`,
-  in the baseline report and in this run. The exit code of such a run can
+  in the baseline report and in this run. An id from the baseline's `copies`
+  counts only when the stored `diff` shows the same edit: ids hash the
+  whitespace-normalised source, so an old id can name a different edit now,
+  and that edit stays a new survivor. The exit code of such a run can
   change from 1 to 0.
 - **A `connects_to` in `ApplicationRecord` no longer moves a `--rails --daemon`
   fork off its worker database on PostgreSQL and MySQL (#621).** On a SQLite
