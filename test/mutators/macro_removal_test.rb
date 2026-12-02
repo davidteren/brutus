@@ -45,6 +45,21 @@ class MacroRemovalTest < Minitest::Test
         skip_before_action :load_card, only: :index
       end
     RUBY
+    # skip_callback names the event and the kind before the callback.
+    model = <<~RUBY
+      class Card
+        before_save :normalize
+        after_save :save
+        skip_callback :save, :before, :normalize, if: :imported?
+      end
+    RUBY
+    with_source(model) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "before_save(:normalize)" => [0, 1], "after_save(:save)" => [1, 0] }, found)
+    end
     with_source(source) do |path, text|
       found = macro_subjects(path).to_h do |subject|
         operator = Mutineer::Mutators::MacroRemoval.new

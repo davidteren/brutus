@@ -32,24 +32,29 @@ module Mutineer
       # True when a later statement of the same body names this call, so
       # Rails raises while the file loads without it: an
       # `accepts_nested_attributes_for` that names an association, or a
-      # `skip_before_action` (any `skip_` of the callback's name) that names a
-      # callback symbol. Every test would then fail and the mutant would score
-      # killed with no test checking the macro (#397). A raise in another
-      # file, such as a subclass that skips a parent's callback, is #659.
+      # `skip_before_action` (any `skip_` of the callback's name) or a
+      # `skip_callback` that names a callback symbol. Every test would then
+      # fail and the mutant would score killed with no test checking the macro
+      # (#397). A raise in another file, such as a subclass that skips a
+      # parent's callback, is #659.
       #
       # @param node [Prism::CallNode] macro call.
       # @return [Boolean]
       def needed_at_load?(node)
-        needer = ASSOCIATION_CALLS.include?(node.name) ? :accepts_nested_attributes_for : :"skip_#{node.name}"
-        return false unless @source.include?(needer.to_s)
+        needers = ASSOCIATION_CALLS.include?(node.name) ? %i[accepts_nested_attributes_for] : [:"skip_#{node.name}", :skip_callback]
+        return false unless needers.any? { |needer| @source.include?(needer.to_s) }
 
         names = (node.arguments&.arguments || []).grep(Prism::SymbolNode).map(&:value)
-        names = names.first(1) if needer == :accepts_nested_attributes_for
+        names = names.first(1) if ASSOCIATION_CALLS.include?(node.name)
         return false if names.empty?
 
         siblings(node).any? do |other|
-          other.is_a?(Prism::CallNode) && other.receiver.nil? && other.name == needer &&
-            other.arguments&.arguments&.any? { |arg| arg.is_a?(Prism::SymbolNode) && names.include?(arg.value) }
+          next false unless other.is_a?(Prism::CallNode) && other.receiver.nil? && needers.include?(other.name)
+
+          # skip_callback :save, :before, :name: the event and the kind come first.
+          args = other.arguments&.arguments || []
+          args = args.drop(2) if other.name == :skip_callback
+          args.any? { |arg| arg.is_a?(Prism::SymbolNode) && names.include?(arg.value) }
         end
       end
 
