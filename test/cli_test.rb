@@ -175,7 +175,7 @@ class CliTest < Minitest::Test
       File.write(File.join(dir, "card.rb"), "class Card\n  validates :name, presence: true\nend\n")
       _, err, status = mutineer("run", "card.rb", "--operators", "macro_removal", chdir: dir)
       assert_equal 2, status.exitstatus, err
-      err.each_line { |line| assert_match(/\Amutineer:/, line), line }
+      err.each_line { |line| assert_match(/\Amutineer:/, line, line) }
       assert_includes err, "--test-command"
       assert_includes err, "remove both names from --operators."
       refute Dir.exist?(File.join(dir, ".mutineer")), "nothing ran"
