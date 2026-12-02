@@ -1,0 +1,14 @@
+test/cli_test.rb
+  h_e8a5bb9272fa34 178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a81c24b4d38d88b57cb76bdf513dc94f1f9784b0",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
