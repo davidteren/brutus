@@ -207,7 +207,7 @@ module Mutineer
     # puts in +RUBYLIB+ and the entries it skips. An entry that cannot be
     # resolved, such as `~nosuchuser/lib`, is skipped too. The CLI exits 2 for
     # a skipped entry (#581); a library caller that skips the CLI still gets
-    # only the usable ones.
+    # only the usable ones, with no message (#645).
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
