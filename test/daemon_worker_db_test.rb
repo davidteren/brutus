@@ -698,8 +698,10 @@ class DaemonWorkerDbTest < Minitest::Test
     with_client(errio: StringIO.new) do |client|
       assert_equal "survived", verdict(client, id: 40, code: original, worker: 0)
       err = assert_raises(Mutineer::DaemonBootError) { verdict(client, id: 41, code: original, worker: 1) }
+      # The cause after the marker is the driver's own text. Depending on which
+      # step fails first, SQLite names the file or says only "unable to open
+      # database file", so only the marker is asserted.
       assert err.message.start_with?(Mutineer::ChildCause::WORKER_DB_FAILED), err.message
-      assert_includes err.message, "test-1.sqlite3"
     end
   ensure
     Dir.rmdir(blocker) if blocker && File.directory?(blocker)
