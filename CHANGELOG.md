@@ -72,7 +72,10 @@ All notable changes to this project are documented here. The format is based on
   keyword options. They are off by default. In 2.0 they run only with
   `--test-command`; every other backend exits 2 and names that flag, and a
   minor release can let more backends run them. `macro_option_removal`
-  declines an option that Rails needs while the file loads. Only the test
+  declines an option that Rails needs while the file loads. A macro subject
+  is named with its call, such as `Card.has_many(:entropies)` or
+  `Card.before_save()`, in the JSON `subject` field and in `--only`; it is
+  not a method name, so do not split it as `Class.method`. Only the test
   files of the run judge a macro mutant, so pass a wide `--test`. If the
   clean run fails with `Gem::LoadError` for `uri`, your Mutineer has issue
   #611: no setting of Mutineer avoids it, so update to a release with its

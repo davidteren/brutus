@@ -89,6 +89,10 @@ class MacroOptionRemovalTest < Minitest::Test
     mutations, declined, = mutations_for("class Card\n  validates_format_of :zip, with: /\\A\\d+\\z/, multiline: true\nend\n")
     assert_equal 1, mutations.size
     assert_equal 1, declined
+    # A constant or an interpolation may hold an anchor, so multiline: stays.
+    mutations, declined, = mutations_for("class Card\n  validates_format_of :zip, with: ZIP_RE, multiline: true\nend\n")
+    assert_equal 0, mutations.size
+    assert_equal 2, declined
   end
 
   def test_validates_with_declines_only_attributes

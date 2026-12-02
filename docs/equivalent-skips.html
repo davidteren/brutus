@@ -175,7 +175,7 @@ ignore:
     <ul>
       <li>The last validator key of <code>validates</code>, such as <code>presence:</code> in <code>validates :name, presence: true, allow_nil: true</code>. <code>if</code>, <code>unless</code>, <code>on</code>, <code>allow_blank</code>, <code>allow_nil</code>, <code>strict</code> and <code>except_on</code> are not validators.</li>
       <li>The last required key of a <code>validates_*_of</code> call, such as <code>with:</code> of <code>validates_format_of</code> or <code>in:</code> of <code>validates_inclusion_of</code>.</li>
-      <li><code>multiline: true</code> of <code>validates_format_of</code> when its regexp has <code>^</code> or <code>$</code>.</li>
+      <li><code>multiline: true</code> of <code>validates_format_of</code>, unless its regexp is a literal with no <code>^</code> or <code>$</code>.</li>
       <li>The <code>attributes:</code> key of <code>validates_with</code>. An <code>ActiveModel::EachValidator</code> needs it, and the source does not show which kind of validator the call names.</li>
       <li>An association key that another key of the call needs, such as <code>through:</code> beside <code>source:</code>, or <code>as:</code> beside <code>foreign_type:</code>.</li>
     </ul>
