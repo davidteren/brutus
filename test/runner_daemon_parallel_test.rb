@@ -23,12 +23,10 @@ class RunnerDaemonParallelTest < Minitest::Test
   end
 
   # Order-independent outcome identity: parallel finish order must not change it.
+  # Each mutant id with its status, as the PostgreSQL and MySQL tests compare
+  # (20-D2 U5): equal counts can hide two mutants that swapped verdicts.
   def identity(aggregate)
-    {
-      score: aggregate.mutation_score,
-      killed: aggregate.killed_count,
-      survivors: aggregate.surviving_mutants.map(&:id).sort
-    }
+    aggregate.results.map { |result| [result.id, result.status] }.sort
   end
 
   def assert_parallel_matches_serial(test_file)

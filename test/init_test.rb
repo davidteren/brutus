@@ -48,7 +48,8 @@ class InitTest < Minitest::Test
       path = File.join(dir, ".mutineer.yml")
       text = File.read(path)
       assert_includes text, "rails: true"
-      assert_includes text, "# daemon: true"
+      assert_includes text, "# daemon: false"
+      assert_includes text, "Minitest --rails uses the daemon. Remove the # to run in-process, one mutant at a time."
       assert_includes text, "https://davidteren.github.io/mutineer/rails.html#daemon"
       _stdout, warn = capture_io { @hash = Mutineer::Config.from_file(path) }
       assert_empty warn

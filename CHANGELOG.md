@@ -31,9 +31,26 @@ All notable changes to this project are documented here. The format is based on
    longer scores `error` mutants.
 7. Gone: `summary.legacy_id_matches` in the JSON report, and the old-id
    annotation of the Action.
+8. A Minitest `--rails` run now uses the daemon. Pass `--no-daemon` (or
+   `daemon: false`) to keep the 1.x path. A `timeout:` value does not apply
+   to the daemon: its limit is 60 seconds for each mutant. The daemon uses
+   `reload`, so some verdicts and the score can change. `summary.backend` in
+   the JSON report says which path ran. If a job uses `--baseline`, record a
+   new baseline with the 2.0 default, or pass `--no-daemon` to keep the old
+   one: a baseline from the in-process path can show new survivors on the
+   daemon with no code change. A test database role that may not create
+   databases still gets a working run: one daemon worker on the test database
+   itself, with a warning that names the grant (for PostgreSQL,
+   `ALTER ROLE <role> CREATEDB`) that gives each worker its own copy.
 
 ### Added
 
+- **`summary.backend` and `summary.strategy` in the JSON report (#245).**
+  They name the path that made the verdicts: `daemon`, `in_process` or
+  `test_command`, and `reload` or `redefine`. The human and HTML reports
+  print one `Backend:` row. A `--baseline` run whose baseline was recorded
+  with the other strategy says so on stderr; its exit code does not change.
+  Schema `2.0`.
 - **The HTML report shows the baseline comparison (#343).** With
   `--baseline`, `--format html` adds a "Baseline comparison" section with
   the same lines as the human report, including the verdict. A run could exit
@@ -68,6 +85,29 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: a Minitest `--rails` run uses the daemon by default (#245).**
+  With no `daemon` value, it boots the app once, gives each worker its own
+  test database, uses the `reload` strategy, and runs one worker per
+  processor (`--jobs N` sets the count; `--jobs 1` is a serial daemon run).
+  `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`,
+  `--coverage-from`, a written `--strategy redefine` and `--dry-run` stay
+  in-process: `redefine` unless a strategy is written, and one worker. A
+  written `--jobs N` on such a run prints one warning. When the default
+  daemon cannot set up worker databases because Mutineer refuses them (SQLite
+  in memory, a SQLite pool or config class the workers cannot copy, an
+  adapter or MySQL
+  version it cannot copy, a PostgreSQL role
+  without CREATEDB, a lost connection, a busy template database), the run
+  prints one warning and runs one daemon worker on the test database itself; a written
+  `--daemon` exits 3. A held run lock never falls back. An app with no
+  ActiveRecord runs one worker on the default daemon (#640). A written
+  `timeout:` has no effect on the daemon (#639). Some verdicts differ between
+  `redefine` and `reload`, so a score can change (#284). The 1.x notice
+  "in Mutineer 2.0, --rails uses --daemon by default" is gone. A SQLite
+  primary with no file now stops the daemon before coverage, `reload` needs
+  a writable source directory (a read-only checkout needs `--no-daemon`), and the lock
+  stop line names `Mutineer::RailsWorkerDb::RunLocked` instead of
+  `RuntimeError`.
 - **Breaking: an untrustworthy run exits 3 (#244).** Exit 1 now means only
   that the tests are too weak: a score below `--threshold`, or a
   `--baseline` regression. A red unmutated suite, a source it cannot read,
@@ -151,14 +191,16 @@ All notable changes to this project are documented here. The format is based on
   stops with `another Mutineer run is using <file>`. The breaking part: on a
   SQLite primary, a SQLite connection that is not a plain file in
   `config/database.yml` (an inline `establish_connection` hash on a file, or a
-  `file:` name for a file, the primary included) stops the run before any
-  mutant if the app registers it at boot, on any Rails version. If a test
+  `file:` name for a file, the primary included) is refused before any
+  mutant if the app registers it at boot, on any Rails version: a written
+  `--daemon` stops the run, and the 2.0 default daemon runs one worker on the
+  test database (#245). If a test
   opens it later and it is still registered when the tests end, each mutant
   whose tests open it scores `error`, also with one worker. A connection in
   memory (`:memory:`) is private to each process and is not refused; on Rails
   7.0 a memory URI (`file::memory:`) is refused, because Rails 7.0 may open it
   as a plain file. A SQLite file config with a custom config class (no
-  `_database=`) also stops the run, naming the config. Before, such a pool
+  `_database=`) is refused the same way, naming the config. Before, such a pool
   stayed on a base file every worker shares. The way out: declare the file in
   `config/database.yml` and connect with `establish_connection(:name)`; for a
   `file:` primary, use a plain path. On a PostgreSQL or MySQL primary nothing

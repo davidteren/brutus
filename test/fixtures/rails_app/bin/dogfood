@@ -3,6 +3,8 @@
 # contracts the gem's own (Rails-free) suite cannot: that --rails boots a real
 # config/environment + Zeitwerk + ActiveRecord with transactional fixtures, and
 # that the strong/weak/baseline gates return the documented exit codes.
+# The five gate runs use plain --rails, so they prove the 2.0 default path
+# (the daemon, reload). A check that pins an in-process verdict passes --no-daemon.
 #
 # Run from anywhere; it cd's to the app. Requires `bundle install` to have run in
 # this directory first (the CI job and the README do that).
@@ -56,10 +58,11 @@ expect_exit 0 "strong --baseline (strong)" -- \
   bundle exec mutineer run "$SRC" --test "$STRONG" --rails --baseline "$BASELINE"
 
 echo "== a line that ran at boot is ran_at_load, not a false survivor (#187) =="
+# --no-daemon: this pins the in-process verdict (the daemon path has its own tests).
 REPORT="$(mktemp)"
-expect_exit 0 "price_list --rails --threshold 100" -- \
+expect_exit 0 "price_list --rails --no-daemon --threshold 100" -- \
   bundle exec mutineer run app/models/price_list.rb --test test/models/price_list_test.rb \
-  --rails --threshold 100 --format json --output "$REPORT"
+  --rails --no-daemon --threshold 100 --format json --output "$REPORT"
 ruby -rjson -e 's = JSON.parse(File.read(ARGV[0]))["summary"]
   abort "FAIL: expected 1 ran_at_load, got #{s.inspect}" unless s.values_at("ran_at_load", "killed", "survived", "no_coverage") == [1, 1, 0, 0]
   # #286: no test covers the line (the initializer ran it at boot), so the mutant never ran.
@@ -68,9 +71,9 @@ echo "ok: price_list mutant is ran_at_load, not tested"
 
 echo "== a model in a namespace directory scores under --strategy reload (#253) =="
 REPORT="$(mktemp)"
-expect_exit 0 "billing/fee --rails --strategy reload --threshold 100" -- \
+expect_exit 0 "billing/fee --rails --no-daemon --strategy reload --threshold 100" -- \
   bundle exec mutineer run app/models/billing/fee.rb --test test/models/billing/fee_test.rb \
-  --rails --strategy reload --threshold 100 --format json --output "$REPORT"
+  --rails --no-daemon --strategy reload --threshold 100 --format json --output "$REPORT"
 ruby -rjson -e 's = JSON.parse(File.read(ARGV[0]))["summary"]
   abort "FAIL: expected every billing/fee mutant killed, got #{s.inspect}" unless s["killed"] > 1 && s.values_at("survived", "errored", "no_coverage") == [0, 0, 0]' "$REPORT"
 echo "ok: billing/fee mutants are killed"

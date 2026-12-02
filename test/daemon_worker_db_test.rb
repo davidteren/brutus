@@ -772,6 +772,84 @@ class DaemonWorkerDbTest < Minitest::Test
     stop_holder(holder)
   end
 
+  # 20-D2 KTD4: a lock a daemon meets at boot keeps its class to the client.
+  # A "solo" daemon asks for the exclusive lock at boot, as the one worker of
+  # a fallback run does. The boot reply has kind "locked", so the client
+  # raises RunLockHeld, which never starts the in-process fallback.
+  def test_a_lock_met_at_worker_boot_raises_run_lock_held
+    skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    holder = spawn_holder(<<~RUBY)
+      require "./config/environment"
+      require #{WORKER_DB.inspect}
+      Mutineer::RailsWorkerDb.prepare_worker!
+      $stdout.puts "READY"
+      $stdout.flush
+      sleep 180
+    RUBY
+    client = Mutineer::DaemonClient.new(boot: boot_config.merge(db_role: "solo"), app_root: APP, errio: StringIO.new)
+    error = assert_raises(Mutineer::RunLockHeld) { client.start }
+    assert_includes error.message, "Mutineer::RailsWorkerDb::RunLocked: another Mutineer run is using #{SQLITE_BASE}"
+  ensure
+    client&.quit
+    stop_holder(holder)
+  end
+
+  # KTD5: the in-process fallback takes no lock, so a held lock stops a
+  # default-daemon run too. Its message names neither the fallback nor
+  # --no-daemon: an in-process run beside the other run could change its verdicts.
+  def test_a_held_lock_never_falls_back
+    skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    holder = spawn_holder(<<~RUBY)
+      require "./config/environment"
+      require #{WORKER_DB.inspect}
+      Mutineer::RailsWorkerDb.prepare_worker!
+      $stdout.puts "READY"
+      $stdout.flush
+      sleep 180
+    RUBY
+    out, status = run_cli(2, default: true)
+    assert_equal 3, status.exitstatus, out
+    assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
+    refute_includes out, "in-process fallback"
+    refute_includes out, "--no-daemon"
+    refute_match(/mutation score/i, out)
+  ensure
+    stop_holder(holder)
+  end
+
+  # 20-D2: the one-worker fallback end to end on SQLite, as a user runs it.
+  # An inline SQLite pool registered at boot is refused at provision (kind
+  # "refused"), so a default-daemon run warns once, keeps the daemon and
+  # reload with one worker on the test database itself, and scores.
+  def test_a_refused_inline_pool_takes_the_one_worker_fallback
+    skip "SQLite tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    Dir.mktmpdir do |dir|
+      File.delete(File.expand_path("storage/test-1.sqlite3", APP)) if File.exist?(File.expand_path("storage/test-1.sqlite3", APP))
+      report = File.join(dir, "report.json")
+      out, status = run_resolved_cli(2, report, env: { "MUTINEER_INLINE_POOL" => "boot" })
+      assert_equal 0, status.exitstatus, out
+      assert_equal 1, out.scan("This run uses one daemon worker on the test database itself.").size, out
+      summary = JSON.parse(File.read(report)).fetch("summary")
+      assert_equal %w[daemon reload], summary.values_at("backend", "strategy")
+      assert_equal 100.0, summary["score"]
+      assert_operator summary["killed"], :>, 0
+      refute File.exist?(File.expand_path("storage/test-1.sqlite3", APP)), "a second worker must not start"
+    end
+  end
+
+  # The command a user types, under the app's own bundle (`bundle exec
+  # mutineer` in the app), so every path of the run has the app's gems. No daemon value is
+  # written, so the daemon is the --rails default. Writes a JSON report.
+  def run_resolved_cli(jobs, report, env: {})
+    Open3.capture2e(app_env.merge("DATABASE_URL" => nil, "RAILS_ENV" => "test").merge(env),
+                    "bundle", "exec", "mutineer", "run", ORDER, "--test", TEST, "--rails",
+                    "--jobs", jobs.to_s, "--format", "json", "--output", report,
+                    chdir: APP, unsetenv_others: true)
+  end
+
   # A mutant fork closes its copy of the lock file. The parent's lock stays.
   def test_the_sqlite_lock_survives_a_fork_child_that_frees_its_copy
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
@@ -994,16 +1072,19 @@ class DaemonWorkerDbTest < Minitest::Test
   end
 
   # Run the CLI on the fixture and return its combined output and status.
-  def run_cli(jobs, boot: "config/environment", env: {})
+  # `default: true` resolves the config as the command line does with no
+  # daemon value, so the daemon is the --rails default (20-D2).
+  def run_cli(jobs, boot: "config/environment", env: {}, default: false)
+    fields = "sources: [#{ORDER.inspect}], tests: [#{TEST.inspect}], project_root: #{APP.inspect}, " \
+             "boot: #{boot.inspect}, rails: true, jobs: #{jobs}"
+    build = if default
+              "Mutineer::Config.resolve({ #{fields} }, {})"
+            else
+              "Mutineer::Config.new(#{fields}, daemon: true, strategy: \"reload\", framework: \"minitest\")"
+            end
     script = <<~RUBY
       require "mutineer"
-      config = Mutineer::Config.new(
-        sources: [#{ORDER.inspect}],
-        tests: [#{TEST.inspect}],
-        project_root: #{APP.inspect},
-        boot: #{boot.inspect},
-        rails: true, daemon: true, strategy: "reload", framework: "minitest", jobs: #{jobs}
-      )
+      config = #{build}
       Mutineer::CLI.run(config)
     RUBY
     Open3.capture2e(fixture_run_env(env), "bundle", "exec", "ruby", "-Ilib", "-e", script, chdir: ROOT)

@@ -514,7 +514,9 @@ class ConfigTest < Minitest::Test
       cfg = Config.resolve({}, @hash)
       assert_equal "config/environment", cfg.boot
       assert_equal true, cfg.rails
-      assert_equal "redefine", cfg.strategy # --rails sugar, no explicit --strategy
+      assert_equal true, cfg.daemon
+      assert_equal true, cfg.daemon_by_default?
+      assert_equal "reload", cfg.strategy # Minitest --rails sugar, no explicit --strategy
     end
   end
 
@@ -714,14 +716,34 @@ class ConfigTest < Minitest::Test
     assert_equal true, Config.resolve({ verbose: true }, {}).verbose
   end
 
-  # In-process --rails shares one DB; always serial. --daemon may use --jobs N.
-  def test_resolve_rails_defaults_jobs_to_one
-    assert_equal 1, Config.resolve({ rails: true }, {}).jobs
+  # Minitest --rails uses the daemon and the processor count.
+  def test_resolve_rails_defaults_to_the_daemon
+    cfg = Config.resolve({ rails: true, tests: ["test/a_test.rb"] }, {})
+    assert cfg.daemon
+    assert cfg.daemon_by_default?
+    assert_equal Etc.nprocessors, cfg.jobs
+    assert_equal "reload", cfg.strategy
+    refute cfg.explicit?(:daemon)
   end
 
-  def test_resolve_rails_forces_serial_even_when_jobs_explicit
-    cfg = Config.resolve({ rails: true, jobs: 4 }, {})
+  def test_resolve_rails_jobs_one_stays_a_serial_daemon
+    cfg = Config.resolve({ rails: true, jobs: 1, tests: ["test/a_test.rb"] }, {})
+    assert cfg.daemon_by_default?
     assert_equal 1, cfg.jobs
+    assert_equal "reload", cfg.strategy
+  end
+
+  def test_resolve_rails_keeps_an_explicit_job_count_on_the_default_daemon
+    cfg = Config.resolve({ rails: true, jobs: 4, tests: ["test/a_test.rb"] }, {})
+    assert cfg.daemon
+    assert_equal 4, cfg.jobs
+  end
+
+  # A no-daemon --rails run shares one test database, so it runs one worker.
+  def test_resolve_no_daemon_rails_forces_serial_even_when_jobs_explicit
+    cfg = Config.resolve({ rails: true, daemon: false, jobs: 4 }, {})
+    assert_equal 1, cfg.jobs
+    assert_equal 4, cfg.jobs_before_in_process
   end
 
   def test_resolve_rails_daemon_keeps_explicit_jobs
@@ -776,8 +798,160 @@ class ConfigTest < Minitest::Test
     assert_equal "reload", cfg.strategy
   end
 
-  def test_rails_sugar_redefines_strategy_when_nobody_wrote_one
-    assert_equal "redefine", Config.resolve({ rails: true }, {}).strategy
+  def test_rails_sugar_reloads_when_nobody_wrote_a_strategy
+    cfg = Config.resolve({ rails: true, tests: ["test/a_test.rb"] }, {})
+    assert_equal "reload", cfg.strategy
+  end
+
+  def test_no_daemon_keeps_redefine_and_one_job
+    cfg = Config.resolve({ rails: true, daemon: false, tests: ["test/a_test.rb"] }, {})
+    refute cfg.daemon
+    refute cfg.daemon_by_default?
+    assert_equal "redefine", cfg.strategy
+    assert_equal 1, cfg.jobs
+  end
+
+  def test_rspec_rails_stays_in_process_with_no_warning
+    cfg = nil
+    _, err = capture_io { cfg = Config.resolve({ rails: true, tests: ["spec/a_spec.rb"] }, {}) }
+    assert_equal "rspec", cfg.framework
+    refute cfg.daemon
+    assert_equal 1, cfg.jobs
+    assert_equal "redefine", cfg.strategy
+    assert_empty err
+  end
+
+  # Each of these works only in-process, or runs no tests. Config.resolve
+  # prints nothing: the CLI warns once, after its last call.
+  def test_matrix_coverage_from_and_dry_run_keep_the_daemon_off
+    base = { rails: true, tests: ["test/a_test.rb"] }
+    [{ matrix: true }, { coverage_from: "coverage.json" }, { dry_run: true }].each do |extra|
+      cfg = nil
+      _, err = capture_io { cfg = Config.resolve(base.merge(extra), {}) }
+      refute cfg.daemon, extra.inspect
+      refute cfg.daemon_by_default?, extra.inspect
+      assert_equal "redefine", cfg.strategy, extra.inspect
+      assert_equal 1, cfg.jobs, extra.inspect
+      assert_empty err
+    end
+  end
+
+  # The daemon runs --fail-fast with one worker (DaemonBackend.execute), so
+  # the flag only stops the run early. It does not change the path.
+  def test_fail_fast_keeps_the_default_daemon
+    cfg = Config.resolve({ rails: true, fail_fast: true, tests: ["test/a_test.rb"] }, {})
+    assert cfg.daemon_by_default?
+    assert_equal "reload", cfg.strategy
+  end
+
+  # A default must not overrule a written choice (D11): no daemon, and no
+  # "--daemon uses --strategy reload" warning about a flag nobody wrote.
+  def test_a_written_redefine_keeps_the_run_in_process_with_no_daemon_warning
+    cfg = nil
+    _, err = capture_io do
+      cfg = Config.resolve({ rails: true, strategy: "redefine", tests: ["test/order_test.rb"], jobs: 4 }, {})
+    end
+    refute cfg.daemon
+    refute cfg.daemon_by_default?
+    assert_equal "redefine", cfg.strategy
+    assert_equal 1, cfg.jobs
+    assert_empty err
+  end
+
+  # The in-process fallback keeps a written strategy.
+  def test_in_process_fallback_keeps_reload_when_that_is_what_the_user_wrote
+    cfg = Config.resolve({ rails: true, strategy: "reload", tests: ["test/order_test.rb"], jobs: 3 }, {})
+    assert cfg.daemon_by_default?
+    cfg.use_in_process!
+    assert_equal "reload", cfg.strategy
+    assert_equal 1, cfg.jobs
+    refute cfg.daemon
+    refute cfg.daemon_by_default?
+  end
+
+  def test_in_process_fallback_uses_redefine_when_nobody_wrote_a_strategy
+    cfg = Config.resolve({ rails: true, tests: ["test/a_test.rb"] }, {})
+    refute cfg.explicit?(:strategy)
+    assert_equal "reload", cfg.strategy
+    cfg.use_in_process!
+    assert_equal "redefine", cfg.strategy
+  end
+
+  # CLI.validate! calls it again after pairing. A second call on the same
+  # facts changes nothing.
+  def test_apply_rails_defaults_two_times_gives_the_same_config
+    [{ rails: true, tests: ["test/a_test.rb"], jobs: 4 }, { rails: true, daemon: false, jobs: 4 },
+     { rails: true, tests: ["spec/a_spec.rb"], jobs: 4 }].each do |cli|
+      cfg = Config.resolve(cli, {})
+      before = [cfg.to_h, cfg.daemon_by_default?, cfg.jobs_before_in_process]
+      Config.apply_rails_defaults!(cfg)
+      assert_equal before, [cfg.to_h, cfg.daemon_by_default?, cfg.jobs_before_in_process], cli.inspect
+    end
+  end
+
+  # Pairing found specs: the second call turns the default daemon off.
+  def test_a_framework_change_to_rspec_turns_the_default_daemon_off
+    cfg = Config.resolve({ rails: true, tests: ["test/a_test.rb"], jobs: 4 }, {})
+    assert cfg.daemon_by_default?
+    cfg.tests = %w[spec/a_spec.rb spec/b_spec.rb]
+    cfg.framework = Config.detect_framework(cfg.tests)
+    Config.apply_rails_defaults!(cfg)
+    refute cfg.daemon
+    refute cfg.daemon_by_default?
+    assert_equal "redefine", cfg.strategy
+    assert_equal 1, cfg.jobs
+  end
+
+  # --test expansion found Minitest files: the second call turns the default
+  # daemon on, with the written jobs value back.
+  def test_a_framework_change_to_minitest_turns_the_default_daemon_on_with_the_written_jobs
+    cfg = Config.resolve({ rails: true, tests: %w[a_spec.rb b_spec.rb test], jobs: 4 }, {})
+    refute cfg.daemon
+    assert_equal 1, cfg.jobs
+    cfg.tests = %w[test/a_test.rb test/b_test.rb test/c_test.rb a_spec.rb b_spec.rb]
+    cfg.framework = Config.detect_framework(cfg.tests)
+    assert_equal "minitest", cfg.framework
+    Config.apply_rails_defaults!(cfg)
+    assert cfg.daemon
+    assert cfg.daemon_by_default?
+    assert_equal 4, cfg.jobs
+    assert_equal "reload", cfg.strategy
+  end
+
+  # A config built in code keeps the path it was given: CLI.validate! does
+  # not derive a default daemon for it (a refusal must exit 3, not fall back).
+  def test_validate_keeps_the_path_of_a_programmatic_config
+    [true, false].each do |daemon|
+      cfg = Config.new(rails: true, daemon: daemon, jobs: 2, framework: "minitest", strategy: "reload",
+                       sources: ["app/models/order.rb"], tests: ["test/models/order_test.rb"])
+      refute cfg.explicit?(:rails)
+      Mutineer::CLI.stub(:validate_paths!, nil) do
+        capture_io { Mutineer::CLI.validate!(cfg) }
+      end
+      assert_equal daemon, cfg.daemon
+      refute cfg.daemon_by_default?
+      assert_equal 2, cfg.jobs
+    end
+  end
+
+  # A config built in code writes no keys, so a daemon set there is not the default.
+  def test_a_programmatic_daemon_config_is_not_the_default
+    cfg = Config.new(rails: true, daemon: true)
+    refute cfg.daemon_by_default?
+    refute cfg.explicit?(:daemon)
+  end
+
+  def test_daemon_from_the_file_is_not_the_default
+    cfg = Config.resolve({ rails: true, tests: ["test/a_test.rb"] }, { daemon: true })
+    assert cfg.daemon
+    refute cfg.daemon_by_default?
+    assert cfg.explicit?(:daemon)
+  end
+
+  # JobPlan.narrow_tests_for_since narrows a dup of the config. The copy
+  # keeps the mark, so the in-process fallback still applies to it.
+  def test_dup_keeps_the_default_daemon_mark
+    assert Config.resolve({ rails: true, tests: ["test/a_test.rb"] }, {}).dup.daemon_by_default?
   end
 
   # Every option that has a YAML key: a value typed on the command line beats
@@ -860,48 +1034,10 @@ class ConfigTest < Minitest::Test
   end
 
 
-  # --- 2.0 notice: --rails becomes parallel by default (plan 011) ---
-
-  RAILS_2_0_NOTICE = "in Mutineer 2.0, --rails uses --daemon by default"
-
-  def rails_notice(cli, file = {})
-    config = nil
-    capture_io { config = Config.resolve(cli, file) }
-    _, err = capture_io { Config.warn_rails_default_change(config) }
-    err
-  end
-
-  def test_minitest_rails_without_daemon_prints_the_2_0_notice_once
-    err = rails_notice({ rails: true, tests: ["test/a_test.rb"] })
-    assert_equal 1, err.scan(RAILS_2_0_NOTICE).size
-    assert_includes err, "--no-daemon"
-  end
-
-  def test_no_rails_2_0_notice_when_the_user_chose_or_cannot_use_the_daemon
-    base = { rails: true, tests: ["test/a_test.rb"] }
-    refute_includes rails_notice(base.merge(daemon: true)), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base.merge(daemon: false)), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base, { daemon: false }), RAILS_2_0_NOTICE
-    refute_includes rails_notice({ rails: true, tests: ["spec/a_spec.rb"] }), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base.merge(test_command: "bin/rails test %{files}")), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base.merge(matrix: true)), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base.merge(fail_fast: true)), RAILS_2_0_NOTICE
-    refute_includes rails_notice({ tests: ["test/a_test.rb"] }), RAILS_2_0_NOTICE
-  end
-
-  # 2.0 changes these runs too: --jobs 4 becomes four workers, and --jobs 1
-  # moves to the daemon and the reload strategy.
-  def test_rails_2_0_notice_fires_whatever_jobs_the_user_wrote
-    [1, 4].each do |jobs|
-      assert_includes rails_notice({ rails: true, tests: ["test/a_test.rb"], jobs: jobs }), RAILS_2_0_NOTICE
-    end
-  end
-
-  def test_no_daemon_does_not_tell_the_user_to_use_the_daemon
-    _, err = capture_io { Config.resolve({ rails: true, daemon: false }, {}) }
-    refute_includes err, "Use --daemon"
+  # The jobs warning moved to the CLI (CLI.warn_in_process_rails_jobs).
+  def test_resolve_prints_nothing_for_an_in_process_rails_run
     _, err = capture_io { Config.resolve({ rails: true, daemon: false, jobs: 4 }, {}) }
-    assert_includes err, "Use --daemon"
+    assert_empty err
   end
 
   private

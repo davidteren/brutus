@@ -97,12 +97,13 @@ module Mutineer
         --no-since-paired-tests  Turn it off for one run (beats a .mutineer.yml
                              since_paired_tests:)
         --jobs N             Parallel worker count (default: processor count);
-                             --test-command, --fail-fast, or --rails
-                             without --daemon forces 1
+                             --test-command, --fail-fast, or an in-process
+                             --rails run forces 1
         --strategy NAME      reload (whole-file) or redefine (surgical); default: reload
         --timeout SECONDS    Per-mutant time limit for in-process runs (default: 10;
-                             not with --daemon or --test-command); a mutant over it
-                             is a timeout, excluded from the score
+                             not with --daemon or --test-command; the daemon limit
+                             is 60 seconds); a mutant over it is a timeout,
+                             excluded from the score
         --capture-timeout SECONDS  Time limit for each coverage-capture subprocess
                              and the clean check (default: 120; not with --test-command);
                              the combined clean check gets the larger of this and
@@ -120,8 +121,11 @@ module Mutineer
         --boot FILE          Require FILE once in the parent before the sources, then
                              fork per mutant (an app entry point or a gem's lib/<name>.rb;
                              needs a test, given or found by convention)
-        --rails              Boot config/environment; without --daemon, defaults to
-                             redefine and serial execution
+        --rails              Boot config/environment. With Minitest tests: the
+                             daemon, reload, and one worker per processor.
+                             --no-daemon, RSpec tests, --matrix, --coverage-from
+                             and a written --strategy redefine stay in-process:
+                             redefine by default, one worker
         --test-command CMD   Run the target suite in the app's own runtime as a
                              subprocess (for apps on Ruby < 3.4). CMD must contain
                              %{files}. Scrubs Mutineer Ruby PATH pins; set RAILS_ENV
@@ -132,8 +136,8 @@ module Mutineer
         --daemon             Boot the app ONCE in a persistent daemon and fork per
                              mutant, with per-worker DB isolation so --jobs N is safe
                              under Rails (needs --rails/--boot; not with --test-command).
-                             --no-daemon beats a .mutineer.yml daemon: (2.0 will default
-                             --rails to --daemon; --no-daemon keeps it serial)
+                             Minitest --rails turns it on. --no-daemon beats a
+                             .mutineer.yml daemon: and keeps --rails in-process
         --format human|json|html  Report format (default: human)
         --output FILE        Write the report to FILE instead of stdout
         --dry-run            List mutations without executing
@@ -237,8 +241,8 @@ module Mutineer
         o.on("--test-command CMD") { |v| opts[:test_command] = v }
         # Boot the app ONCE in a persistent daemon and fork per mutant, with
         # per-worker DB isolation so --jobs N is safe under Rails.
-        # A typed --no-daemon beats a .mutineer.yml `daemon: true`, and pins the
-        # serial --rails path before 2.0 makes the daemon the default.
+        # A typed --no-daemon beats a .mutineer.yml `daemon: true`, and keeps
+        # a --rails run in-process (Config.apply_rails_defaults!).
         o.on("--[no-]daemon") { |on| opts[:daemon] = on }
       end
 
@@ -490,7 +494,6 @@ module Mutineer
         exit 2
       end
       validate!(config)
-      Config.warn_rails_default_change(config)
 
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
@@ -537,6 +540,11 @@ module Mutineer
       # it. A deliberate stop deserves a message, not a raw backtrace.
       # Exit 3: the run is not trustworthy.
       warn "mutineer: #{Redaction.text(e.message)}"
+      # A held lock already says another run uses the database: no hint.
+      if config.daemon_by_default? && !e.is_a?(Mutineer::RunLockHeld)
+        warn "mutineer: the daemon is the default for a Minitest --rails run. " \
+             "Pass --no-daemon (or daemon: false) to run in-process."
+      end
       exit 3
     rescue Mutineer::ProjectLoadError => e
       # A boot file, source or --require file failed to load. The message is
@@ -585,6 +593,12 @@ module Mutineer
       # When --test is omitted, infer each source's test by convention. Autopair
       # also re-detects framework from inferred tests when --framework was not set.
       autopair!(config) unless config.dry_run
+      # Pairing and --test expansion can change the framework, so the --rails
+      # path is decided again, and the jobs warning prints once, for the final path.
+      # Only for a written --rails: a config built in code (Config.new) writes
+      # no keys and keeps the daemon value it was given.
+      Config.apply_rails_defaults!(config) if config.explicit?(:rails)
+      warn_in_process_rails_jobs(config)
 
       # Daemon validation runs AFTER autopair so auto-inferred *_spec.rb tests
       # cannot bypass the RSpec rejection (framework would still be minitest if we
@@ -692,13 +706,37 @@ module Mutineer
              "(rspec is not implemented on the daemon path yet)"
         exit 2
       end
-      warn_unused_settings(config, "--daemon", %i[timeout])
+      # A default daemon must not name a flag nobody wrote.
+      warn_unused_settings(config, config.daemon_by_default? ? "the default daemon" : "--daemon", %i[timeout])
       return if config.strategy == "reload"
 
-      # --rails defaults strategy to redefine; daemon always whole-file loads.
+      # A written --strategy redefine with --daemon: the daemon always whole-file loads.
       warn "[mutineer] --daemon uses --strategy reload " \
            "(redefine is not supported on the daemon path); forcing reload."
       config.strategy = "reload"
+    end
+
+    # A written `--jobs N` above 1 on a `--rails` run that stays in-process
+    # runs one worker. Say so once, with the setting that keeps the run
+    # in-process, as the user wrote it. A dry run runs no tests: no warning.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_in_process_rails_jobs(config)
+      return unless config.rails && !config.daemon && config.explicit?(:jobs) && !config.dry_run
+      return unless config.jobs_before_in_process.to_i > 1
+
+      word = case Config.rails_in_process_field(config)
+             when :daemon
+               config.origin(:daemon).end_with?(CONFIG_FILE) ? "daemon: false in #{CONFIG_FILE}" : "--no-daemon"
+             when :framework then "RSpec tests"
+             when :matrix then config.origin(:matrix)
+             when :coverage_from then config.origin(:coverage_from)
+             when :strategy then "--strategy redefine"
+             else return
+             end
+      warn "[mutineer] #{config.origin(:jobs)} has no effect: this --rails run is in-process (#{word}) and runs one worker."
     end
 
     # Where each setting a backend may ignore applies, for the warning.
@@ -1126,6 +1164,30 @@ module Mutineer
       exit 2
     end
 
+    # The path that made the verdicts, for the report: "test_command",
+    # "daemon" or "in_process".
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration, after the run.
+    # @return [String]
+    def self.backend_name(config)
+      if config.test_command then "test_command"
+      elsif config.daemon then "daemon"
+      else "in_process"
+      end
+    end
+
+    # The strategy that made the verdicts, for the report: nil for a
+    # --test-command run, which neither reloads nor redefines (it writes the
+    # mutant to the file and runs the app's own command).
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration, after the run.
+    # @return [String, nil]
+    def self.run_strategy(config)
+      config.test_command ? nil : config.strategy
+    end
+
     # Executes the run command.
     #
     # @param config [Mutineer::Config] run configuration.
@@ -1161,12 +1223,14 @@ module Mutineer
       # scoped: its score covers a different denominator than a full-run baseline,
       # so only the new-survivor half of the gate applies (see Baseline#diff).
       delta = if config.baseline
-                Baseline.load(config.baseline).diff(aggregate, epsilon: config.baseline_epsilon,
-                                                               scoped: !config.since.nil?,
-                                                               partial: config.fail_fast || !config.only.nil?,
-                                                               sources: config.sources,
-                                                               operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
-                                                               project_root: config.project_root)
+                baseline = Baseline.load(config.baseline)
+                warn_baseline_strategy(baseline, config)
+                baseline.diff(aggregate, epsilon: config.baseline_epsilon,
+                              scoped: !config.since.nil?,
+                              partial: config.fail_fast || !config.only.nil?,
+                              sources: config.sources,
+                              operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
+                              project_root: config.project_root)
               end
       phases = extras.fetch(:timing, {})
       growth_rows = extras.fetch(:callback_growth, [])
@@ -1181,7 +1245,8 @@ module Mutineer
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
-                      tests_narrowed: extras.fetch(:tests_narrowed, false))
+                      tests_narrowed: extras.fetch(:tests_narrowed, false),
+                      backend: backend_name(config), strategy: run_strategy(config))
       # The empty-run rule counts the mutants of skipped unpaired sources too,
       # so a --since run whose only mutants are there is "nothing changed".
       empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)
@@ -1220,6 +1285,23 @@ module Mutineer
                       end
       empty_exit = aggregate.total.zero? && empty_run_fails?(config, empty_extras, unpaired) ? 3 : 0
       exit [reporter.exit_code(threshold: config.threshold), baseline_exit, empty_exit].max
+    end
+
+    # A baseline recorded on the other strategy can show a survivor that the
+    # path made, not the code (`redefine` and `reload` differ for some
+    # mutants). Say so. The exit code does not change. A baseline with no
+    # recorded strategy (each 1.x report) prints nothing.
+    #
+    # @api private
+    # @param baseline [Mutineer::Baseline]
+    # @param config [Mutineer::Config] run configuration, after the run.
+    # @return [void]
+    def self.warn_baseline_strategy(baseline, config)
+      strategy = run_strategy(config)
+      return if baseline.strategy.nil? || strategy.nil? || baseline.strategy == strategy
+
+      warn "[mutineer] the baseline was recorded with #{baseline.strategy} and this run uses #{strategy}, " \
+           "so a new survivor can come from the path, not from the code."
     end
 
     # Why a run has no mutants. {warn_empty_run}, {empty_run_fails?} and the

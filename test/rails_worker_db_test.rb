@@ -304,6 +304,74 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # 20-D2: provision refuses a SQLite primary that is not a file before the
+  # lock and before coverage. A refusal in the first mutant fork would be too
+  # late for the in-process fallback of a default daemon.
+  # 1.x took no lock for these and failed later, in the first mutant fork.
+  def test_provision_refuses_an_in_memory_sqlite_database
+    db = Mutineer::RailsWorkerDb
+    [":memory:", "", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared"].each do |name|
+      error = with_sqlite_provision(sqlite_db_config(name)) do
+        assert_raises(NotImplementedError) { db.provision(2) }
+      end
+      assert_equal "worker-DB isolation needs a file or named database (got #{name.inspect}).", error.message
+      assert_nil db.instance_variable_get(:@sqlite_lock_file), name
+    end
+  end
+
+  def test_provision_accepts_a_sqlite_file_database
+    Dir.mktmpdir do |dir|
+      config = sqlite_db_config(File.join(dir, "test.sqlite3"))
+      assert_nil(with_sqlite_provision(config) { Mutineer::RailsWorkerDb.provision(2) })
+    end
+  end
+
+  # A role that may not create databases gets the one grant that brings the
+  # parallel workers back, naming the role and the database (#245).
+  def test_a_create_permission_failure_names_the_grant
+    db = Mutineer::RailsWorkerDb
+    pg = db.stub(:current_config_hash, { adapter: "postgresql", username: "app_ci" }) do
+      db.provision_failure("app_test", "app_test-mutineer-0", "ERROR:  permission denied to create database")
+    end
+    assert_includes pg, 'ALTER ROLE "app_ci" CREATEDB;'
+    assert_includes pg, "own copy of app_test"
+    my = db.stub(:current_config_hash, { adapter: "mysql2", username: "app_ci" }) do
+      db.provision_failure("app_test", "app_test-mutineer-0", "Access denied for user 'app_ci'@'%' to database 'app_test-mutineer-0'")
+    end
+    assert_includes my, "GRANT ALL PRIVILEGES ON `app_test-mutineer-%`.* TO 'app_ci'@'%';"
+    refute_includes db.provision_failure("a", "a-mutineer-0", "disk full"), "GRANT"
+  end
+
+  # A held lock is re-raised by its class, whatever its text says, so the
+  # PostgreSQL and MySQL rescues never wrap it into a refusal.
+  def test_provision_wrapped_matches_a_run_lock_by_class
+    assert Mutineer::RailsWorkerDb.provision_wrapped?(Mutineer::RailsWorkerDb::RunLocked.new("reworded"))
+    refute Mutineer::RailsWorkerDb.provision_wrapped?(RuntimeError.new("reworded"))
+  end
+
+  # 20-D2 KTD4: the PostgreSQL copy code wraps every StandardError in a plain
+  # RuntimeError. A defect inside it (NoMethodError) must still be kind
+  # "error", so it stops the run and never starts the in-process fallback.
+  # A server refusal keeps kind "refused".
+  def test_a_defect_inside_the_copy_code_is_not_a_refusal
+    require "mutineer/daemon_server"
+    defect = Object.new
+    def defect.escape_literal(text) = "'#{text}'"
+    def defect.exec(_sql) = nil.no_such_method
+    refusal = Object.new
+    def refusal.escape_literal(text) = "'#{text}'"
+    def refusal.exec(_sql) = raise(StandardError, "permission denied to create database")
+
+    kinds = [defect, refusal].map do |conn|
+      error = assert_raises(RuntimeError) do
+        Mutineer::RailsWorkerDb.recreate_from_template(conn, "app_test-mutineer-0", "app_test")
+      end
+      assert_match(/\Acould not provision app_test-mutineer-0 from app_test/, error.message)
+      Mutineer::DaemonServer.send(:failure_kind, error)
+    end
+    assert_equal %w[error refused], kinds
+  end
+
   # #222: a seeded worker reloads schema.rb only when its version differs.
   def test_schema_file_version_reads_the_declared_version
     assert_equal 20_240_102_030_405,
@@ -566,7 +634,7 @@ class RailsWorkerDbTest < Minitest::Test
     conn = VersionMysql.new("5.7.44")
     error = provision_mysql_against(conn)
     assert_equal "could not provision app_test: MySQL 5.7.44 is not supported. " \
-                 "--daemon needs MySQL 8.0 or later. Pass --no-daemon (or daemon: false) to stay serial.",
+                 "The daemon needs MySQL 8.0 or later. Pass --no-daemon (or daemon: false) to stay serial.",
                  error.message
     assert conn.closed?
     assert(conn.queries.none? { |sql| sql.match?(/GET_LOCK|DROP DATABASE|CREATE DATABASE/) })
@@ -576,7 +644,7 @@ class RailsWorkerDbTest < Minitest::Test
     error = nil
     _out, err = capture_io { error = provision_mysql_against(VersionMysql.new("10.11.6-MariaDB")) }
     assert_equal "another Mutineer run is using app_test", error.message
-    assert_equal 1, err.scan("server version 10.11.6-MariaDB is not tested with --daemon").size
+    assert_equal 1, err.scan("server version 10.11.6-MariaDB is not tested with the daemon").size
   end
 
   def test_provision_mysql_warns_when_the_version_query_fails
@@ -2227,15 +2295,6 @@ class RailsWorkerDbTest < Minitest::Test
       configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
       with_sqlite_provision(primary, configs: configs) { Mutineer::RailsWorkerDb.provision(2) }
       assert File.exist?("#{extra}-mutineer.lock")
-    end
-  end
-
-  def test_sqlite_provision_of_memory_takes_no_lock
-    [":memory:", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared"].each do |name|
-      config = sqlite_db_config(name)
-      db = Mutineer::RailsWorkerDb
-      with_sqlite_provision(config) { db.provision(2) }
-      assert_nil db.instance_variable_get(:@sqlite_lock_file), name
     end
   end
 

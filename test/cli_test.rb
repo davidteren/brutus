@@ -670,8 +670,7 @@ class CliTest < Minitest::Test
     end
   end
 
-  # --no-daemon is accepted in 1.x (it changes nothing yet) so a user can pin
-  # the serial --rails path before 2.0 makes the daemon the default.
+  # --no-daemon keeps a --rails run in-process; without --rails it changes nothing.
   def test_no_daemon_flag_is_accepted
     with_project do |proj|
       _, err, status = mutineer("run", "calculator.rb", "--dry-run", "--no-daemon", chdir: proj)
@@ -3497,6 +3496,78 @@ class CliTest < Minitest::Test
     assert_includes flat, "--baseline FILE Fail (exit 1) on NEW survivors or, without --since, a score " \
                           "drop vs a prior --format json run (CI delta gate); an incomplete run exits 3"
     assert_includes flat, "exits 1 for a miss, and 3 for a source it cannot read."
+  end
+
+  # 20-D2: --help states the 2.0 --rails default and its in-process cases.
+  def test_help_names_the_rails_default
+    out, _, status = mutineer("--help")
+    assert_equal 0, status.exitstatus
+    flat = out.gsub(/\s+/, " ")
+    assert_includes flat, "--rails Boot config/environment. With Minitest tests: the daemon, reload, and one " \
+                          "worker per processor. --no-daemon, RSpec tests, --matrix, --coverage-from and a written " \
+                          "--strategy redefine stay in-process: redefine by default, one worker"
+    assert_includes flat, "--test-command, --fail-fast, or an in-process --rails run forces 1"
+    assert_includes flat, "Minitest --rails turns it on."
+    refute_match(/2\.0 will/i, flat)
+  end
+
+  # The jobs warning of an in-process --rails run. Each run stops at the
+  # boot-mode test check (exit 2), after the warning, so no app boots.
+  def rails_jobs_warnings(*args, file: nil)
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), file) if file
+      _, err, = mutineer("run", "calculator.rb", "--rails", *args, chdir: proj)
+      err.lines.grep(/has no effect: this --rails run is in-process/)
+    end
+  end
+
+  # R6: a written --jobs N above 1 that an in-process --rails run sets to 1
+  # warns once, with the setting that keeps it in-process as the user wrote it.
+  def test_a_written_jobs_value_on_an_in_process_rails_run_warns_one_time
+    {
+      %w[--no-daemon --jobs 4] => "--jobs has no effect: this --rails run is in-process (--no-daemon)",
+      %w[--jobs 4 --framework rspec] => "(RSpec tests)",
+      %w[--jobs 4 --matrix] => "(--matrix)",
+      %w[--jobs 4 --coverage-from coverage.json] => "(--coverage-from)",
+      %w[--jobs 4 --strategy redefine] => "(--strategy redefine)"
+    }.each do |args, text|
+      lines = rails_jobs_warnings(*args)
+      assert_equal 1, lines.size, "#{args.inspect}: #{lines.inspect}"
+      assert_includes lines.first, text, args.inspect
+      assert_includes lines.first, "runs one worker", args.inspect
+    end
+    lines = rails_jobs_warnings(file: "daemon: false\njobs: 4\n")
+    assert_equal ["[mutineer] jobs in .mutineer.yml has no effect: this --rails run is in-process " \
+                  "(daemon: false in .mutineer.yml) and runs one worker.\n"], lines
+    assert_empty rails_jobs_warnings("--no-daemon", "--jobs", "4", "--dry-run")
+    assert_empty rails_jobs_warnings("--no-daemon", "--jobs", "1")
+    assert_empty rails_jobs_warnings("--no-daemon")
+  end
+
+  # The warning is the run's: `config` and `migrate` resolve the same flags
+  # and print nothing about jobs.
+  def test_config_and_migrate_do_not_print_the_jobs_warning
+    with_project do |proj|
+      _, err, = mutineer("config", "cache_dir", "--rails", "--no-daemon", "--jobs", "4", chdir: proj)
+      refute_includes err, "has no effect"
+      _, err, = mutineer("migrate", "calculator.rb", "--rails", "--no-daemon", "--jobs", "4", "--dry-run", chdir: proj)
+      refute_includes err, "has no effect"
+    end
+  end
+
+  # A --test directory of specs makes the framework rspec (CLI.expand_tests!),
+  # so the default daemon is off: the run is in-process, never the daemon's
+  # "supports only --framework minitest" usage error. The boot file is
+  # missing, so the run stops when it loads it (exit 2).
+  def test_a_directory_of_specs_given_with_test_stays_in_process
+    with_project do |proj|
+      FileUtils.mkdir_p(File.join(proj, "spec"))
+      File.write(File.join(proj, "spec", "calculator_spec.rb"), "# spec\n")
+      _, err, status = mutineer("run", "calculator.rb", "--rails", "--test", "spec", "--jobs", "4", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "--jobs has no effect: this --rails run is in-process (RSpec tests)"
+      refute_includes err, "--daemon supports only"
+    end
   end
 
   # A source migrate cannot read is not a stale entry (exit 1): exit 3.

@@ -118,6 +118,63 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "mutineer: shared_databases lists primary"
   end
 
+  # --- 20-D2: the default daemon at the CLI ---
+
+  def default_daemon_config(extra = {})
+    Mutineer::Config.resolve({ rails: true, tests: ["test/order_test.rb"], jobs: 4 }.merge(extra), {})
+  end
+
+  # R13: an exit 3 of a default-daemon run names --no-daemon, except for a
+  # held lock, whose message already says another run uses the database.
+  def test_a_default_daemon_boot_failure_names_no_daemon
+    hint = "the daemon is the default for a Minitest --rails run. Pass --no-daemon (or daemon: false) to run in-process."
+    cases = [
+      [default_daemon_config, Mutineer::DaemonBootError.new("daemon failed to boot"), true],
+      [default_daemon_config, Mutineer::RunLockHeld.new("another Mutineer run is using db"), false],
+      [default_daemon_config(daemon: true), Mutineer::DaemonBootError.new("daemon failed to boot"), false]
+    ]
+    cases.each do |config, error, named|
+      config.sources = ["app/models/order.rb"]
+      err = nil
+      Mutineer::CLI.stub(:validate!, nil) do
+        Mutineer::CLI.stub(:execute, ->(_config) { raise error }) do
+          _out, err = capture_io do
+            status = assert_raises(SystemExit) { Mutineer::CLI.run(config) }
+            assert_equal 3, status.status
+          end
+        end
+      end
+      assert_equal named, err.include?(hint), "#{error.class} #{config.daemon_by_default?}: #{err}"
+      assert_includes err, error.message
+    end
+  end
+
+  # A --test-command run neither reloads nor redefines, so the report names
+  # no strategy and the baseline check stays quiet.
+  def test_a_test_command_run_reports_no_strategy
+    config = Mutineer::Config.new(test_command: "bin/rails test %{files}", strategy: "reload")
+    assert_nil Mutineer::CLI.run_strategy(config)
+    assert_equal "test_command", Mutineer::CLI.backend_name(config)
+    baseline = Mutineer::Baseline.new("summary" => { "id_format" => 2, "strategy" => "redefine" })
+    _out, err = capture_io { Mutineer::CLI.warn_baseline_strategy(baseline, config) }
+    assert_empty err
+  end
+
+  # R17: a baseline from the other strategy can show a survivor that the
+  # path made. A baseline with no recorded strategy (1.x) prints nothing.
+  def test_a_baseline_from_another_strategy_warns
+    config = default_daemon_config
+    text = "the baseline was recorded with redefine and this run uses reload"
+    { "redefine" => true, "reload" => false, nil => false }.each do |stored, warns|
+      summary = { "id_format" => 2 }
+      summary["strategy"] = stored if stored
+      baseline = Mutineer::Baseline.new("summary" => summary)
+      stored ? assert_equal(stored, baseline.strategy) : assert_nil(baseline.strategy)
+      _out, err = capture_io { Mutineer::CLI.warn_baseline_strategy(baseline, config) }
+      assert_equal warns, err.include?(text), stored.inspect
+    end
+  end
+
   # #380: a spec directory is expanded before the daemon check, so the RSpec
   # rejection fires. The check exits before a daemon starts.
   def test_daemon_rejects_a_spec_directory_before_startup

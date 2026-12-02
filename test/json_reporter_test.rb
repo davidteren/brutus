@@ -683,6 +683,20 @@ class JsonReporterTest < Minitest::Test
     assert_equal [false, true], reports
   end
 
+  # 20-D2 R15: summary.backend and summary.strategy name the path that made
+  # the verdicts. Left out, both are null.
+  def test_summary_names_the_backend_and_the_strategy
+    [%w[daemon reload], %w[in_process redefine], %w[test_command reload], [nil, nil]].each do |backend, strategy|
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
+                        .report(out: out, err: StringIO.new, format: "json", backend: backend, strategy: strategy)
+      summary = JSON.parse(out.string)["summary"]
+      assert summary.key?("backend")
+      assert summary.key?("strategy")
+      assert_equal [backend, strategy], summary.values_at("backend", "strategy")
+    end
+  end
+
   def test_scoped_run_records_scoped_true
     out = StringIO.new
     Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })

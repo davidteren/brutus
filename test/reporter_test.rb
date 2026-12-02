@@ -900,6 +900,25 @@ class ReporterTest < Minitest::Test
     refute_includes out.string, "Time:"
   end
 
+  # 20-D2 R15: the human and HTML reports say which path made the verdicts.
+  # No values, no row.
+  def test_human_report_has_a_backend_row
+    { "daemon" => "reload", "in_process" => "redefine", "test_command" => "reload" }.each do |backend, strategy|
+      out = StringIO.new
+      reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, backend: backend, strategy: strategy)
+      assert_includes out.string, "Backend:      #{backend} (#{strategy})\n"
+      out = StringIO.new
+      reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, format: "html",
+                                                 backend: backend, strategy: strategy)
+      assert_includes out.string, "<span>Backend: <strong>#{backend} (#{strategy})</strong></span>"
+    end
+    %w[human html].each do |format|
+      out = StringIO.new
+      reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, format: format)
+      refute_includes out.string, "Backend:", format
+    end
+  end
+
   def test_human_summary_leaves_out_the_no_mutants_row_when_counts_are_unknown
     out = StringIO.new
     reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new)

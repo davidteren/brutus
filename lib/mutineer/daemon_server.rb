@@ -38,6 +38,7 @@ module Mutineer
   #               one worker: its mutant forks check the databases their tests used, #337)
   #              (db_role: "prepare" copies databases on the provision command, "worker"
   #               takes the shared lock, "solo" provisions one slot at boot (#416),
+  #               "base" routes nothing: the one worker uses the test database itself (#245),
   #               absent provisions "slots" at boot)
   #              ("load_paths" holds the test-helper roots and the user's
   #               load_path directories; boot! unshifts each in turn, #491;
@@ -48,8 +49,17 @@ module Mutineer
   #              ("copied" names the configs each worker may copy: every SQLite file database on a SQLite primary with Rails 7.1 or later, else the primary; a name in shared_databases stays on its base file, #332)
   #              ("unrouted" labels each registered pool that a worker cannot point at its own copy, #337)
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
-  #              (or {"ready":false,"error":"..."} then exit)
-  #   provision: {"cmd":"provision","slots":N} -> {"ok":true} or {"ok":false,"error":"..."}
+  #              (or {"ready":false,"error":"...","kind":"locked"|"error"} then exit;
+  #               "locked": another Mutineer run holds the database lock)
+  #   provision: {"cmd":"provision","slots":N} -> {"ok":true} or {"ok":false,"error":"...","kind":K}
+  #              (K is "locked" for a held run lock, "refused" for an error that
+  #               RailsWorkerDb raised on purpose (an adapter or database it cannot
+  #               copy, a server that refused the copy), else "error". "refused"
+  #               exists only on this reply: the client then raises
+  #               WorkerDatabaseRefused, the one signal for the one-worker fallback)
+  #   use_base_database: {"cmd":"use_base_database"} -> {"ok":true}
+  #              (after a refused provision of the default daemon: routing off, so
+  #               the coverage forks use the test database itself)
   #   run  in  : {"id":N,"worker":I,"payload":{"code":"<ruby>","source_file":"app/models/order.rb"},
   #               "tests":["test/models/order_test.rb"],"timeout":30}
   #              (a mutant with a reach probe, #345 and #493, also sends "reach_path" and "reach_key" inside
@@ -84,6 +94,10 @@ module Mutineer
   module DaemonServer
     # Poll interval (seconds) for the per-fork deadline wait loop.
     POLL = 0.02
+    # A cause of one of these classes makes a provisioning failure kind
+    # "error", never "refused": it is a defect, not a refusal (see failure_kind).
+    # NameError covers NoMethodError.
+    PROGRAMMING_ERRORS = [NameError, TypeError, ArgumentError, ScriptError].freeze
     # Skips mutant files of both modes ({OrphanGuard::TEMP_BASENAME}) when
     # Zeitwerk scans an autoload directory. The boot sweep keeps a file another
     # process still holds. Zeitwerk skips a hidden one (#253), but one an older
@@ -144,6 +158,14 @@ module Mutineer
           # The first daemon does this. A restarted worker daemon does not.
           if req["cmd"] == "provision"
             output.puts(JSON.generate(provision_slots(req["slots"])))
+            output.flush
+            next
+          end
+          # After a refused copy: run on the test database itself, unrouted.
+          if req["cmd"] == "use_base_database"
+            @worker_db = nil
+            @schema_path = nil
+            output.puts(JSON.generate("ok" => true))
             output.flush
             next
           end
@@ -231,7 +253,10 @@ module Mutineer
       rescue Exception => e # rubocop:disable Lint/RescueException
         # Boot failed (bad boot path, app error). Tell the client and exit so it
         # can surface a clean error rather than hang on the handshake.
-        @output.puts(JSON.generate("ready" => false, "error" => describe_error(e)))
+        # An error of the app's own boot file must never read as a refusal,
+        # so the boot reply has two kinds only.
+        kind = failure_kind(e) == "locked" ? "locked" : "error"
+        @output.puts(JSON.generate("ready" => false, "error" => describe_error(e), "kind" => kind))
         @output.flush
         # exit! skips at_exit, so flush the stderr pipe before it.
         OutputFilter.uninstall
@@ -248,6 +273,8 @@ module Mutineer
       # respawn). "solo" provisions one slot now: it is the one worker of a
       # run whose first daemon did not boot, so it must take the exclusive
       # lock and copy its own database (#416). A respawn does the same.
+      # "base" routes nothing and provisions nothing: the one worker of the
+      # one-worker fallback uses the test database itself (#245).
       # Anything else provisions now, which is what a direct client that
       # never sends the command needs. SQLite takes the run lock and copies
       # files on first use.
@@ -279,6 +306,10 @@ module Mutineer
         case cfg["db_role"]
         when "prepare"
           nil
+        when "base"
+          # One worker on the test database itself: no copy, no routing.
+          @worker_db = nil
+          @schema_path = nil
         when "worker"
           @worker_db.prepare_worker!
         when "solo"
@@ -361,7 +392,29 @@ module Mutineer
         @worker_db.provision(Integer(slots)) if @worker_db
         { "ok" => true }
       rescue Exception => e # rubocop:disable Lint/RescueException
-        { "ok" => false, "error" => describe_error(e) }
+        { "ok" => false, "error" => describe_error(e), "kind" => failure_kind(e) }
+      end
+
+      # The kind of a provisioning failure, for the client. Typed, never read
+      # from the message text, so a reworded message cannot change which runs
+      # take the one-worker fallback.
+      #
+      # "locked": another run holds the lock ({RailsWorkerDb::RunLocked}).
+      # "refused": an error {RailsWorkerDb} raises on purpose. That is a
+      # NotImplementedError (an adapter or database it cannot copy), or an
+      # error of exactly RuntimeError (a copy the server refused), unless its
+      # cause is a programming error: the PostgreSQL and MySQL copy code wraps
+      # every StandardError in a plain RuntimeError, so a defect there must
+      # still stop the run. "error": anything else.
+      #
+      # @param error [Exception]
+      # @return [String] "locked", "refused" or "error".
+      def failure_kind(error)
+        return "locked" if defined?(RailsWorkerDb::RunLocked) && error.is_a?(RailsWorkerDb::RunLocked)
+        return "error" if PROGRAMMING_ERRORS.any? { |klass| error.cause.is_a?(klass) }
+        return "refused" if error.is_a?(NotImplementedError) || error.instance_of?(RuntimeError)
+
+        "error"
       end
 
       # Build the coverage map app-side (Coverage was started at boot) and return

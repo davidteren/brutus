@@ -164,18 +164,23 @@ Issue #284 is the gate for the 2.0 release.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
   A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.
-- **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns.
-  Today `--rails` without `--daemon` is serial and uses `redefine`.
-  A Minitest `--rails` run with no `daemon` value prints a notice.
-  Pass `--no-daemon` (or `daemon: false`) to keep the run serial and stop the notice.
-  In 2.0, Minitest `--rails` runs in parallel with `reload`.
-  RSpec stays serial.
+- **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
+  In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
+  In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
+  It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`, `--coverage-from`, a written `--strategy redefine`, and `--dry-run`.
+  One daemon worker: an app with a database no worker copies, or with no ActiveRecord, runs one worker and stays on the daemon.
+  The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3.
+  Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
+  A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639).
+  The JSON report names the path in `summary.backend` and `summary.strategy`.
+  Some verdicts differ between `redefine` and `reload`, so a score can change (#284).
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
   1.8.0 does not warn about that move.
   Today a daemon that fails to boot exits 1.
   A worker database that cannot be provisioned scores those mutants as `error`.
   With `--threshold`, that run can also exit 1.
   In 2.0 a provisioning failure exits 3. Built on `integration/v2.0`.
+  A written `--daemon` exits 3. The default daemon takes the one-worker fallback for a refusal of `RailsWorkerDb`, and exits 3 for a held lock, for an unexpected error, and for a failure in a mutant fork.
   A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
@@ -190,7 +195,7 @@ Issue #284 is the gate for the 2.0 release.
 - **On a SQLite primary, each worker copies every SQLite database, and the run refuses a SQLite connection it cannot copy.** Documented only.
   In 1.x each worker copies only the primary, so an app with a second SQLite database runs one worker unless `shared_databases` lists it.
   In 2.0, on Rails 7.1 or later, each worker copies every SQLite file database in `config/database.yml` that `shared_databases` does not list, and the run lock covers each declared SQLite file (#332).
-  On a SQLite primary, on any Rails version, an inline SQLite connection to a file, or a `file:` name for a file, registered at boot then stops the run before any mutant.
+  On a SQLite primary, on any Rails version, an inline SQLite connection to a file, or a `file:` name for a file, registered at boot then stops a written `--daemon` run before any mutant; the default daemon takes the one-worker fallback.
   The same connection first opened in a test, and still registered when its tests end, scores that mutant `error`, also with one worker. A connection in memory is not refused, except a memory URI (`file::memory:`) on Rails 7.0.
   On a PostgreSQL or MySQL primary nothing changes here. Limits: #626.
 

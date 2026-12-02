@@ -445,6 +445,8 @@ The builder files each issue with its four labels before the pull request is mar
 
 # 20-D2: pull request #245, Minitest `--rails` on the daemon by default
 
+> Changed in the build: R8, KTD4 step 6, KTD5 to KTD7, U3 steps 1 and 7, and L5 describe an in-process fallback through `CLI.collect_run`. The build replaced it with one daemon worker on the test database itself (`DaemonBackend.use_base_database`), and #637 (L5) is closed. See "Build notes (20-D2)" at the end.
+
 Start only after #244 is in `origin/integration/v2.0`.
 
 ## Requirements (20-D2)
@@ -830,3 +832,13 @@ None blocks the build. Two points for David to read before the release:
 **#244: go. #245: go, after the parity check of 20-D2 U5 shows 0 differences.**
 #244 is applied again on the current tree in six commits, and it converts the exit codes that groups 20-A, 20-B and 20-C added.
 #245 follows on the tree that holds #244. Its in-process fallback starts only from a typed refusal, and a held lock always stops the run.
+
+## Build notes (20-D2, 2026-12-02)
+
+Built by Opus 5.5, effort medium, on `integration/v2.0` at `38868d43` (with #624, #335, #630 and #244). Changes to the text above:
+
+- U1 step 2: the SQLite refusal reads the primary's lock base (`sqlite_lock_base`), not `per_worker_config`. It refuses `:memory:`, a blank name and a memory URI (`file:...?mode=memory`), which 20-C's pool check does not refuse. A `file:` name for a disk file stays with that pool check (#626).
+- U2 step 3: the `--jobs` warning skips every `--dry-run`, also one with `--no-daemon`.
+- U3 step 7: `test_default_daemon_with_several_databases_uses_one_daemon_worker` became `..._stays_on_the_daemon`. After #335 two SQLite files are both copied, so the fixture app cannot show one worker on SQLite. The one-worker rule is the same function for both paths and keeps its unit tests.
+- Limits filed: L1 #635, L2 #636, L5 #637 (closed by the one-worker fallback), L6 #638, L7 #639, L8 #640.
+- Changed after CI (David's request, 2026-12-02): a refusal under the default daemon no longer runs the mutants in-process. The run keeps the daemon and `reload` with one worker on the test database itself, unrouted (`DaemonBackend.use_base_database`, worker role `base`), and the warning names the grant that gives each worker its own copy. `CLI.collect_run` is gone; #637 (two boots) no longer applies.

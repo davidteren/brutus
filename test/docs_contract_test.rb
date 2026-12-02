@@ -144,6 +144,15 @@ class DocsContractTest < Minitest::Test
       "several databases must say not supported"
   end
 
+  # #245 thread T23: the README's Rails guidance must not call a parallel
+  # --rails run unsafe, in any case, now that the daemon is the default.
+  def test_readme_rails_section_does_not_say_unsafe
+    readme = File.read("README.md")
+    section = readme[/^## Is it production-ready\?.*?(?=^## )/m]
+    refute_nil section, "README is missing the production-ready section"
+    refute_match(/unsafe/i, section)
+  end
+
   def test_stability_lists_every_readme_exit_code
     block = File.read("README.md")[/<!-- contract:exit-codes -->.*?<!-- \/contract:exit-codes -->/m]
     codes = block.scan(/^\| `(\d+)` /).flatten

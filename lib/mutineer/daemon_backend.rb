@@ -93,14 +93,14 @@ module Mutineer
       # #495: phase seconds for the report. The worker daemons' boots add to boot_seconds.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
       begin
-        coverage_map, worker_count, prepare_client = prepare_run(config, abs_tests, worker_count, timing,
-                                                                 narrowed: narrowed)
+        coverage_map, worker_count, prepare_client, db_role = prepare_run(config, abs_tests, worker_count, timing,
+                                                                          narrowed: narrowed)
 
         results =
           if worker_count > 1
             run_parallel(jobs, worker_count, config, abs_tests, coverage_map, source_map, prepare_client, timing)
           else
-            run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client, timing)
+            run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client, timing, db_role: db_role)
           end
       ensure
         # run_serial quits this client when a Rails run ends, or once its worker
@@ -171,7 +171,11 @@ module Mutineer
 
     # Boot the first daemon, copy worker databases, then read the coverage map
     # from that same process. A boot failure still falls back to the full test
-    # set. A provisioning failure does not: it stops the run.
+    # set. A provisioning failure does not: it stops the run, before coverage,
+    # except a refusal under the default daemon, which takes the one-worker
+    # fallback ({use_base_database}). The rest raise
+    # with the class the daemon's reply kind gives (DaemonClient#provision):
+    # WorkerDatabaseRefused (a written --daemon), RunLockHeld, or DaemonBootError.
     #
     # @param config [Mutineer::Config]
     # @param abs_tests [Array<String>]
@@ -180,7 +184,8 @@ module Mutineer
     #   the prepare daemon. The caller quits that daemon when a serial Rails
     #   run ends, once the worker has booted in a serial run without rails, or
     #   after the worker daemons of a parallel run hold their locks. It is nil
-    #   when this process could not boot one.
+    #   when this process could not boot one. Last, the worker db_role: "base"
+    #   after the one-worker fallback ({use_base_database}), else nil.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
     def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false)
@@ -197,25 +202,53 @@ module Mutineer
         # share them. A --boot app without --rails has no database routing.
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
-        return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil]
+        return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil, nil]
       end
 
       begin
         # Raises ConfigError when shared_databases lists the primary database.
-        worker_count = worker_count_for(client.databases, config.shared_databases, worker_count)
-        # Raises DaemonBootError. Callers must not score mutants after this.
-        client.provision(worker_count)
+        worker_count = worker_count_for(client.databases, config.shared_databases, worker_count,
+                                        by_default: config.daemon_by_default?)
+        # Raises WorkerDatabaseRefused, RunLockHeld or DaemonBootError.
+        # Callers must not score mutants after this.
+        db_role = nil
+        begin
+          client.provision(worker_count)
+        rescue WorkerDatabaseRefused => e
+          raise unless config.daemon_by_default?
+
+          worker_count = use_base_database(client, e)
+          db_role = "base"
+        end
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed)
         # The daemon runs the clean checks inside its map build; report them apart.
         timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
-        [coverage_map, worker_count, client]
+        [coverage_map, worker_count, client, db_role]
       rescue Exception # rubocop:disable Lint/RescueException
         # An interrupt must also quit it, or the daemon keeps its database lock.
         client.quit
         raise
       end
+    end
+
+    # The one-worker fallback of the default daemon. Mutineer refused to copy
+    # the test database for each worker (WorkerDatabaseRefused), so the run
+    # keeps the daemon and `reload` and runs one worker on the test database
+    # itself, unrouted. One worker shares the database with no other worker,
+    # as an in-process run does, and takes no run lock, as an in-process run
+    # does not. A written `--daemon` never gets here: the refusal stops it.
+    #
+    # @param client [Mutineer::DaemonClient] the first daemon, which then builds the map.
+    # @param error [Mutineer::WorkerDatabaseRefused] the refusal, with its cause and hint.
+    # @return [Integer] the worker count: 1.
+    def self.use_base_database(client, error)
+      warn "[mutineer] the daemon could not copy the test database for each worker " \
+           "(#{Redaction.text(error.message)}). This run uses one daemon worker on the test database itself. " \
+           "Pass --daemon to stop the run on this failure instead."
+      client.use_base_database
+      1
     end
 
     # The worker count once the booted app's databases are known. Each worker
@@ -234,10 +267,22 @@ module Mutineer
     #   has no worker-DB adapter.
     # @param shared [Array<String>] the `shared_databases` config names.
     # @param worker_count [Integer] the workers requested.
+    # @param by_default [Boolean] the daemon is the `--rails` default, not a
+    #   written `--daemon`. With no worker-DB adapter it then runs one worker.
     # @return [Integer] the workers to start.
     # @raise [Mutineer::ConfigError] when `shared` lists the primary database.
-    def self.worker_count_for(databases, shared, worker_count)
-      return worker_count if databases.nil?
+    def self.worker_count_for(databases, shared, worker_count, by_default: false)
+      if databases.nil?
+        return worker_count unless by_default && worker_count > 1
+
+        # A default must not share one data store between workers. A written
+        # --daemon keeps N workers, as in 1.x. shortcut: that case has no
+        # isolation and no warning, #640.
+        warn "[mutineer] this app has no ActiveRecord database, so Mutineer cannot give each worker its own data. " \
+             "Mutineer runs one worker. Pass --daemon to run more workers only if the tests share no data store: " \
+             "Mutineer does not isolate one."
+        return 1
+      end
 
       primary = databases["primary"]
       if shared.include?(primary)
@@ -380,12 +425,15 @@ module Mutineer
     #   the first daemon did not boot: a Rails worker then boots as "solo", so
     #   it takes the run lock and copies its own database itself (#416).
     # @param timing [Hash] phase seconds; this adds the worker boot and sets the mutant runs.
+    # @param db_role [String, nil] "base" after the one-worker fallback: the worker
+    #   uses the test database itself; nil picks "solo" or "worker".
     # @return [Array<Mutineer::Result>] results in input order.
-    def self.run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client = nil, timing = {})
+    def self.run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client = nil, timing = {},
+                        db_role: nil)
       client = nil
       begin
         boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        db_role = prepare_client.nil? && config.rails ? "solo" : nil
+        db_role ||= prepare_client.nil? && config.rails ? "solo" : nil
         # Assigned before start, so the ensure quits a daemon interrupted mid-boot.
         client = DaemonClient.new(boot: boot_config(config, abs_tests, db_role: db_role),
                                   app_root: config.project_root)
@@ -674,6 +722,6 @@ module Mutineer
     # {build_coverage_map} from the daemon suite. Everything else is daemon-pipeline
     # internals with no caller outside this file.
     private_class_method :sweep_daemon_temps, :run_serial, :run_parallel, :job_result, :result_for,
-                         :prepare_run, :coverage_map_from_client, :worker_count_for
+                         :prepare_run, :coverage_map_from_client, :worker_count_for, :use_base_database
   end
 end
