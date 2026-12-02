@@ -244,6 +244,28 @@ module Mutineer
       @from_file.include?(key) && opt.yaml_key ? "#{opt.yaml_key} in #{CONFIG_FILE}" : (opt.flag || opt.yaml_key)
     end
 
+    # Refuse the class-body macro operators on a backend that cannot place a
+    # class-body edit (#397). Only `--test-command` runs each mutant in a new
+    # process that loads the edited file once. No flag turns a file's `rails:`
+    # off for one run, so the text says to drop that key (#660).
+    #
+    # @return [void]
+    # @raise [Mutineer::ConfigError] when `operators` names a macro operator
+    #   and `test_command` is not set.
+    def check_macro_operators!
+      return if test_command
+      return unless (operators || MutatorRegistry::DEFAULT_NAMES).any? { |name| MutatorRegistry.macro?(name) }
+
+      raise ConfigError,
+            "the operators macro_removal and macro_option_removal need --test-command. They change a class body. " \
+            "--strategy reload loads the file again over the class that exists, so a removed macro stays in effect. " \
+            "--strategy redefine loads one method only, so it cannot load a class-body edit. " \
+            "Use --test-command \"bin/rails test %{files}\" or \"bundle exec rspec %{files}\" " \
+            "(without --rails, --boot or --daemon, and with no rails: or boot: key in #{CONFIG_FILE}), " \
+            "or remove both names from #{origin(:operators)}. " \
+            "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#class-body-macros"
+    end
+
     # Walk from `start` toward `home`, returning the first .mutineer.yml path found
     # or nil. Checks `home` itself, then stops; if `start` is above `home`
     # (e.g. /tmp), the walk continues to the filesystem root. Pure discovery;

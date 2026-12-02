@@ -10,6 +10,7 @@ require_relative "changed_lines"
 require_relative "mutator_registry"
 require_relative "mutant_id"
 require_relative "project_path"
+require_relative "pairing"
 require_relative "external_backend"
 require_relative "isolation"
 require_relative "test_runners"
@@ -23,6 +24,31 @@ module Mutineer
   # (score parity), and the require graph has no cycles (#75). Never require
   # runner.rb, daemon_backend.rb or cli.rb from here: each requires this file.
   module JobPlan
+    # The stderr line for a --test-command run with macro mutants (#397, R22).
+    # Only the run's test files judge a macro mutant, so a test elsewhere that
+    # checks the macro never runs against it.
+    #
+    # A --test-command run keeps a --test directory as typed, so the count
+    # expands each directory to its test files.
+    #
+    # @param macro_jobs [Array<Array>] the run's jobs whose operator is a macro operator.
+    # @param test_paths [Array<String>] the --test paths of the run: files or directories.
+    # @param project_root [String] repository root.
+    # @return [String, nil] the line, or nil when there is no macro job.
+    def self.macro_notice(macro_jobs, test_paths, project_root:)
+      return nil if macro_jobs.empty?
+
+      test_files = test_paths.flat_map do |path|
+        File.directory?(File.expand_path(path, project_root)) ? Pairing.expand_test(path, project_root: project_root) : [path]
+      end.map { |file| File.expand_path(file, project_root) }.uniq
+
+      names = MutatorRegistry::MACRO_NAMES & macro_jobs.map { |_subject, mutation, _id| mutation.operator.to_s }
+      mutants = macro_jobs.size == 1 ? "1 macro mutant" : "#{macro_jobs.size} macro mutants"
+      judges = test_files.size == 1 ? "the 1 test file of the run judges" : "the #{test_files.size} test files of the run judge"
+      "[mutineer] #{mutants} (#{names.join(', ')}): only #{judges} #{macro_jobs.size == 1 ? 'it' : 'them'}. " \
+        "A test file that is not in the run cannot kill a macro mutant, so keep --test wide."
+    end
+
     # Collect every (subject, mutation, id) up front so a backend can run them.
     # A mutant the user marked known-equivalent (inline disable-line comment or
     # .mutineer.yml ignore id) is classified :ignored here and NEVER run. It is
@@ -94,11 +120,17 @@ module Mutineer
       declined = Hash.new(0)
       # [id_path, def offset] => nil, or the method's entry when it got no mutation.
       subjects = {}
-      Project.discover(config.sources, only: config.only).each do |subject|
+      # Macro subjects are discovered only when a macro operator is selected (#397).
+      macros = operator_classes.any? { |klass| MutatorRegistry.macro?(MutatorRegistry::ALL.key(klass)) }
+      Project.discover(config.sources, only: config.only, macros: macros).each do |subject|
         source = (source_map[subject.file] ||= Parser.read(subject.file))
         disabled = (disabled_map[subject.file] ||= suppress_map(source, subject.file))
         # A repeated operator name runs once, so its declines count once.
         mutations = operator_classes.uniq.flat_map do |klass|
+          # The one dispatch (#397): a def operator gets def subjects, a macro
+          # operator gets macro subjects. A class outside ALL is a def operator.
+          next [] if MutatorRegistry.macro?(MutatorRegistry::ALL.key(klass)) != subject.macro?
+
           operator = klass.new
           found = operator.mutations_for(subject, source)
           declined[MutatorRegistry::ALL.key(klass) || klass.to_s] += operator.declined
@@ -106,11 +138,12 @@ module Mutineer
         end
         id_path = (id_paths[subject.file] ||= ProjectPath.relative(subject.file, config.project_root))
         decls = name_decls[[id_path, subject.qualified_name]]
-        loc = subject.def_node.location
+        loc = subject.node.location
         ordinal = (decls[loc.start_offset] ||= decls.size)
         # The first path spelling of a def wins; later spellings are the same method.
         key = [id_path, loc.start_offset]
-        unless subjects.key?(key)
+        # A macro is not a method, so it stays out of the method counts (#397).
+        unless subject.macro? || subjects.key?(key)
           # end_line is for --since narrowing (#420); the public list keeps
           # only subject/file/line.
           subjects[key] = {

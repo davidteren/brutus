@@ -90,9 +90,12 @@ class ParseErrorMetamorphicTest < Minitest::Test
   # @return [Array<Mutineer::Mutation>]
   def mutations_in(path, source)
     program = Mutineer::Parser.parse_string(source).value
-    subjects = path == "snippet.rb" ? [snippet_subject(program)] : Mutineer::Project.discover([path])
+    subjects = path == "snippet.rb" ? [snippet_subject(program)] : Mutineer::Project.discover([path], macros: true)
     subjects.flat_map do |subject|
-      Mutineer::MutatorRegistry::ALL.values.flat_map { |klass| klass.new.mutations_for(subject, source) }
+      # The same pairing as JobPlan.collect_jobs: an operator gets subjects of its kind only (#397).
+      Mutineer::MutatorRegistry::ALL.filter_map do |name, klass|
+        klass.new.mutations_for(subject, source) if Mutineer::MutatorRegistry.macro?(name) == subject.macro?
+      end.flatten
     end
   end
 

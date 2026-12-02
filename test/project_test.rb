@@ -2052,4 +2052,114 @@ class ProjectTest < Minitest::Test
       refute subject.unplaceable?("reload")
     end
   end
+
+  # Default discovery stays method-only. A class-body macro must not add a subject.
+  def test_discover_finds_no_macro_subjects_by_default
+    source = "class Card\n  validates :name, presence: true\n  def total; end\nend\n"
+    with_source(source) do |path|
+      subjects = Mutineer::Project.discover([path])
+      assert_equal [:total], subjects.map(&:name)
+    end
+  end
+
+  def test_discover_names_macro_subjects
+    source = <<~RUBY
+      class Card
+        has_many :entropies, dependent: :destroy
+        before_save { x }
+        self.table_name = "x"
+        include Foo
+      end
+    RUBY
+    with_source(source) do |path|
+      macros = Mutineer::Project.discover([path], macros: true).select(&:macro?)
+      assert_equal ["Card.has_many(:entropies)", "Card.before_save()"], macros.map(&:qualified_name)
+      assert(macros.all?(&:singleton))
+    end
+  end
+
+  def test_discover_finds_macros_in_a_concern_included_block
+    source = <<~RUBY
+      module Card::Closeable
+        extend ActiveSupport::Concern
+        included do
+          has_one :closure
+        end
+      end
+    RUBY
+    with_source(source) do |path|
+      macros = Mutineer::Project.discover([path], macros: true).select(&:macro?)
+      assert_equal ["Card::Closeable.has_one(:closure)"], macros.map(&:qualified_name)
+      assert macros.first.owner_unknown
+    end
+  end
+
+  # Limit L3: a listed macro inside another block is not found.
+  def test_discover_skips_macros_in_methods_singleton_bodies_and_other_blocks
+    source = <<~RUBY
+      class Card
+        def save
+          validates :name, presence: true
+        end
+        class << self
+          validates :name, presence: true
+        end
+        with_options presence: true do
+          validates :name
+        end
+      end
+    RUBY
+    with_source(source) do |path|
+      subjects = Mutineer::Project.discover([path], macros: true)
+      assert(subjects.none?(&:macro?))
+      assert_equal [:save], subjects.map(&:name)
+    end
+  end
+
+  # A concern's class_methods block and the included block of a module that
+  # is not a concern are not macro scopes, so they give no macro subject (#397).
+  def test_discover_skips_macros_in_class_methods_and_plain_included_blocks
+    source = <<~RUBY
+      module Closeable
+        extend ActiveSupport::Concern
+        class_methods do
+          validates :name, presence: true
+        end
+      end
+      module Plain
+        included do
+          validates :name, presence: true
+        end
+      end
+    RUBY
+    with_source(source) do |path|
+      assert_empty Mutineer::Project.discover([path], macros: true).select(&:macro?)
+    end
+  end
+
+  def test_only_selects_every_same_name_macro
+    source = <<~RUBY
+      class Card
+        validates :name, presence: true
+        validates :name, presence: true
+      end
+    RUBY
+    with_source(source) do |path|
+      subjects = Mutineer::Project.discover([path], only: "Card.validates(:name)", macros: true)
+      assert_equal 2, subjects.size
+      assert(subjects.all? { |subject| subject.qualified_name == "Card.validates(:name)" })
+    end
+  end
+
+  def test_macro_name_table
+    visitor = Mutineer::Project::SubjectVisitor.new("f.rb")
+    listed = Mutineer::Project::SubjectVisitor::MACRO_CALLS.map(&:to_s)
+    rows = (listed + %w[validates_presence_of before_action around_save after_initialize]).to_h { |n| [n, true] }
+    rows.merge!(%w[validates_foo before_foo skip_before_action enum delegate].to_h { |n| [n, false] })
+    rows["self.validates"] = false
+    rows.each do |text, expected|
+      call = Mutineer::Parser.parse_string("#{text} :x\n").value.statements.body.first
+      assert_equal expected, visitor.send(:macro_call?, call), text
+    end
+  end
 end

@@ -59,4 +59,15 @@ class SubjectTest < Minitest::Test
                             name: :empty, singleton: false, def_node: def_node("def empty; end"))
     assert_nil s.body_loc
   end
+
+  def test_macro_subject_is_unplaceable_under_reload_and_redefine
+    call = Mutineer::Parser.parse_string("has_many :entropies, dependent: :destroy\n").value.statements.body.first
+    subject = Mutineer::Subject.new(file: "f.rb", namespace: ["Card"], name: "has_many(:entropies)",
+                                   singleton: true, def_node: nil, macro_node: call)
+    assert_predicate subject, :macro?
+    assert_same call, subject.node
+    assert_equal "Card.has_many(:entropies)", subject.qualified_name
+    assert subject.unplaceable?("reload")
+    assert subject.unplaceable?("redefine")
+  end
 end

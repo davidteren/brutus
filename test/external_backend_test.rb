@@ -371,16 +371,21 @@ class ExternalBackendTest < Minitest::Test
     prior = {
       "GEM_HOME" => ENV["GEM_HOME"],
       "BUNDLE_GEMFILE" => ENV["BUNDLE_GEMFILE"],
+      "BUNDLE_WITH" => ENV["BUNDLE_WITH"],
       "RBENV_VERSION" => ENV["RBENV_VERSION"]
     }
     ENV["GEM_HOME"] = "/tmp/mutineer-fake-gems"
     ENV["BUNDLE_GEMFILE"] = "/tmp/MutineerGemfile"
+    ENV["BUNDLE_WITH"] = "postgres"
     ENV["RBENV_VERSION"] = "3.4.9"
     env = Backend.child_env
     assert env.key?("GEM_HOME")
     assert_nil env["GEM_HOME"]
     assert_nil env["BUNDLE_GEMFILE"]
     assert_nil env["RBENV_VERSION"]
+    # Optional Gemfile groups stay selected for the app under --test-command.
+    refute env.key?("BUNDLE_WITH")
+    assert_equal "postgres", ENV["BUNDLE_WITH"]
   ensure
     prior.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
   end

@@ -60,6 +60,7 @@
         <li><a href="#gitlab-ci">GitLab CI</a></li>
         <li><a href="#parallel-tests">Parallel tests</a></li>
         <li><a href="#daemon">Daemon</a></li>
+        <li><a href="#class-body-macros">Class-body macros</a></li>
       </ul>
     </aside>
 
@@ -159,6 +160,10 @@ jobs:
       <p>On Postgres or MySQL, an app with an extra database outside <code>shared_databases</code> runs one worker. On Rails 7.1 or later, it can run in parallel when <code>shared_databases</code> lists every extra database and the tests never use those databases.</p>
       <p>A mutant scores <code>error</code> when a shared database still holds a connection after its tests, or ran SQL during them. Transactional tests open a connection to every database with a test pool, so check that caveat first. On a SQLite primary, a SQLite connection to a file that is not a plain file in <code>config/database.yml</code> (an inline hash, or a <code>file:</code> name) is refused when the app registers it at boot, and so is a SQLite file config with a custom config class (no <code>_database=</code>): a written <code>--daemon</code> stops the run, and the default daemon runs one daemon worker on the test database instead, with one warning. When a test opens such an inline or <code>file:</code> connection and it is still registered when the tests end, the mutant scores <code>error</code>, also with one worker. Any other connection that is not in <code>config/database.yml</code>, or a second class on the primary database (except on a SQLite primary with Rails 7.1 or later, where that class follows the worker copy), gives one worker when the app registers it at boot. When a test first opens it in a parallel run, the mutants whose tests open it score <code>error</code>. See <a href="https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database">More than one database</a>.</p>
       <p>On another adapter, the default daemon runs one daemon worker on the test database, with one warning, and a written <code>--daemon</code> stops the run with an error before it scores any mutant. The <a href="https://github.com/davidteren/mutineer#is-it-production-ready">support matrix</a> lists each case. When that matrix says your app does not fit, set <code>daemon: false</code> in <code>.mutineer.yml</code> (the <code>init --rails</code> template has the line) to stay in-process and serial.</p>
+
+      <h2 id="class-body-macros">Class-body macros</h2>
+      <p>The operators <code>macro_removal</code> and <code>macro_option_removal</code> remove a class-body macro, such as <code>has_many</code> or <code>validates</code>, or one of its options (<a href="https://github.com/davidteren/mutineer/issues/397">#397</a>). They are off by default, and in 2.0 they run only with <code>--test-command</code>. <code>--test-command</code> exits 2 when <code>.mutineer.yml</code> sets <code>rails: true</code> or <code>boot:</code>, and no flag turns <code>rails</code> off for one run (<a href="https://github.com/davidteren/mutineer/issues/660">#660</a>), so take that line out for this run. Pass a wide <code>--test</code>, such as <code>--test test/models</code>: only the test files of the run judge a macro mutant.</p>
+      <p>If the clean run fails with <code>Gem::LoadError</code> for <code>uri</code>, your Mutineer has issue <a href="https://github.com/davidteren/mutineer/issues/611">#611</a>: no setting of Mutineer avoids it, so update to a release with its fix. The command and the limits: <a href="https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#class-body-macros">Class-body macros</a>.</p>
     </article>
   </div>
 </main>

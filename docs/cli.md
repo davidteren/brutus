@@ -8,7 +8,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 |------|--------------|---------|
 | `--test PATH` | Test file, directory or quoted glob; repeat for more | Paired with each source by convention, plus any matching `tests:` map entries. A source at `app/<dir>/concerns/<rest>.rb` with no pairable test there also pairs with an unclaimed split test at its namespace path. A source at `packs/<pack path>/app/` or `packs/<pack path>/lib/` with no test by those rules pairs by the same rules inside its pack, such as `packs/catalog/test/models/item_test.rb` for `packs/catalog/app/models/item.rb`. In a real run, unmatched sources are skipped and counted in the report; a dry run keeps them in its listing and counts them as unpaired; `--test` replaces pairing and the map; `--dry-run` with `--rails` or `--boot` needs no `--test` |
 | `--framework minitest\|rspec` | Test framework | `rspec` if most tests end in `_spec.rb`; otherwise `minitest` |
-| `--operators LIST` | Comma-separated operator names | Tier-1 (default) set; see `mutineer --list-operators` |
+| `--operators LIST` | Comma-separated operator names | Tier-1 (default) set; see `mutineer --list-operators`. The Tier-3 names `macro_removal` and `macro_option_removal` run only with `--test-command` |
 | `--only NAME` | Mutate one subject, such as `Calculator#add` | All subjects |
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
 | `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | On for a `--since` run with no `--threshold` above 0 and no `--baseline` |
@@ -133,6 +133,7 @@ A dry run does not load the sources, so it does not report this.
 | Invalid scalar values or blank `operators` list | Exit 2; message names file and key |
 | Unknown keys or operator names | Exit 2 and suggest the closest valid name (Mutineer 2.0). An unknown name in a file `operators:` list that `--operators` replaces only warns |
 | No known operator names remain | Exit 2 |
+| `macro_removal` or `macro_option_removal` without `--test-command` | Exit 2, also on `--dry-run`; the message names where the operators came from ([#397](https://github.com/davidteren/mutineer/issues/397)) |
 | `--operators` | Replaces blank or unknown configuration lists |
 | `require`, `ignore` | Empty lists allowed |
 | `load_path` | Each entry must be a directory, or the run exits 2 with `mutineer: not a directory: <path> (<origin>)`, every bad path on one line. A blank entry, or a value that is not a string or a list of strings, exits 2. `load_path: []` is allowed. With `--test-command`, an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator (`:` on Linux and macOS) in its path exits 2 with `mutineer: --test-command cannot use these load_path entries: ...` (2.0, [#581](https://github.com/davidteren/mutineer/issues/581)). 1.11 skipped such an entry with a warning. A blank entry or a wrong shape still exits 2 there |

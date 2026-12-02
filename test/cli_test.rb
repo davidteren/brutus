@@ -157,6 +157,95 @@ class CliTest < Minitest::Test
     assert_match(/condition_negation\s+tier 2\s+disabled/, out)
   end
 
+  # init --rails writes rails: true. That line sets a boot file and strategy redefine.
+  # The class-body sample then exits 2 until that line is commented out.
+  def test_test_command_with_rails_true_in_the_config_exits_two
+    Dir.mktmpdir("mutineer-rails-cmd") do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "rails: true\n")
+      _, err, status = mutineer("run", "x.rb", "--test", "t.rb",
+                                "--test-command", "bundle exec rails test %{files}", chdir: proj)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "cannot be combined with --boot/--rails"
+    end
+  end
+
+  # AE4 (#397): a macro operator without --test-command exits 2 before anything runs.
+  def test_macro_operator_without_test_command_is_a_usage_error
+    Dir.mktmpdir("mutineer-macro-cli") do |dir|
+      File.write(File.join(dir, "card.rb"), "class Card\n  validates :name, presence: true\nend\n")
+      _, err, status = mutineer("run", "card.rb", "--operators", "macro_removal", chdir: dir)
+      assert_equal 2, status.exitstatus, err
+      err.each_line { |line| assert_match(/\Amutineer:/, line, line) }
+      assert_includes err, "--test-command"
+      assert_includes err, "remove both names from --operators."
+      refute Dir.exist?(File.join(dir, ".mutineer")), "nothing ran"
+    end
+  end
+
+  def test_a_dry_run_applies_the_macro_check
+    Dir.mktmpdir("mutineer-macro-dry") do |dir|
+      File.write(File.join(dir, "widget.rb"), <<~RUBY)
+        class Widget
+          validates :name, presence: true
+          has_many :parts, dependent: :destroy
+        end
+      RUBY
+      _, err, status = mutineer("run", "widget.rb", "--dry-run", "--operators", "macro_removal", chdir: dir)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "need --test-command"
+      out, err, status = mutineer("run", "widget.rb", "--dry-run", "--operators", "macro_removal",
+                                  "--test-command", "bundle exec rspec %{files}", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 2, out.scan("[macro_removal]").size, out
+    end
+  end
+
+  def test_runs_without_macro_operators_are_unchanged
+    Dir.mktmpdir("mutineer-macro-default") do |dir|
+      File.write(File.join(dir, "plain.rb"), "class Card\n  def total(a, b)\n    a + b\n  end\nend\n")
+      File.write(File.join(dir, "card.rb"),
+                 "class Card\n  validates :name, presence: true\n  def total(a, b)\n    a + b\n  end\nend\n")
+      plain_out, plain_err, plain_status = mutineer("run", "plain.rb", "--dry-run", chdir: dir)
+      out, err, status = mutineer("run", "card.rb", "--dry-run", chdir: dir)
+      assert_equal 0, plain_status.exitstatus, plain_err
+      assert_equal 0, status.exitstatus, err
+      assert_equal plain_err, err
+      refute_includes out, "macro_"
+      assert_equal plain_out.scan("[arithmetic]").size, out.scan("[arithmetic]").size
+    end
+  end
+
+  def test_list_operators_marks_macro_operators
+    out, _, status = mutineer("--list-operators")
+    assert_equal 0, status.exitstatus
+    assert_match(/macro_removal\s+tier 3\s+disabled.*needs --test-command/, out)
+    assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command/, out)
+  end
+
+  # An --only that names a macro matches nothing without a macro operator, so
+  # the empty-run text says which operator to add (#397).
+  def test_empty_run_with_a_macro_only_names_the_macro_operators
+    Dir.mktmpdir("mutineer-macro-only") do |dir|
+      File.write(File.join(dir, "card.rb"),
+                 "class Card\n  has_many :parts\n  def total(a, b)\n    a + b\n  end\nend\n")
+      File.write(File.join(dir, "card_test.rb"), "true\n")
+      # A real run exits 3; a dry run says so and exits 0.
+      [[[], 3], [["--dry-run"], 0]].each do |extra, code|
+        _, err, status = mutineer("run", "card.rb", "--test", "card_test.rb", "--only", "Card.has_many(:parts)",
+                                  "--test-command", "ruby %{files}", *extra, chdir: dir)
+        assert_equal code, status.exitstatus, err
+        assert_includes err, "add macro_removal or macro_option_removal to --operators"
+      end
+      assert_nil Mutineer::CLI.macro_only_hint(Mutineer::Config.new(only: "Card#total"))
+      assert_nil Mutineer::CLI.macro_only_hint(Mutineer::Config.new(only: "Card.has_many(:parts)",
+                                                                    operators: %w[macro_removal]))
+    end
+  end
+
+  def test_tier2_hint_never_names_a_macro_operator
+    refute_includes Mutineer::CLI.tier2_hint(nil), "macro_"
+  end
+
   # C7: every flag/usage failure exits 2 (usage), distinct from exit 1 (tests too
   # weak) and exit 0 (success).
   def test_jobs_zero_exits_two

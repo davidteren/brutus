@@ -738,4 +738,155 @@ class RunnerExternalTest < Minitest::Test
       assert_equal source, File.read(path)
     end
   end
+
+  MACRO_OPERATORS = %w[macro_removal macro_option_removal].freeze
+
+  # Copies the #397 repro fixture (class_macros.rb) and the given test files.
+  def with_class_macros(*test_files)
+    Dir.mktmpdir("mutineer-macros") do |proj|
+      ["class_macros.rb", *test_files].each { |f| FileUtils.cp(File.join(FIXTURES, f), File.join(proj, f)) }
+      yield proj
+    end
+  end
+
+  def macro_jobs(proj, **options)
+    path = File.join(proj, "class_macros.rb")
+    config = Mutineer::Config.new(sources: [path], project_root: proj, operators: MACRO_OPERATORS, **options)
+    jobs, ignored, source_map, = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(MACRO_OPERATORS))
+    [jobs, ignored, source_map, config]
+  end
+
+  def class_macro_rows(proj)
+    source = File.read(File.join(proj, "class_macros.rb"))
+    macro_jobs(proj).first.map do |subject, mutation, id|
+      token = source.byteslice(mutation.start_offset...mutation.end_offset).gsub(/\s+/, " ").strip
+      { "id" => id, "subject" => subject.qualified_name, "operator" => mutation.operator.to_s, "token" => token }
+    end
+  end
+
+  def run_class_macros(proj, *tests, command: "#{RUBY} %{files}")
+    mutineer("run", "class_macros.rb", *tests.flat_map { |t| ["--test", t] },
+             "--operators", MACRO_OPERATORS.join(","), "--test-command", command,
+             "--format", "json", "--jobs", "1", chdir: proj)
+  end
+
+  def test_macro_mutants_are_killed_by_a_checking_test
+    with_class_macros("class_macros_strong_test.rb") do |proj|
+      identity = class_macro_rows(proj).map { |row| [row["subject"], row["operator"], row["token"]] }
+      assert_equal [
+        ["Widget.has_many(:parts)", "macro_option_removal", "dependent: :destroy"],
+        ["Widget.has_many(:parts)", "macro_removal", "has_many :parts, dependent: :destroy"],
+        ["Widget.validates(:name)", "macro_removal", "validates :name, presence: true"]
+      ], identity.sort
+
+      out, err, status = run_class_macros(proj, "class_macros_strong_test.rb")
+      assert_equal 0, status.exitstatus, err
+      report = JSON.parse(out)
+      assert_equal 3, report.dig("summary", "killed")
+      assert_equal 0, report.dig("summary", "survived")
+      assert_in_delta 100.0, report.dig("summary", "score"), 0.001
+      assert_empty report["survivors"]
+    end
+  end
+
+  def test_macro_mutants_survive_an_unchecking_test
+    with_class_macros("class_macros_weak_test.rb") do |proj|
+      expected = class_macro_rows(proj)
+      out, err, status = run_class_macros(proj, "class_macros_weak_test.rb")
+      assert_equal 0, status.exitstatus, err
+      report = JSON.parse(out)
+      assert_equal 0, report.dig("summary", "killed")
+      assert_equal 3, report.dig("summary", "survived")
+      assert_in_delta 0.0, report.dig("summary", "score"), 0.001
+      actual = report["survivors"].map { |row| row.slice("id", "subject", "operator", "token") }
+      assert_equal expected.sort_by { |row| row["id"] }, actual.sort_by { |row| row["id"] }
+    end
+  end
+
+  # R22: one line names the macro mutant count and the test file count.
+  def test_the_macro_notice_prints_once_on_test_command
+    with_class_macros("class_macros_strong_test.rb", "class_macros_weak_test.rb") do |proj|
+      _out, err, status = run_class_macros(proj, "class_macros_strong_test.rb", "class_macros_weak_test.rb")
+      assert_equal 0, status.exitstatus, err
+      line = "[mutineer] 3 macro mutants (macro_removal, macro_option_removal): only the 2 test files " \
+             "of the run judge them. A test file that is not in the run cannot kill a macro mutant, so keep --test wide."
+      assert_equal 1, err.scan(line).size, err
+    end
+
+    job = [nil, Mutineer::Mutation.new(0, 1, "nil", :macro_removal), "id"]
+    assert_equal "[mutineer] 1 macro mutant (macro_removal): only the 1 test file of the run judges it. " \
+                 "A test file that is not in the run cannot kill a macro mutant, so keep --test wide.",
+                 Mutineer::JobPlan.macro_notice([job], ["a_test.rb"], project_root: Dir.pwd)
+
+    # --test-command keeps a --test directory as typed: the notice counts its files.
+    Dir.mktmpdir("mutineer-notice") do |root|
+      FileUtils.mkdir_p(File.join(root, "test/models"))
+      %w[a_test.rb b_test.rb].each { |f| File.write(File.join(root, "test/models", f), "") }
+      assert_includes Mutineer::JobPlan.macro_notice([job], [File.join(root, "test/models")], project_root: root),
+                      "only the 2 test files of the run judge it."
+      # A file named twice, once in its directory and once by path, counts once.
+      assert_includes Mutineer::JobPlan.macro_notice([job], %w[test/models test/models/a_test.rb test/models/b_test.rb],
+                                                                 project_root: root),
+                      "only the 2 test files of the run judge it."
+    end
+
+    with_project("calculator_strong_test.rb") do |proj|
+      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                   "--test-command", "#{RUBY} %{files}", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "macro mutant"
+    end
+  end
+
+  # Each macro mutant's command gets every --test file of the run.
+  def test_a_macro_mutant_on_test_command_runs_the_whole_test_list
+    with_class_macros("class_macros_strong_test.rb", "class_macros_weak_test.rb") do |proj|
+      File.write(File.join(proj, "log_args.rb"), <<~RUBY)
+        File.open(File.join(__dir__, "args.log"), "a") { |f| f.puts ARGV.map { |a| File.basename(a) }.sort.join(" ") }
+        ARGV.each { |file| require File.expand_path(file) }
+      RUBY
+      _out, err, status = run_class_macros(proj, "class_macros_strong_test.rb", "class_macros_weak_test.rb",
+                                           command: "#{RUBY} log_args.rb %{files}")
+      assert_equal 0, status.exitstatus, err
+      runs = File.readlines(File.join(proj, "args.log"), chomp: true)
+      assert_operator runs.size, :>=, 4, "the clean run and 3 mutant runs"
+      assert_equal ["class_macros_strong_test.rb class_macros_weak_test.rb"], runs.uniq
+    end
+  end
+
+  # R8: --only, disable-line and --since reach macro mutants.
+  def test_since_only_and_disable_line_reach_macro_mutants
+    with_class_macros do |proj|
+      jobs, = macro_jobs(proj, only: "Widget.has_many(:parts)")
+      assert_equal 2, jobs.size
+      assert(jobs.all? { |subject, _m, _id| subject.qualified_name == "Widget.has_many(:parts)" })
+
+      path = File.join(proj, "class_macros.rb")
+      original = File.read(path)
+      File.write(path, original.sub("validates :name, presence: true",
+                                    "validates :name, presence: true # mutineer:disable-line macro_removal"))
+      jobs, ignored, = macro_jobs(proj)
+      assert_equal ["Widget.validates(:name)"], ignored.map { |r| r.subject.qualified_name }
+      assert_equal 2, jobs.size
+
+      File.write(path, original)
+      jobs, _ignored, source_map, config = macro_jobs(proj)
+      has_many_line = original.lines.index { |l| l.include?("has_many :parts") } + 1
+      kept = Mutineer::JobPlan.filter_since(jobs, source_map, config, changed: { path => Set[has_many_line] })
+      assert_equal 2, kept.size
+      assert(kept.all? { |subject, _m, _id| subject.qualified_name == "Widget.has_many(:parts)" })
+
+      File.write(path, original.sub("has_many :parts, dependent: :destroy",
+                                    "has_many :parts, # mutineer:disable-line macro_removal\n" \
+                                    "           # cascade\n           dependent: :destroy"))
+      jobs, ignored, source_map, = macro_jobs(proj)
+      source = source_map.values.first
+      first = original.lines.index { |l| l.include?("has_many :parts") } + 1
+      hidden = ignored.select { |r| r.subject.qualified_name == "Widget.has_many(:parts)" }
+      assert_equal ["macro_removal"], hidden.map { |r| r.mutation.operator.to_s }
+      assert_equal first, Mutineer::Parser.line_at(source, hidden.first.mutation.start_offset), "the call's line"
+      option = jobs.select { |subject, m, _id| subject.qualified_name == "Widget.has_many(:parts)" && m.operator.to_s == "macro_option_removal" }
+      assert_equal [first + 2], option.map { |_s, m, _id| Mutineer::Parser.line_at(source, m.start_offset) }, "the pair's line"
+    end
+  end
 end

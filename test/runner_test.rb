@@ -1987,6 +1987,71 @@ class RunnerTest < Minitest::Test
     end
   end
 
+  # KTD8 (#397): every backend but --test-command refuses, before boot or a child,
+  # and PARALLEL_WORKERS keeps the caller's value.
+  def test_runner_execute_refuses_macro_operators_on_every_backend
+    prior = ENV["PARALLEL_WORKERS"]
+    Dir.mktmpdir("mutineer-macro-refuse") do |dir|
+      path = File.join(dir, "macro-refuse.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\nend\n")
+      boom = ->(*) { flunk "refused before any backend work" }
+      ENV["PARALLEL_WORKERS"] = "4"
+      Mutineer::RailsRunEnv.stub(:pin_process!, boom) do
+        Mutineer::DaemonBackend.stub(:execute, boom) do
+          Mutineer::Isolation.stub(:run, boom) do
+            Mutineer::ConcernBlocks.stub(:load_mutant, boom) do
+              [{ strategy: "reload" }, { strategy: "redefine" }, { daemon: true }].each do |extra|
+                config = Mutineer::Config.new(
+                  sources: [path], tests: [], operators: ["macro_removal"],
+                  jobs: 1, cache_dir: dir, project_root: dir, **extra
+                )
+                error = assert_raises(Mutineer::ConfigError, extra.inspect) { Mutineer::Runner.execute(config) }
+                assert_includes error.message, "--test-command"
+                assert_equal "4", ENV["PARALLEL_WORKERS"]
+              end
+            end
+          end
+        end
+      end
+    end
+  ensure
+    prior.nil? ? ENV.delete("PARALLEL_WORKERS") : ENV["PARALLEL_WORKERS"] = prior
+  end
+
+  # AE6: one dispatch in collect_jobs gives each operator subjects of its kind only.
+  def test_each_operator_gets_only_subjects_of_its_kind
+    Dir.mktmpdir do |root|
+      path = File.join(root, "card.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\n  has_many :parts, dependent: :destroy\n" \
+                       "  def total(a, b)\n    a + b if a > b\n  end\nend\n")
+      names = Mutineer::MutatorRegistry::ALL.keys
+      config = Mutineer::Config.new(sources: [path], project_root: root, operators: names)
+      jobs, = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(names))
+      assert jobs.any? { |subject, _, _| subject.macro? }
+      assert jobs.any? { |subject, _, _| !subject.macro? }
+      jobs.each do |subject, mutation, _|
+        macro_operator = Mutineer::MutatorRegistry.macro?(mutation.operator.to_s)
+        assert_equal macro_operator, subject.macro?, "#{mutation.operator} on #{subject.qualified_name}"
+      end
+    end
+  end
+
+  # R9: a macro call is not a method, so the method counts do not change.
+  def test_macro_subjects_are_not_in_the_method_counts
+    Dir.mktmpdir do |root|
+      path = File.join(root, "card.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\n  def total(a, b)\n    a + b\n  end\n" \
+                       "  def empty; end\nend\n")
+      counts = [Mutineer::MutatorRegistry::DEFAULT_NAMES,
+                Mutineer::MutatorRegistry::DEFAULT_NAMES + Mutineer::MutatorRegistry::MACRO_NAMES].map do |names|
+        config = Mutineer::Config.new(sources: [path], project_root: root, operators: names)
+        extras = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(names))[3]
+        [extras[:subjects], extras[:unmutated_subjects]]
+      end
+      assert_equal counts.first, counts.last
+    end
+  end
+
   private
 
   def in_project

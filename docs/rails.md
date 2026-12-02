@@ -188,3 +188,13 @@ See [More than one database](https://github.com/davidteren/mutineer/blob/main/do
 On another adapter, the default daemon runs one daemon worker on the test database, with one warning, and a written `--daemon` stops the run with an error before it scores any mutant.
 The [support matrix](https://github.com/davidteren/mutineer#is-it-production-ready) lists each case.
 When that matrix says your app does not fit, set `daemon: false` in `.mutineer.yml` (the `init --rails` template has the line) to stay in-process and serial.
+
+## Class-body macros
+
+The operators `macro_removal` and `macro_option_removal` remove a class-body macro, such as `has_many` or `validates`, or one of its options ([#397](https://github.com/davidteren/mutineer/issues/397)).
+They are off by default, and in 2.0 they run only with `--test-command`.
+The external command must boot Rails itself (for example `bin/rails test %{files}`), and `--strategy redefine` (or a config `strategy: redefine`) is refused with exit 2.
+`--test-command` also exits 2 when `.mutineer.yml` sets `rails: true` or `boot:`, and no flag turns `rails` off for one run ([#660](https://github.com/davidteren/mutineer/issues/660)), so take those lines out for this run.
+Pass a wide `--test` that includes every test directory and root-level test file the app uses, such as `--test test/models --test test/controllers`: only the test files of the run judge a macro mutant.
+If the clean run fails with `Gem::LoadError` for `uri`, your Mutineer has issue [#611](https://github.com/davidteren/mutineer/issues/611): no setting of Mutineer avoids it, so update to a release with its fix.
+The command and the limits: [Class-body macros](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#class-body-macros).

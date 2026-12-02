@@ -218,7 +218,7 @@ This gap is common in rushed tests and tests written by AI agents.
 |---|---|
 | Parser | Prism, with no runtime gem dependencies |
 | Ruby | 3.4 or later; older apps use `--test-command` |
-| Operators | 22 (5 by default, 17 opt-in) |
+| Operators | 24 (5 by default, 19 opt-in) |
 | Isolation | One fork per mutant on Linux and macOS |
 | Report formats | human, JSON (versioned schema), HTML |
 
@@ -276,6 +276,7 @@ List with `mutineer --list-operators`. Enable specific operators with `--operato
 |---|---|
 | Tier 1 (default) | `arithmetic`, `comparison`, `boolean_connector`, `boolean_literal`, `statement_removal` |
 | Tier 2 (opt-in) | `return_nil`, `literal_mutation`, `condition_negation`, `string_literal`, `regex`, `collection_method`, `safe_navigation`, `range`, `negation_removal`, `chain_link`, `call_to_receiver`, `operand_removal`, `array_literal`, `condition_true`, `condition_false`, `operator_assignment`, `rescue_body` |
+| Tier 3 (opt-in, `--test-command` only) | `macro_removal`, `macro_option_removal` (see "Class-body macros" below) |
 
 The default operators give no mutant to some methods, such as a method whose body is one `if` with a `rescue`.
 The report counts these methods on its `No mutants:` line. `--dry-run --verbose` and the JSON report list them.
@@ -290,6 +291,34 @@ mutineer run lib --operators arithmetic,comparison,boolean_connector,boolean_lit
 For a `rescue` clause, add `rescue_body`. It replaces each `rescue` body with `nil`, even a one-statement body,
 and turns `x rescue y` into `x rescue nil`. `return_nil` also reaches a method with a def-level `rescue`:
 it gives `nil` for the final expression of the body (or of the `else` clause when there is one) and of each `rescue` clause (#418). A final explicit `begin ... end` block gets the same treatment (#470).
+
+### Class-body macros
+
+1. **What they do.** `macro_removal` replaces a class-body macro call with `nil`. `macro_option_removal` removes one keyword option of such a call, such as `dependent: :destroy`. The macros are validations (`validates`, `validate`, `validates_with`, `validates_associated`, `validates_*_of`), associations (`has_many`, `has_one`, `belongs_to`, `has_and_belongs_to_many`), `scope`, and callbacks (`before_`, `after_` or `around_` with a model event or `action`, so controller `before_action` callbacks count too, and the `after_*_commit` names). A call counts when it is a direct statement of a class or module body, or of a concern's `included` or `prepended` block. The subject name is the class, the macro and its first argument: `Card.has_many(:entropies)`. Only the first argument is in the name, so `validates :name, :email, presence: true` is `Card.validates(:name)`. An option that a call cannot load without, such as `through:` beside `source:`, gives no mutant.
+2. **How to run them.** `--operators` replaces the default list, so name the five default operators too.
+
+   ```sh
+   SEED=1 mutineer run app/models --test test/models \
+     --test-command "bin/rails test %{files}" \
+     --operators arithmetic,comparison,boolean_connector,boolean_literal,statement_removal,macro_removal,macro_option_removal
+   ```
+
+   ```yaml
+   # .mutineer.yml
+   operators:
+     - arithmetic
+     - comparison
+     - boolean_connector
+     - boolean_literal
+     - statement_removal
+     - macro_removal
+     - macro_option_removal
+   ```
+3. **Which backend.** Only `--test-command` runs macro mutants in 2.0, because each mutant needs a class body that Ruby runs from the start. The external command must boot Rails itself (for example `bin/rails test %{files}`). With the in-process run, `--rails`, `--boot`, `--daemon` or `--strategy redefine`, Mutineer exits 2 and says what to use. A `.mutineer.yml` with `rails: true`, `boot:` or `strategy: redefine` also exits 2 on `--test-command`, so take those lines out of it for this run (#660). More backends can accept them in a minor release.
+4. **Which tests judge a macro mutant.** Only the test files of the run. Without `--test`, those are the tests paired with the sources, so a test in another file that checks the macro does not run. On one real app that gave 2 false survivors in 38 macro mutants. Pass a wide `--test` that covers every test directory and root-level test file your app uses, such as `--test test/models --test test/controllers`. Mutineer prints one line that says so when a run has macro mutants.
+5. **The cost.** The models of one real Rails app gave 589 macro mutants, next to 731 mutants of the default operators. `--test-command` runs one mutant at a time. With the 7 paired test files, each mutant took about 5 s. With the wide set `--test test/models` (108 files, 685 tests), the same app took about 30 s for each mutant on average and 59 s at most, measured with a fresh load of the app for each mutant. A run with only the two macro operators lists each method under "No mutants". That is true and expected: those operators do not change a method.
+6. **Not mutated.** The body of a scope's lambda or a callback's block (#656). A macro that is not on the list, such as `delegate`, `enum` or `normalizes` (#657). A listed macro inside `with_options`, a condition or `class << self` (#658). So an empty result can mean "not found", not "tested".
+7. **`--only` needs quotes.** A macro name has parentheses, so quote it for the shell: `--only 'Card.has_many(:entropies)'`. To hide an equivalent macro mutant, see [Suppressing equivalent mutants](https://github.com/davidteren/mutineer/blob/main/docs/equivalent-skips.md).
 
 ## For AI agents & pipelines
 

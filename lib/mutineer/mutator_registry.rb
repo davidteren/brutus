@@ -22,6 +22,8 @@ require_relative "mutators/array_literal"
 require_relative "mutators/condition_forcing"
 require_relative "mutators/operator_assignment"
 require_relative "mutators/rescue_body"
+require_relative "mutators/macro_removal"
+require_relative "mutators/macro_option_removal"
 
 module Mutineer
   # Maps operator names to operator classes.
@@ -55,7 +57,9 @@ module Mutineer
       "condition_true"     => Mutators::ConditionTrue,
       "condition_false"    => Mutators::ConditionFalse,
       "operator_assignment" => Mutators::OperatorAssignment,
-      "rescue_body"        => Mutators::RescueBody
+      "rescue_body"        => Mutators::RescueBody,
+      "macro_removal"      => Mutators::MacroRemoval,
+      "macro_option_removal" => Mutators::MacroOptionRemoval
     }.freeze
 
     # The default Tier-1 operator set.
@@ -65,6 +69,10 @@ module Mutineer
                        safe_navigation range negation_removal
                        chain_link call_to_receiver operand_removal array_literal
                        condition_true condition_false operator_assignment rescue_body].freeze
+
+    # Class-body macro operators. They are opt-in and need --test-command (#397).
+    # {.macro?} is the only test for a macro operator.
+    MACRO_NAMES = %w[macro_removal macro_option_removal].freeze
 
     # Short human-readable descriptions for each operator.
     DESCRIPTIONS = {
@@ -89,7 +97,11 @@ module Mutineer
       "condition_true"     => "if/elsif/unless/ternary/modifier/case-in guard condition -> true",
       "condition_false"    => "if/elsif/unless/ternary/modifier/case-in guard condition -> false",
       "operator_assignment" => "+= <-> -=, *= <-> /=, %= -> *=, **= -> *= (not ||=, &&=)",
-      "rescue_body"        => "rescue clause body -> nil, x rescue y -> x rescue nil"
+      "rescue_body"        => "rescue clause body -> nil, x rescue y -> x rescue nil",
+      "macro_removal"      => "replace a class-body macro call with nil " \
+                              "(needs --test-command; --operators replaces the defaults, so list them too)",
+      "macro_option_removal" => "replace one keyword option of a class-body macro call with **{} " \
+                                "(needs --test-command; --operators replaces the defaults, so list them too)"
     }.freeze
 
     # Resolves operator names to classes.
@@ -107,10 +119,20 @@ module Mutineer
     # @return [Boolean] true when the operator is default.
     def self.default?(name) = DEFAULT_NAMES.include?(name)
 
+    # True for a class-body macro operator name (#397).
+    #
+    # @param name [String, nil] operator name; nil for a class outside {ALL}.
+    # @return [Boolean]
+    def self.macro?(name) = MACRO_NAMES.include?(name)
+
     # Returns the tier number for an operator name.
     #
     # @param name [String] operator name.
-    # @return [Integer] 2 for Tier-2 operators, otherwise 1.
-    def self.tier(name)     = TIER2_NAMES.include?(name) ? 2 : 1
+    # @return [Integer] 3 for a macro operator, 2 for a Tier-2 operator, otherwise 1.
+    def self.tier(name)
+      return 3 if macro?(name)
+
+      TIER2_NAMES.include?(name) ? 2 : 1
+    end
   end
 end

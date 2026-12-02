@@ -107,6 +107,13 @@ The Action test input accepts a directory or a glob. In 2.0 the CLI expands a gl
 Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
 In 2.0 the Action passes each word of `test` and `extra-args` to the CLI as typed (#406).
 
+### Macro subject names
+
+A class-body macro is named with its class, a dot, the macro and its first argument only when that argument is a symbol literal: `validates :name, :email, presence: true` is `Card.validates(:name)` (#397). A non-symbol first argument is omitted, so `scope "active", -> { ... }` is named `Card.scope()`.
+Two calls with one name in one file get ordinals in source order, so a new call above another changes the ids of the later call (#661).
+The id of a `macro_removal` mutant holds the text of the whole call, with its block. An edit inside a scope lambda or a callback block changes that id.
+Which backends run the macro operators is not frozen in 2.0: in 2.0 only `--test-command` runs them, and a minor release can let more backends run them.
+
 ## 2.0 changes
 
 Each item below is a planned break.
