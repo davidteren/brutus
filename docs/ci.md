@@ -32,7 +32,7 @@ RAILS_ENV=test bundle exec mutineer run app --rails --since origin/main
 ```
 
 The GitHub Action sets no `threshold` by default, so a default pull-request run uses only the paired tests.
-A `threshold` or `baseline` input keeps every test, as does `extra-args: "--no-since-paired-tests"`.
+A `threshold` above 0 or a `baseline` input keeps every test, as does `extra-args: "--no-since-paired-tests"`.
 To narrow a `threshold` run anyway, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
 A narrowed run keeps its coverage map in the `since` folder of the cache directory, so the full-run map stays.
 

@@ -122,7 +122,7 @@ All notable changes to this project are documented here. The format is based on
   coverage map in `<cache_dir>/since/`, so the full-run map stays, and the
   human report adds a `Tests: narrowed` line. The Action sets no
   `threshold` by default, so a default pull-request run now narrows; a
-  `threshold` or `baseline` input keeps every test. Its summary adds a
+  `threshold` above 0 or a `baseline` input keeps every test. Its summary adds a
   `Tests:` line when a run was narrowed.
 - **Breaking: a Minitest `--rails` run uses the daemon by default (#245).**
   With no `daemon` value, it boots the app once, gives each worker its own
