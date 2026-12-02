@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-02
+
 ### Added
 
 - **`--test-command` gets the `load_path` directories in `RUBYLIB` (#535).**
@@ -3035,6 +3037,7 @@ Rails hardening + CI batch (issues #8–#13), all verified Rails-free.
 - `.mutineer.yml` configuration (CLI > config > default precedence).
 - Byte-correct source handling for multibyte (UTF-8) sources.
 
+[1.11.0]: https://github.com/davidteren/mutineer/releases/tag/v1.11.0
 [1.10.0]: https://github.com/davidteren/mutineer/releases/tag/v1.10.0
 [1.9.0]: https://github.com/davidteren/mutineer/releases/tag/v1.9.0
 [1.8.2]: https://github.com/davidteren/mutineer/releases/tag/v1.8.2
