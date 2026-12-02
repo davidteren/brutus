@@ -429,19 +429,15 @@ class DaemonPostgresTest < Minitest::Test
     nil
   end
 
-  # The CLI with a config resolved as the command line does with no daemon
-  # value, so the daemon is the --rails default. Writes a JSON report.
+  # The command a user types, under the app's own bundle: an in-process
+  # --rails run loads the app in the Mutineer process, so it needs the app's
+  # gems (rails), which the gem's own bundle does not have. No daemon value is
+  # written, so the daemon is the --rails default. Writes a JSON report.
   def run_resolved_cli(jobs, report, env: {})
-    script = <<~RUBY
-      require "mutineer"
-      config = Mutineer::Config.resolve({
-        sources: [#{ORDER.inspect}], tests: [#{TEST_FILE.inspect}], project_root: #{APP.inspect},
-        rails: true, jobs: #{jobs}, format: "json", output: #{report.inspect}
-      }, {})
-      abort "the daemon is not the default" unless config.daemon_by_default?
-      Mutineer::CLI.run(config)
-    RUBY
-    Open3.capture2e(fixture_run_env(env), "bundle", "exec", "ruby", "-Ilib", "-e", script, chdir: ROOT)
+    Open3.capture2e(app_env.merge("DATABASE_URL" => nil, "RAILS_ENV" => "test").merge(env),
+                    "bundle", "exec", "mutineer", "run", ORDER, "--test", TEST_FILE, "--rails",
+                    "--jobs", jobs.to_s, "--format", "json", "--output", report,
+                    chdir: APP, unsetenv_others: true)
   end
 
   def run_cli(jobs, env: {}, boot: "config/environment", require_paths: [])

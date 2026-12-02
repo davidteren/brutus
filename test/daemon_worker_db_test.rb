@@ -819,6 +819,35 @@ class DaemonWorkerDbTest < Minitest::Test
     stop_holder(holder)
   end
 
+  # 20-D2: the in-process fallback end to end on SQLite, as a user runs it.
+  # An inline SQLite pool registered at boot is refused at provision (kind
+  # "refused"), so a default-daemon run warns once, runs in-process with the
+  # app loaded in the Mutineer process, and scores.
+  def test_a_refused_inline_pool_takes_the_in_process_fallback
+    skip "SQLite tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    Dir.mktmpdir do |dir|
+      report = File.join(dir, "report.json")
+      out, status = run_resolved_cli(2, report, env: { "MUTINEER_INLINE_POOL" => "boot" })
+      assert_equal 0, status.exitstatus, out
+      assert_equal 1, out.scan("This run uses the in-process fallback").size, out
+      summary = JSON.parse(File.read(report)).fetch("summary")
+      assert_equal %w[in_process redefine], summary.values_at("backend", "strategy")
+      assert_equal 100.0, summary["score"]
+    end
+  end
+
+  # The command a user types, under the app's own bundle: an in-process
+  # --rails run loads the app in the Mutineer process, so it needs the app's
+  # gems (rails), which the gem's own bundle does not have. No daemon value is
+  # written, so the daemon is the --rails default. Writes a JSON report.
+  def run_resolved_cli(jobs, report, env: {})
+    Open3.capture2e(app_env.merge("DATABASE_URL" => nil, "RAILS_ENV" => "test").merge(env),
+                    "bundle", "exec", "mutineer", "run", ORDER, "--test", TEST, "--rails",
+                    "--jobs", jobs.to_s, "--format", "json", "--output", report,
+                    chdir: APP, unsetenv_others: true)
+  end
+
   # A mutant fork closes its copy of the lock file. The parent's lock stays.
   def test_the_sqlite_lock_survives_a_fork_child_that_frees_its_copy
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
