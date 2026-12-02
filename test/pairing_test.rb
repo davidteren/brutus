@@ -394,8 +394,9 @@ class PairingTest < Minitest::Test
       rescue Errno::EILSEQ
         skip "this filesystem refuses a file name that is not UTF-8"
       end
+      # test/caf\u00e9 holds a matched file; test/empty holds none, so only it is named.
       dirs = Mutineer::Pairing.glob_directories("test/**/*", project_root: root)
-      assert_empty dirs
+      assert_equal ["test/empty"], dirs.map(&:b)
       dirs = Mutineer::Pairing.glob_directories("test/*", project_root: root)
       assert_equal ["test/caf\u00e9", "test/empty"].map(&:b), dirs.map(&:b)
     end
