@@ -1,0 +1,21 @@
+lib/mutineer/mutators/macro_removal.rb
+  s_86a462b1b4a1b2::t_0cfb8440682ec1 55,60-70
+test/mutators/macro_removal_test.rb
+  s_86a462b1b4a1b2::t_a676f463e86ba3 53,55,63-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c333eba932a253937d29393d746a85b4f545afcb",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
