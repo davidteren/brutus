@@ -129,7 +129,7 @@ Run a folder:
 RAILS_ENV=test bundle exec mutineer run app/models --rails
 ```
 
-For Minitest with one database (SQLite file, PostgreSQL, or MySQL 8), `--rails` uses the daemon by default and runs one worker per CPU. An app with more than one database runs one worker, unless its test databases are all SQLite files on Rails 7.1 or later (each worker then copies each file that `shared_databases` does not list), or `shared_databases` in `.mutineer.yml` lists each extra database the tests never use (Rails 7.1 or later). MySQL older than 8.0, SQLite in memory, and a database the daemon cannot copy print one warning and run in-process with one worker; MariaDB, MySQL 9 or later, and an unreadable version warn and continue. Pass `--daemon` to stop the run instead of that fallback, or `--no-daemon` to choose the in-process path:
+For Minitest with one database (SQLite file, PostgreSQL, or MySQL 8), `--rails` uses the daemon by default and runs one worker per CPU. An app with more than one database runs one worker, unless its test databases are all SQLite files on Rails 7.1 or later (each worker then copies each file that `shared_databases` does not list), or `shared_databases` in `.mutineer.yml` lists each extra database the tests never use (Rails 7.1 or later). MySQL older than 8.0, SQLite in memory, and a database the daemon cannot copy print one warning and run one daemon worker on the test database itself; MariaDB, MySQL 9 or later, and an unreadable version warn and continue. Pass `--daemon` to stop the run instead of that fallback, or `--no-daemon` to choose the in-process path:
 
 ```sh
 RAILS_ENV=test bundle exec mutineer run app/models --rails --no-daemon

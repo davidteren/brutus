@@ -273,6 +273,8 @@ module Mutineer
       # respawn). "solo" provisions one slot now: it is the one worker of a
       # run whose first daemon did not boot, so it must take the exclusive
       # lock and copy its own database (#416). A respawn does the same.
+      # "base" routes nothing and provisions nothing: the one worker of the
+      # one-worker fallback uses the test database itself (#245).
       # Anything else provisions now, which is what a direct client that
       # never sends the command needs. SQLite takes the run lock and copies
       # files on first use.

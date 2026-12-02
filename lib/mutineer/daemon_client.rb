@@ -170,8 +170,13 @@ module Mutineer
     def use_base_database
       raise DaemonBootError, "daemon is not running" if @stdin.nil?
 
-      send_line("cmd" => "use_base_database")
-      reply = read_line(BOOT_TIMEOUT)
+      reply =
+        begin
+          send_line("cmd" => "use_base_database")
+          read_line(BOOT_TIMEOUT)
+        rescue Errno::EPIPE, IOError
+          nil # a daemon that died: the run ends below (exit 3), never as a usage error
+        end
       raise DaemonBootError, "the daemon did not turn worker databases off" unless reply && reply["ok"]
     end
 

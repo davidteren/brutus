@@ -136,8 +136,8 @@ and use `redefine` unless `--strategy` is written. A written `--strategy redefin
 When the default daemon cannot set up worker databases, because Mutineer refuses the database on purpose (SQLite in
 memory, an adapter it cannot copy, MySQL older than 8.0, a PostgreSQL role without CREATEDB, a lost connection, or a
 template database that another session uses), the run prints one warning and keeps the daemon and `reload` with one worker on the test database itself, unrouted:
-the one-worker fallback. One worker shares the database with nothing, as an in-process run does, and the warning names
-the grant that gives each worker its own copy (for PostgreSQL, `ALTER ROLE <role> CREATEDB`).
+the one-worker fallback. One worker shares the database with nothing, as an in-process run does. When the cause is a missing permission,
+the warning names the grant that gives each worker its own copy (for PostgreSQL, `ALTER ROLE <role> CREATEDB`).
 A written `--daemon` exits 3 for the same failure. A held run lock never falls back (see "Concurrent runs"), and any
 other daemon failure exits 3 and names `--no-daemon`. The JSON report says which path ran (`summary.backend` and
 `summary.strategy`). Some verdicts differ between `redefine` and `reload`, so a score can change between the two paths
@@ -191,7 +191,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 
 | Run lock limit | Detail |
 | --- | --- |
-| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`, the one-worker fallback), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
+| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`), the one worker of the one-worker fallback (a daemon `reload` run), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
 | Boot file and `--require` files | A run takes its lock after its boot file and its `--require` files have loaded. A second run can write the test database in those files before it stops. |
 | First daemon dies mid-run | If the first daemon of a one-worker run dies after it has booted, the run does not replace it. The worker daemon still holds its shared lock, but while that worker respawns no process holds the lock. |
 | Parallel worker respawn | A parallel run holds no lock while all of its worker daemons are down at the same moment, until one of them has booted again. |

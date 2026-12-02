@@ -112,6 +112,9 @@ class DaemonProvisionTest < Minitest::Test
   def test_use_base_database_needs_an_ok_reply
     assert_nil client_replying("ok" => true).use_base_database
     assert_raises(Mutineer::DaemonBootError) { client_replying(nil).use_base_database }
+    dead = client_replying("ok" => true)
+    dead.define_singleton_method(:send_line) { |_msg| raise Errno::EPIPE }
+    assert_raises(Mutineer::DaemonBootError) { dead.use_base_database }
   end
 
   # An ordinary error reply stays one errored mutant.
