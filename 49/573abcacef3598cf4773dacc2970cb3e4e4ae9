@@ -1,0 +1,47 @@
+lib/mutineer.rb
+  s_86a462b1b4a1b2::t_d2406e42d2637c 38-39
+lib/mutineer/job_plan.rb
+  s_86a462b1b4a1b2::t_95e8a960d3bd5a 104-107
+lib/mutineer/mutator_registry.rb
+  s_86a462b1b4a1b2::t_b504b033657b3b 25-26,60-62,100-104,131-136
+lib/mutineer/mutators/base.rb
+  s_86a462b1b4a1b2::t_3fdc638b4ffd91 13-18
+lib/mutineer/mutators/macro_base.rb
+  s_86a462b1b4a1b2::t_b16c43c9918ba2 1-29
+lib/mutineer/mutators/macro_option_removal.rb
+  s_86a462b1b4a1b2::t_2967b7e8207565 1-117
+lib/mutineer/mutators/macro_removal.rb
+  s_86a462b1b4a1b2::t_bd0d4951fc2077 1-26
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_ae63138f7b7023 160-170
+test/mutant_id_test.rb
+  s_86a462b1b4a1b2::t_e98d2ca96a2e57 238-273
+test/mutator_registry_test.rb
+  s_86a462b1b4a1b2::t_868eb254713c20 104-118
+test/mutators/def_body_invariant_test.rb
+  s_86a462b1b4a1b2::t_a61776700bfa7a 1-40
+test/mutators/macro_option_removal_test.rb
+  s_86a462b1b4a1b2::t_a8c8612fa31cfb 1-153
+test/mutators/macro_removal_test.rb
+  s_86a462b1b4a1b2::t_8dc38242c54021 1-67
+test/parse_error_metamorphic_test.rb
+  s_86a462b1b4a1b2::t_096f349b4c049a 93,95-98
+test/runner_test.rb
+  s_86a462b1b4a1b2::t_e4ed04c5379a9f 1990-2023
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49573abcacef3598cf4773dacc2970cb3e4e4ae9",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
