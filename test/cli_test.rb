@@ -222,6 +222,26 @@ class CliTest < Minitest::Test
     assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command/, out)
   end
 
+  # An --only that names a macro matches nothing without a macro operator, so
+  # the empty-run text says which operator to add (#397).
+  def test_empty_run_with_a_macro_only_names_the_macro_operators
+    Dir.mktmpdir("mutineer-macro-only") do |dir|
+      File.write(File.join(dir, "card.rb"),
+                 "class Card\n  has_many :parts\n  def total(a, b)\n    a + b\n  end\nend\n")
+      File.write(File.join(dir, "card_test.rb"), "true\n")
+      # A real run exits 3; a dry run says so and exits 0.
+      [[[], 3], [["--dry-run"], 0]].each do |extra, code|
+        _, err, status = mutineer("run", "card.rb", "--test", "card_test.rb", "--only", "Card.has_many(:parts)",
+                                  "--test-command", "ruby %{files}", *extra, chdir: dir)
+        assert_equal code, status.exitstatus, err
+        assert_includes err, "add macro_removal or macro_option_removal to --operators"
+      end
+      assert_nil Mutineer::CLI.macro_only_hint(Mutineer::Config.new(only: "Card#total"))
+      assert_nil Mutineer::CLI.macro_only_hint(Mutineer::Config.new(only: "Card.has_many(:parts)",
+                                                                    operators: %w[macro_removal]))
+    end
+  end
+
   def test_tier2_hint_never_names_a_macro_operator
     refute_includes Mutineer::CLI.tier2_hint(nil), "macro_"
   end

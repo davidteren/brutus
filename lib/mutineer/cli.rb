@@ -1431,6 +1431,7 @@ module Mutineer
                   end
           causes << "#{found} (--list-operators shows the others)."
         end
+        causes << macro_only_hint(config) if macro_only_hint(config)
         causes << "Check that the sources contain code the operators mutate." if causes.empty?
         cause = causes.join(" ")
         warn "mutineer: no mutants were generated. #{cause} The run exits 3. " \
@@ -1706,9 +1707,25 @@ module Mutineer
       if empty_run_kind(config, extras, unpaired) == :unpaired
         warn unpaired_empty_text(unpaired, true)
       else
-        warn "mutineer: a run of this selection generates no mutants and exits 3. " \
+        hint = macro_only_hint(config)
+        warn "mutineer: a run of this selection generates no mutants and exits 3. #{"#{hint} " if hint}" \
              "Pass --allow-empty (or allow_empty: true) if an empty run is expected."
       end
+    end
+
+    # The cause of an empty run whose --only names a class-body macro while
+    # no macro operator is selected (#397). A method name has no parentheses,
+    # so such an --only matches nothing without a macro operator.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [String, nil] the sentence, or nil when it does not apply.
+    def self.macro_only_hint(config)
+      return nil unless config.only&.end_with?(")")
+      return nil if (config.operators || MutatorRegistry::DEFAULT_NAMES).any? { |name| MutatorRegistry.macro?(name) }
+
+      "--only names a class-body macro (#{config.only}), and no macro operator is selected: " \
+        "add macro_removal or macro_option_removal to --operators."
     end
 
     # The dry-run unpaired clause. A run with tests, or with no unpaired
