@@ -384,6 +384,23 @@ class PairingTest < Minitest::Test
     end
   end
 
+  def test_glob_directories_compares_mixed_encoding_names_bytewise
+    Dir.mktmpdir("mutineer-pair") do |root|
+      FileUtils.mkdir_p(File.join(root, "test", "caf\u00e9"))
+      FileUtils.mkdir_p(File.join(root, "test", "empty"))
+      File.write(File.join(root, "test", "caf\u00e9", "a_test.rb"), "")
+      begin
+        File.binwrite(File.join(root, "test").b + "/x_\xFF_test.rb".b, "")
+      rescue Errno::EILSEQ
+        skip "this filesystem refuses a file name that is not UTF-8"
+      end
+      dirs = Mutineer::Pairing.glob_directories("test/**/*", project_root: root)
+      assert_empty dirs
+      dirs = Mutineer::Pairing.glob_directories("test/*", project_root: root)
+      assert_equal ["test/caf\u00e9", "test/empty"].map(&:b), dirs.map(&:b)
+    end
+  end
+
   def test_root_source_does_not_take_a_longer_sibling_test
     with_tree("user.rb", "user_session.rb", "test/user_session_test.rb") do |root|
       assert_empty infer_tests("user.rb", root)

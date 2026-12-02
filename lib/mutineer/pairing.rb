@@ -257,7 +257,9 @@ module Mutineer
       root = File.expand_path(project_root)
       listed = File.absolute_path?(pattern) ? fs_glob(pattern) : fs_glob(pattern, base: root)
       dirs = listed.select { |match| File.directory?(File.expand_path(match, root)) }
-      dirs.reject { |dir| listed.any? { |match| match.start_with?("#{dir.chomp('/')}/") && match != dir } }.sort
+      # Byte-wise: a UTF-8 and a non-UTF-8 name must not raise Encoding::CompatibilityError.
+      dirs.reject { |dir| listed.any? { |match| match != dir && FsPath.bytes_start_with?(match, "#{dir.b.chomp('/')}/") } }
+          .sort_by(&:b)
     end
 
     # A directory match whose basename is a test name, as a stored path.
