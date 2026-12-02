@@ -103,7 +103,7 @@ These inputs exist on the GitHub Action in 1.8.0:
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
-The Action test input accepts a directory, and in 2.0 a glob that the CLI expands.
+The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.
 Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
 In 2.0 the Action passes each word of `test` and `extra-args` to the CLI as typed (#406).
 
@@ -190,7 +190,8 @@ Issue #284 is the gate for the 2.0 release.
 - **The Action passes a glob in `test` and `extra-args` to the CLI.** Documented only.
   In 1.x bash expands it, and `**` matches one directory level.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
-  Each other word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
+  A pattern that matches a directory prints a warning that names it (#648).
+  Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
 - **`since_paired_tests` is on by default.** Documented only.
   In 1.x a `--since` run uses every paired test.
   In 2.0 a `--since` run with no `--threshold` and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.

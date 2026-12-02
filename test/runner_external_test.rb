@@ -580,6 +580,20 @@ class RunnerExternalTest < Minitest::Test
     end
   end
 
+  # #645: a library call skips CLI.validate_paths!, so Runner.execute raises
+  # for an unusable entry before the command runs, not run with fewer paths.
+  def test_a_library_call_with_an_unusable_load_path_raises
+    with_load_path_project do |proj, log|
+      config = Mutineer::Config.new(sources: [File.join(proj, "calculator.rb")], tests: [File.join(proj, "calculator_strong_test.rb")],
+                                    project_root: proj, test_command: "#{RUBY} %{files}",
+                                    extra_load_paths: ["support", "no/such/dir"])
+      error = assert_raises(ArgumentError) { capture_subprocess_io { Mutineer::Runner.execute(config) } }
+      assert_includes error.message, "--test-command cannot use these load_path entries: "
+      assert error.message.end_with?("/no/such/dir"), error.message
+      assert no_spawn?(log), "the test command must not run"
+    end
+  end
+
   # A test file that requires a missing file, for the smoke-check hints.
   def with_missing_file_project(body = "require \"nope_535\"\n")
     with_project("calculator_strong_test.rb") do |proj|

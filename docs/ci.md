@@ -20,8 +20,9 @@ bundle exec mutineer run lib --no-since
 ```
 
 A `--since` run still captures coverage for the tests of every source you pass.
-From 2.0, a `--since` run with no `--threshold` and no `--baseline` runs only the tests of the changed sources (`since_paired_tests`).
-A run with a `threshold` or `baseline` input keeps every test, unless `since_paired_tests` is `true`.
+From 2.0, a `--since` run with no `--threshold` above 0 and no `--baseline` runs only the tests of the changed sources (`since_paired_tests`).
+A run with a `threshold` above 0 keeps every test, unless `since_paired_tests` is `true`.
+A run with a `baseline` always keeps every test.
 It applies to in-process and `--daemon` runs whose tests Mutineer paired.
 `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and a dry run keep the full test list.
 Every source still loads.
@@ -42,7 +43,7 @@ A narrowed run does not run a test that pairs only with an unchanged source.
 A mutant that only such a test kills shows as `survived` or `no_coverage`.
 A mutant that only such a test covers, and does not kill, shows as `no_coverage` instead of `survived`.
 `no_coverage` is outside the score, so a narrowed `--threshold` gate can pass where a full run fails.
-So a `--threshold` run keeps every test unless the key is `true`.
+So a run with a `--threshold` above 0 keeps every test unless the key is `true`.
 A `--baseline` run does not narrow: it keeps every test, so its new-survivor check sees that mutant as `survived`.
 With a written `true`, stderr says the setting has no effect, except on a dry run, which runs no tests.
 
@@ -220,7 +221,7 @@ If a directory is rejected, check that version.
 The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
 The CLI expands a glob in a `--test` value, and `**` matches every directory level.
 In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.
-A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only (issue #648): pass the directory.
+A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns and names each such directory (issue #648): pass the directory or use `test/**/*_test.rb`.
 No input brings the bash expansion back: write a narrower pattern when the count on stderr (`--test <glob>: N test files`) is too high.
 Another pattern in `extra-args`, such as a source pattern, reaches the CLI as written and exits 2 with `no such file`: pass the files or the directory.
 A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).

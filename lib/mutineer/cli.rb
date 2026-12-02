@@ -92,7 +92,7 @@ module Mutineer
         --since-paired-tests With --since, run only the tests paired with the sources
                              that have a mutant on a changed line (in-process and
                              --daemon). Default: on for a --since run with no
-                             --threshold and no --baseline. The flag also
+                             --threshold above 0 and no --baseline. The flag also
                              narrows a --threshold run. Never with --test,
                              --test-command, --baseline, or --coverage-from on
                              an in-process --rails/--boot run
@@ -983,6 +983,7 @@ module Mutineer
           noun = paths.size == 1 ? "file" : "files"
           counts << "[mutineer] --test #{value}: #{paths.size} test #{noun}"
         end
+        counts << glob_directory_warning(value, root) if kind == :glob
         paths.each { |path| store_test_path(tests, seen, root, path) }
       end
 
@@ -991,9 +992,28 @@ module Mutineer
         exit 2
       end
 
-      counts.each { |line| warn line }
+      counts.compact.each { |line| warn line }
       config.tests = tests
       config.framework = Config.detect_framework(config.tests) unless config.explicit?(:framework)
+    end
+
+    # Warning for a `--test` glob that also matches directories. A glob keeps
+    # files only, so the tests inside those directories do not run (#648).
+    # A warning, not exit 2: `test/*` also matches helper folders such as
+    # `test/fixtures`, and those runs are correct.
+    #
+    # @api private
+    # @param value [String] the glob as typed.
+    # @param root [String] project root.
+    # @return [String, nil] the warning, or nil when no directory matched.
+    def self.glob_directory_warning(value, root)
+      dirs = Pairing.glob_directories(value, project_root: root)
+      return if dirs.empty?
+
+      shown = dirs.first(3).join(", ")
+      shown += ", and #{dirs.size - 3} more" if dirs.size > 3
+      "[mutineer] warning: --test #{value} also matches directories, and a glob keeps files only, " \
+        "so tests inside them do not run: #{shown}. To include them, pass the directory or use test/**/*_test.rb."
     end
 
     # Usage text when a directory or glob matched no test file.

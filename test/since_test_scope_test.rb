@@ -100,9 +100,30 @@ class SinceTestScopeTest < Minitest::Test
     assert_same cache_dir, config.cache_dir, "the caller's config keeps its cache folder"
     assert_equal "[mutineer] --since: running 1 of 4 test files, the ones paired with the 1 of 3 paired " \
                  "sources that has a mutant on a changed line. A mutant that only another test reaches " \
-                 "shows as survived or no_coverage, so a kill or a survivor can be missed. By default, a run with --threshold " \
-                 "or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.\n",
+                 "shows as survived or no_coverage, so a kill or a survivor can be missed. By default, a run with a --threshold " \
+                 "above 0 or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.\n",
                  err
+  end
+
+  # #649: a file at <cache_dir>/since/coverage.json that is not a Mutineer
+  # map, such as a saved report, is never written over.
+  def test_a_saved_report_at_the_since_map_path_keeps_the_full_run_cache
+    Dir.mktmpdir("mutineer-since-report") do |dir|
+      cache = File.join(dir, ".mutineer")
+      report = File.join(cache, Mutineer::CoverageMap::SINCE_DIR, "coverage.json")
+      FileUtils.mkdir_p(File.dirname(report))
+      File.write(report, "{\"summary\": {}}\n")
+      config = scope_config(cache_dir: cache)
+      jobs = [[Subject.new("lib/c.rb"), nil, "x"]]
+      narrowed = nil
+      _out, err = capture_io { narrowed = Mutineer::JobPlan.narrow_tests_for_since(config, jobs) }
+      assert_equal %w[test/c_test.rb], narrowed.tests
+      assert_equal cache, narrowed.cache_dir
+      assert_includes err, "#{report} is not a Mutineer coverage map"
+      File.write(report, JSON.generate("digest" => "d", "map" => {}))
+      capture_io { narrowed = Mutineer::JobPlan.narrow_tests_for_since(config, jobs) }
+      assert_equal File.join(cache, "since"), narrowed.cache_dir, "a Mutineer map there is reused"
+    end
   end
 
   def test_narrowing_line_for_one_and_for_many
@@ -114,7 +135,7 @@ class SinceTestScopeTest < Minitest::Test
         true => "so a kill or a survivor can be missed. no_coverage is outside the score, so this --threshold gate " \
                 "can pass where a full run fails: gate on a full run, or add --baseline, which keeps every test. " \
                 "--no-since-paired-tests runs every test.",
-        false => "so a kill or a survivor can be missed. By default, a run with --threshold or --baseline runs every test, so " \
+        false => "so a kill or a survivor can be missed. By default, a run with a --threshold above 0 or --baseline runs every test, so " \
                  "its score can differ. --no-since-paired-tests runs every test."
       }.each do |gated, ending|
         line = Mutineer::JobPlan.since_narrowing_line(*counts, gated: gated)

@@ -1140,7 +1140,16 @@ module Mutineer
       narrowed = config.dup
       narrowed.tests = tests
       # Its own cache folder, so the narrowed map does not replace the full-run map (#552, #553).
-      narrowed.cache_dir = File.join(config.cache_dir, CoverageMap::SINCE_DIR)
+      # A file there that is not a Mutineer map, such as a saved report, is never written over:
+      # the run then shares the full-run cache, as in 1.x.
+      since_dir = File.join(config.cache_dir, CoverageMap::SINCE_DIR)
+      since_map = File.expand_path(File.join(since_dir, "coverage.json"), config.project_root)
+      if File.exist?(since_map) && !CoverageMap.map_file?(since_map)
+        warn "[mutineer] #{since_map} is not a Mutineer coverage map, so this narrowed run " \
+             "leaves it alone and uses the full-run cache."
+      else
+        narrowed.cache_dir = since_dir
+      end
       narrowed
     end
 
@@ -1158,7 +1167,7 @@ module Mutineer
                "no_coverage is outside the score, so this --threshold gate can pass where a full run fails: " \
                  "gate on a full run, or add --baseline, which keeps every test."
              else
-               "By default, a run with --threshold or --baseline runs every test, so its score can differ."
+               "By default, a run with a --threshold above 0 or --baseline runs every test, so its score can differ."
              end
       "[mutineer] --since: running #{kept_tests} of #{all_tests} test files, the ones paired with the " \
         "#{live_sources} of #{all_sources} paired sources that #{verb} a mutant on a changed line. " \

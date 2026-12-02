@@ -19,6 +19,9 @@ inputs:
     description: >-
       Space-separated test files, directories or globs covering the sources.
       The CLI expands a glob, so `**` matches every directory level.
+      A glob keeps files only: the tests in a directory that `test/*` matches
+      do not run, and the run warns and names that directory. Use
+      `test/**/*_test.rb` or pass the directory.
       A directory or a glob needs mutineer 1.9.0 or later. An older gem rejects it.
       Optional. When omitted, Mutineer pairs each source to its test
       by convention and applies any `tests:` map in `.mutineer.yml` with
@@ -38,9 +41,11 @@ inputs:
       explicitly passed ref must resolve in the checkout (use `fetch-depth: 0`).
       The default scoping and `none` need mutineer >= 1.0.0 (relevant with
       `use-bundler: true`, where the caller's Gemfile picks the version; the
-      action enforces the floor with a clear error). With no `threshold` and
-      no `baseline`, such a run uses only the tests paired with the changed
-      sources (mutineer 2.0).
+      action enforces the floor with a clear error). With mutineer 2.0, such a
+      run uses only the tests paired with the changed sources when it has no
+      `threshold` above 0, no `baseline` and no `test` (from the inputs,
+      `extra-args` or `.mutineer.yml`). `--test-command` and the other cases
+      in docs/ci.md also keep every test.
     required: false
     default: ""
   threshold:

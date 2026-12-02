@@ -285,12 +285,30 @@ class CoverageMapWorkTreeTest < Minitest::Test
     assert_empty lines(run)
   end
 
+  # #649: with a --cache-dir inside the project, a tracked data file at the
+  # since-map path is a project input, not Mutineer's map. A full run sees
+  # its edit, also after a run whose record named that path as its own.
+  def test_a_data_file_at_the_since_map_path_is_still_a_change
+    write_app
+    data = "cachex/#{Mutineer::CoverageMap::SINCE_DIR}/coverage.json"
+    assert_equal :full, kind(build(cache: "cachex"))
+    write(data, "{\"mode\": \"plain\"}\n")
+    commit_all
+    assert_equal :full, kind(build(cache: "cachex")), "the new tracked file"
+    assert_equal :hit, kind(build(cache: "cachex"))
+    write(data, "{\"mode\": \"strict\"}\n")
+    run = build(cache: "cachex")
+    assert_equal :full, kind(run), "an edit of the data file"
+    assert_includes lines(run).join, data
+  end
+
   # The daemon loads coverage_map.rb without JobPlan, so the rule must find
   # SINCE_DIR there (#553).
   def test_the_other_map_rule_needs_only_coverage_map_rb
     script = 'require "mutineer/coverage_map"; m = Mutineer::CoverageMap.allocate; ' \
+             'm.instance_variable_set(:@project_root, Dir.pwd); ' \
              '%w[c c/since].each { |d| m.instance_variable_set(:@cache_dir, d); puts m.send(:other_map_paths).first }'
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
+    out, err, status = Dir.mktmpdir { |dir| Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script, chdir: dir) }
     assert status.success?, err
     assert_equal "c/since/coverage.json\nc/coverage.json\n", out
   end

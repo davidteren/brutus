@@ -47,7 +47,7 @@ All notable changes to this project are documented here. The format is based on
    inside the test command for a path `RUBYLIB` cannot hold.
 10. Action users: the CLI now expands a `test` glob. `**` matches every
     directory level, and a pattern that matches a directory no longer runs
-    the tests in it. Check the test count on stderr (`--test <glob>: N test
+    the tests in it (the run warns and names that directory). Check the test count on stderr (`--test <glob>: N test
     files`), and pass a directory or a narrower pattern when it is wrong. A
     source pattern in `extra-args` exits 2: pass the files or the directory.
 11. A `--since` run with no `--threshold` and no `--baseline` now runs only
@@ -108,14 +108,14 @@ All notable changes to this project are documented here. The format is based on
   The `Run mutineer` step no longer lets bash expand a pattern. The CLI
   expands a `--test` glob, so `**` matches every directory level, and keeps
   files only: a pattern that matches a directory (`test/*`) no longer runs
-  the tests in it (#648). Another pattern in `extra-args` reaches the CLI
+  the tests in it. The run warns and names each such directory (#648). Another pattern in `extra-args` reaches the CLI
   as written. A glob in `sources` is still expanded by bash at one level
   (#644). A gem older than 1.9.0 exits 2 with `no such file` for a `test`
   glob (#646).
-- **Breaking: `since_paired_tests` is on by default for a `--since` run with no `--threshold` and no `--baseline` (#553).**
+- **Breaking: `since_paired_tests` is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline` (#553).**
   Not set, such a run uses only the tests paired with the sources that
-  have a mutant on a changed line, and prints the narrowing line. A
-  `--threshold` or `--baseline` run keeps every test, and the default
+  have a mutant on a changed line, and prints the narrowing line. A run
+  with a `--threshold` above 0 or `--baseline` keeps every test, and the default
   prints no "has no effect" line. `true` also narrows a `--threshold` run;
   `false` (`--no-since-paired-tests`) keeps the 1.x run. On the Fizzy
   sample a narrowed run missed 4 of 44 kills. A narrowed run keeps its

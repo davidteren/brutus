@@ -134,7 +134,7 @@ module Mutineer
       # @return [Hash{String => Symbol}] path relative to the project root => cause, sorted by path.
       def unscoped_changes(cached, now)
         saved = cached["work_tree"]["dirty"]
-        saved_own = Array(cached["work_tree"]["own"])
+        saved_own = Array(cached["work_tree"]["own"]) - foreign_map_rels
         scoped = source_rels.to_set + test_fingerprints.keys
         scoped.merge(cached["dependencies"].keys) if cached["dependencies"].is_a?(Hash)
         candidates = (now | saved.keys | @work_tree["dirty"].keys).sort
@@ -268,11 +268,39 @@ module Mutineer
       # @api private
       # @return [Array<String>]
       def own_rels
-        @own_rels ||= ([cache_path, "#{cache_path}.tmp", *other_map_paths, @coverage_from] + @own_paths).compact.filter_map do |path|
-          abs = absolute(path)
-          rel = FsPath.read(relativize(File.join(ProjectPath.root_real(File.dirname(abs)), File.basename(abs))))
-          rel if WorkTree.json_name(rel).equal?(rel)
-        end
+        @own_rels ||= ([cache_path, "#{cache_path}.tmp", *other_map_paths, @coverage_from] + @own_paths).compact.filter_map { |path| own_rel(path) }
+      end
+
+      # The project-relative name of one own file, for {#own_rels}. Nil for a
+      # name that is not UTF-8.
+      #
+      # @api private
+      # @param path [String]
+      # @return [String, nil]
+      def own_rel(path)
+        abs = absolute(path)
+        rel = FsPath.read(relativize(File.join(ProjectPath.root_real(File.dirname(abs)), File.basename(abs))))
+        rel if WorkTree.json_name(rel).equal?(rel)
+      end
+
+      # The other run kind's map path and its temporary file, whether or not
+      # they count as own files ({#other_map_paths}).
+      #
+      # @api private
+      # @return [Array<String>]
+      def other_map_candidates
+        dir = File.basename(@cache_dir) == SINCE_DIR ? File.dirname(@cache_dir) : File.join(@cache_dir, SINCE_DIR)
+        other = File.join(dir, File.basename(cache_path))
+        [other, "#{other}.tmp"]
+      end
+
+      # Names of {#other_map_candidates} while a file there is not a Mutineer
+      # map. A saved record that lists them as own does not hide that file.
+      #
+      # @api private
+      # @return [Array<String>]
+      def foreign_map_rels
+        other_map_paths.empty? ? other_map_candidates.filter_map { |path| own_rel(path) } : []
       end
 
       # The map file and its temporary file of the other run kind (#553): the
@@ -287,12 +315,15 @@ module Mutineer
       # `<cache_dir>/since/coverage.json`, so for that user a narrowed run can
       # still make the full run capture every test (#647).
       #
+      # The paths do not count while a file there is not a Mutineer map
+      # ({CoverageMap.map_file?}): a project data file at that path, with a
+      # `--cache-dir` inside the project, stays a change the check sees.
+      #
       # @api private
       # @return [Array<String>]
       def other_map_paths
-        dir = File.basename(@cache_dir) == SINCE_DIR ? File.dirname(@cache_dir) : File.join(@cache_dir, SINCE_DIR)
-        other = File.join(dir, File.basename(cache_path))
-        [other, "#{other}.tmp"]
+        other = absolute(other_map_candidates.first)
+        File.exist?(other) && !CoverageMap.map_file?(other) ? [] : other_map_candidates
       end
     end
   end

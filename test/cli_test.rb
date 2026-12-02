@@ -2848,6 +2848,12 @@ class CliTest < Minitest::Test
       _, glob_err, glob_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/*", chdir: proj)
       assert_equal 0, glob_status.exitstatus, glob_err
       assert_includes glob_err, "[mutineer] --test test/*: 1 test file\n"
+      assert_includes glob_err, "[mutineer] warning: --test test/* also matches directories, " \
+                                "and a glob keeps files only, so tests inside them do not run: test/a."
+      _, deep_err, deep_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/**/*_test.rb", chdir: proj)
+      assert_equal 0, deep_status.exitstatus, deep_err
+      assert_includes deep_err, "[mutineer] --test test/**/*_test.rb: 3 test files\n"
+      refute_includes deep_err, "also matches directories"
 
       _, dir_err, dir_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/a",
                                         "--test", "test/top_test.rb", chdir: proj)
