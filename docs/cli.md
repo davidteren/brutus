@@ -316,7 +316,7 @@ paired with the sources that have a mutant on a changed line: their convention t
 source that another source loads keeps working. Stderr prints one line with the counts:
 
 ```text
-[mutineer] --since: running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a mutant on a changed line. A mutant that only another test reaches shows as survived or no_coverage, so a kill or a survivor can be missed. A run with --threshold or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.
+[mutineer] --since: running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a mutant on a changed line. A mutant that only another test reaches shows as survived or no_coverage, so a kill or a survivor can be missed. By default, a run with --threshold or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.
 ```
 
 With `--since-paired-tests` and `--threshold`, the line instead ends: "no_coverage is outside the score, so

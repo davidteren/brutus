@@ -31,9 +31,9 @@ See [Tests of the changed sources](cli.md#tests-of-the-changed-sources).
 RAILS_ENV=test bundle exec mutineer run app --rails --since origin/main
 ```
 
-The GitHub Action passes `--threshold 90` by default, so its runs keep every test.
-To narrow an Action run anyway, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
-A `baseline` input turns it off for that run, as `--baseline` does.
+The GitHub Action sets no `threshold` by default, so a default pull-request run uses only the paired tests.
+A `threshold` or `baseline` input keeps every test, as does `extra-args: "--no-since-paired-tests"`.
+To narrow a `threshold` run anyway, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
 A narrowed run keeps its coverage map in the `since` folder of the cache directory, so the full-run map stays.
 
 ### A survivor that appears only with `since_paired_tests`
@@ -44,7 +44,7 @@ A mutant that only such a test covers, and does not kill, shows as `no_coverage`
 `no_coverage` is outside the score, so a narrowed `--threshold` gate can pass where a full run fails.
 So a `--threshold` run keeps every test unless the key is `true`.
 A `--baseline` run does not narrow: it keeps every test, so its new-survivor check sees that mutant as `survived`.
-Stderr says the setting has no effect, except on a dry run, which runs no tests.
+With a written `true`, stderr says the setting has no effect, except on a dry run, which runs no tests.
 
 1. Find the `[mutineer] --since: running` line in the log. It gives the test file counts.
 2. Run the same command with `--no-since-paired-tests`, which beats the `.mutineer.yml` key.

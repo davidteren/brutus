@@ -100,7 +100,7 @@ class SinceTestScopeTest < Minitest::Test
     assert_same cache_dir, config.cache_dir, "the caller's config keeps its cache folder"
     assert_equal "[mutineer] --since: running 1 of 4 test files, the ones paired with the 1 of 3 paired " \
                  "sources that has a mutant on a changed line. A mutant that only another test reaches " \
-                 "shows as survived or no_coverage, so a kill or a survivor can be missed. A run with --threshold " \
+                 "shows as survived or no_coverage, so a kill or a survivor can be missed. By default, a run with --threshold " \
                  "or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.\n",
                  err
   end
@@ -114,7 +114,7 @@ class SinceTestScopeTest < Minitest::Test
         true => "so a kill or a survivor can be missed. no_coverage is outside the score, so this --threshold gate " \
                 "can pass where a full run fails: gate on a full run, or add --baseline, which keeps every test. " \
                 "--no-since-paired-tests runs every test.",
-        false => "so a kill or a survivor can be missed. A run with --threshold or --baseline runs every test, so " \
+        false => "so a kill or a survivor can be missed. By default, a run with --threshold or --baseline runs every test, so " \
                  "its score can differ. --no-since-paired-tests runs every test."
       }.each do |gated, ending|
         line = Mutineer::JobPlan.since_narrowing_line(*counts, gated: gated)

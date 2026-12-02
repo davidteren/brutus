@@ -1158,7 +1158,7 @@ module Mutineer
                "no_coverage is outside the score, so this --threshold gate can pass where a full run fails: " \
                  "gate on a full run, or add --baseline, which keeps every test."
              else
-               "A run with --threshold or --baseline runs every test, so its score can differ."
+               "By default, a run with --threshold or --baseline runs every test, so its score can differ."
              end
       "[mutineer] --since: running #{kept_tests} of #{all_tests} test files, the ones paired with the " \
         "#{live_sources} of #{all_sources} paired sources that #{verb} a mutant on a changed line. " \
