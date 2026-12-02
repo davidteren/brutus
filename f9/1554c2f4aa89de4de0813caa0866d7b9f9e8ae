@@ -1,0 +1,33 @@
+README.md
+  s_86a462b1b4a1b2::t_63785ec9521f33 259
+STABILITY.md
+  s_86a462b1b4a1b2::t_e490ca8b2ecf95 48
+docs/agentic-coding.html
+  s_86a462b1b4a1b2::t_be738e7df72d4e 169
+docs/agentic-coding.md
+  s_86a462b1b4a1b2::t_4acdbabb513ee9 220
+docs/fragments/contract.yml
+  s_86a462b1b4a1b2::t_88d860216afee5 27
+docs/index.md
+  s_86a462b1b4a1b2::t_a1d4362ce53e9d 104
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_54299a1bc5787a 574
+skills/mutineer/SKILL.md
+  s_86a462b1b4a1b2::t_baee625c1d0da0 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f91554c2f4aa89de4de0813caa0866d7b9f9e8ae",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
