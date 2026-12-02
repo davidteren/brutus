@@ -44,6 +44,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **`--test-command` starts on an app that locks another `uri` version (#611).**
+  Mutineer loads its output redaction into each test command Ruby before the app sets up Bundler. That code loaded the `uri` gem, so Ruby took the newest installed `uri`, and an app whose lockfile pins an older one stopped with `You have already activated uri ...` before any mutant ran. Fizzy, a Rails 8 app, showed it. The redaction code now loads no gem. This was broken since 1.9.0.
 - **A worker database setup closes its session when the first run-lock request raises (#587).**
   If a lost connection or a server restart made that request raise, the session stayed open and the client's raw error ended the setup. For PostgreSQL and MySQL, setup now closes the session and reports `could not provision <db> from <db>: <cause>`. A worker daemon whose first shared lock request raises at boot also closes its session, and the client's error still ends it unchanged. If closing the session raises too, the lock error is the one reported. No verdict was wrong before: the run stopped with an error.
 - **`--test-command` with `%{files}` inside a longer word exits 2 (#600).**
