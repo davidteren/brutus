@@ -1,0 +1,25 @@
+docs/equivalent-skips.html
+  s_86a462b1b4a1b2::t_659ce58ed6641a 183
+docs/equivalent-skips.md
+  s_86a462b1b4a1b2::t_046fc63dcc83ad 248
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_9f2487f1b5b54f 115,118
+lib/mutineer/config.rb
+  s_86a462b1b4a1b2::t_a6e6f33010946a 265-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3337f3c72c9c5995f05df5135e6327836f85e7fd",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
