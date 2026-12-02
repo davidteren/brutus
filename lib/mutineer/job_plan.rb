@@ -39,8 +39,8 @@ module Mutineer
       return nil if macro_jobs.empty?
 
       test_files = test_paths.flat_map do |path|
-        File.directory?(path) ? Pairing.expand_test(path, project_root: project_root) : [path]
-      end
+        File.directory?(File.expand_path(path, project_root)) ? Pairing.expand_test(path, project_root: project_root) : [path]
+      end.map { |file| File.expand_path(file, project_root) }.uniq
 
       names = MutatorRegistry::MACRO_NAMES & macro_jobs.map { |_subject, mutation, _id| mutation.operator.to_s }
       mutants = macro_jobs.size == 1 ? "1 macro mutant" : "#{macro_jobs.size} macro mutants"

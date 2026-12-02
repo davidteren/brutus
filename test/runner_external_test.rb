@@ -824,6 +824,10 @@ class RunnerExternalTest < Minitest::Test
       %w[a_test.rb b_test.rb].each { |f| File.write(File.join(root, "test/models", f), "") }
       assert_includes Mutineer::JobPlan.macro_notice([job], [File.join(root, "test/models")], project_root: root),
                       "only the 2 test files of the run judge it."
+      # A file named twice, once in its directory and once by path, counts once.
+      assert_includes Mutineer::JobPlan.macro_notice([job], %w[test/models test/models/a_test.rb test/models/b_test.rb],
+                                                                 project_root: root),
+                      "only the 2 test files of the run judge it."
     end
 
     with_project("calculator_strong_test.rb") do |proj|
