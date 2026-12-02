@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_327e023c9c0635::t_4af562968de0cf 88
+docs/json-schema.md
+  s_327e023c9c0635::t_2880c5eb437a97 273-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "58dae1b18103233c174b139099535c6e2caf3e8b",
+  "prompts": {},
+  "sessions": {
+    "s_327e023c9c0635": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8ae4e50-23e8-4b31-b47c-564b9b026887",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
