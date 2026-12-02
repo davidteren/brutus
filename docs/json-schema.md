@@ -265,8 +265,8 @@ Reload also does not place a method that a second load of its file does not defi
 inside the value of a constant set with `||=` (`Cell ||= Struct.new(:x) do ... end`), and a method inside
 the statements of `unless defined?(Cell)` or `if !defined?(Cell)` (also as a modifier) when those statements
 write the constant `Cell` or open `class Cell` or `module Cell`. The first load set the constant, so the
-mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant and names
-nowhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
+mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant, in a file
+that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
 `private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from

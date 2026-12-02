@@ -140,7 +140,8 @@ module Mutineer
     end
 
     # The constant `||=` writes, at any depth, inside a `->` lambda that the
-    # file stores in a constant and names nowhere else, in a file whose other
+    # file stores in a constant, in a file that names none of its stored
+    # lambdas anywhere else and whose other
     # code makes only {load_safe_call?} calls and no {DISPATCH_NODES} (#615).
     # The store must be a statement whose value nothing reads ({lambda_stores}),
     # and a read of the name counts in any body, a stored lambda's too. Then no
