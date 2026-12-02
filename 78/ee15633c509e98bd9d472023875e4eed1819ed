@@ -1,0 +1,50 @@
+.expectation-fit/decisions/mutators-and-equivalent-skips.md
+  h_e8a5bb9272fa34 20-21
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 24
+CHANGELOG.md
+  h_e8a5bb9272fa34 75-92
+README.md
+  h_e8a5bb9272fa34 317-318
+STABILITY.md
+  h_e8a5bb9272fa34 112
+docs/assets/mutineer.css
+  h_e8a5bb9272fa34 158
+docs/equivalent-skips.html
+  h_e8a5bb9272fa34 53,183
+docs/equivalent-skips.md
+  h_e8a5bb9272fa34 9-10,248
+docs/index.html
+  h_e8a5bb9272fa34 260-261
+docs/rails.md
+  h_e8a5bb9272fa34 196-198
+lib/mutineer/external_backend.rb
+  h_e8a5bb9272fa34 135-139,236,242-243
+lib/mutineer/mutators/macro_option_removal.rb
+  h_e8a5bb9272fa34 103-109,115-116,124,128-135
+lib/mutineer/mutators/macro_removal.rb
+  h_e8a5bb9272fa34 36-41,46-52,60-62,65-81,85-86,88-105,108-134
+test/cli_test.rb
+  h_e8a5bb9272fa34 178
+test/external_backend_test.rb
+  h_e8a5bb9272fa34 374,379,386-388
+test/mutators/macro_option_removal_test.rb
+  h_e8a5bb9272fa34 96-115
+test/mutators/macro_removal_test.rb
+  h_e8a5bb9272fa34 36-51,89-132
+test/rails_macro_test_command_test.rb
+  h_e8a5bb9272fa34 73-80,82
+test/runner_test.rb
+  h_e8a5bb9272fa34 1994-2011
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78ee15633c509e98bd9d472023875e4eed1819ed",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
