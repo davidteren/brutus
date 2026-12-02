@@ -1,0 +1,55 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_86a462b1b4a1b2::t_e85a0825e48ac6 23-24
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_67812791900537 50,111,115,117-118
+README.md
+  s_86a462b1b4a1b2::t_f259ebf1095124 251
+STABILITY.md
+  s_86a462b1b4a1b2::t_daf68b5c335916 106,193-194
+action.yml
+  s_86a462b1b4a1b2::t_647848b3920e80 22-24,44-48
+docs/ci.md
+  s_86a462b1b4a1b2::t_670b865a5f4a40 23-25,46,224
+docs/cli.md
+  s_86a462b1b4a1b2::t_271ac6ebdf8e69 14,105,176-177,310-311,320,349-350
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_a1e2e47f42a7b4 95,986,995,1000-1018
+lib/mutineer/coverage_map.rb
+  s_86a462b1b4a1b2::t_9072af14d95dd7 60-73
+lib/mutineer/coverage_map/cache.rb
+  s_86a462b1b4a1b2::t_339128ccacdd04 392
+lib/mutineer/coverage_map/work_tree_check.rb
+  s_86a462b1b4a1b2::t_990c284764c2e6 137,271-303,318-321,325-326
+lib/mutineer/external_backend.rb
+  s_86a462b1b4a1b2::t_c98eaa26cd957a 209-210
+lib/mutineer/job_plan.rb
+  s_86a462b1b4a1b2::t_aad66e230e4542 1143-1152,1170
+lib/mutineer/pairing.rb
+  s_86a462b1b4a1b2::t_44d951c363ee2a 248-259
+lib/mutineer/runner.rb
+  s_86a462b1b4a1b2::t_143fb5bcb8436c 86-87,398-400
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_4d562534e118a1 2851-2856
+test/coverage_map_work_tree_test.rb
+  s_86a462b1b4a1b2::t_73576efd6acd71 288-304,309,311
+test/runner_external_test.rb
+  s_86a462b1b4a1b2::t_9b73a9a8840a6f 583-596
+test/since_test_scope_test.rb
+  s_86a462b1b4a1b2::t_84425e925e5ca4 103-104,108-128,138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "565d2edd9e18fff3685a4314be865ca8945c3515",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
