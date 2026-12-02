@@ -603,3 +603,10 @@ case "$(cat "$SCRATCH/stub-args.txt")" in
   *) echo "  FAIL: case29b sources: $(cat "$SCRATCH/stub-args.txt")" ;;
 esac
 rm -rf test spec lib/sub lib/one.rb lib/two.rb out29.json
+
+# == 30: a report with tests_narrowed gets the Tests line (#553) ==
+echo; echo "== 30: tests_narrowed gives a Tests line =="
+jq '.summary.tests_narrowed = true' "$SCRATCH/report.json" > "$SCRATCH/report-narrowed.json"
+run_step case30 STUB_EXIT=0 STUB_REPORT="$SCRATCH/report-narrowed.json"
+grep -q '^Tests: this run used only the test files paired' "$SCRATCH/case30/summary.md" && echo "  OK: case30 narrowed run has a Tests line" || echo "  FAIL: case30 no Tests line"
+grep -q '^Tests:' "$SCRATCH/case1/summary.md" && echo "  FAIL: case1 gained a Tests line" || echo "  OK: case1 has no Tests line"

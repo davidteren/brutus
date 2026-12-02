@@ -52,6 +52,11 @@ module Mutineer
     include CleanCheck
     include ChildScripts
 
+    # The folder inside the cache directory where a run that `since_paired_tests`
+    # narrowed keeps its map (#553). The daemon loads this file without JobPlan,
+    # so the name lives here.
+    SINCE_DIR = "since"
+
     # Seconds per coverage subprocess before the parent kills it.
     DEFAULT_CAPTURE_TIMEOUT = 120
 

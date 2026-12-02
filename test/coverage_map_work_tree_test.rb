@@ -262,6 +262,39 @@ class CoverageMapWorkTreeTest < Minitest::Test
     end
   end
 
+  # #553: a narrowed run keeps its map in <cache_dir>/since/. Each map counts
+  # the other's file as its own, so a write of one never makes the other
+  # capture again. The cache folder here is one git does not ignore.
+  def test_the_full_run_map_and_the_since_map_do_not_count_each_other_as_a_change
+    write_app
+    # Not under .mutineer/, which every map counts as its own already.
+    full = "cachex"
+    since = "#{full}/#{Mutineer::CoverageMap::SINCE_DIR}"
+    narrowed = ["test/card_test.rb"]
+    assert_equal :full, kind(build(cache: full))
+    assert_equal narrowed, build(cache: since, tests: narrowed).captured
+    assert_equal :hit, kind(build(cache: full)), "the full-run map after a write of the since map"
+    assert_equal [], build(cache: since, tests: narrowed).captured
+    edit_cache(path("#{since}/coverage.json")) { |data| data["probe"] = 1 }
+    run = build(cache: full)
+    assert_equal :hit, kind(run), "a full-run map after an edit of the since map"
+    assert_empty lines(run)
+    edit_cache(path("#{full}/coverage.json")) { |data| data["probe"] = 1 }
+    run = build(cache: since, tests: narrowed)
+    assert_equal [], run.captured, "a since map after an edit of the full-run map"
+    assert_empty lines(run)
+  end
+
+  # The daemon loads coverage_map.rb without JobPlan, so the rule must find
+  # SINCE_DIR there (#553).
+  def test_the_other_map_rule_needs_only_coverage_map_rb
+    script = 'require "mutineer/coverage_map"; m = Mutineer::CoverageMap.allocate; ' \
+             '%w[c c/since].each { |d| m.instance_variable_set(:@cache_dir, d); puts m.send(:other_map_paths).first }'
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script)
+    assert status.success?, err
+    assert_equal "c/since/coverage.json\nc/coverage.json\n", out
+  end
+
   def test_a_change_outside_the_project_root_is_not_seen_and_one_inside_is
     write_app(git_repo: false)
     File.write(File.join(@tmp, "README.md"), "outer\n")
@@ -635,7 +668,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
     write_app
     raw = path("report-\xFF.json").b
     build(own_paths: [raw])
-    assert_equal %w[.mutineer/coverage.json .mutineer/coverage.json.tmp], JSON.parse(File.read(path(".mutineer/coverage.json")))["work_tree"]["own"]
+    assert_equal %w[.mutineer/coverage.json .mutineer/coverage.json.tmp .mutineer/since/coverage.json .mutineer/since/coverage.json.tmp], JSON.parse(File.read(path(".mutineer/coverage.json")))["work_tree"]["own"]
     listing = Mutineer::WorkTree.method(:changed_since)
     with_report = ->(commit, root) { listing.call(commit, root)&.push("report-\xFF.json".b) }
     run = Mutineer::WorkTree.stub(:changed_since, with_report) { build(own_paths: [raw]) }

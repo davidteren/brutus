@@ -45,6 +45,11 @@ module Mutineer
     UNPAIRED_SHARE_HINT = "See unpaired_sources[] in --format json. To run them, add a test " \
                           "at the conventional path, or run those sources in a separate command with --test."
 
+    # The human line under the score when `since_paired_tests` narrowed the
+    # test list (#553). The JSON report has `summary.tests_narrowed` instead.
+    TESTS_NARROWED_LINE = "Tests: narrowed by since_paired_tests. A mutant that only another test reaches " \
+                          "shows as survived or no_coverage. --no-since-paired-tests runs every test."
+
     # The warning both matrix renderers give under the redundant tests.
     MATRIX_REDUNDANT_NOTE = "Delete redundant tests one at a time: two of them can be the only killers of one mutant."
 
@@ -1404,7 +1409,8 @@ module Mutineer
              phase.call(:clean_check_seconds), phase.call(:mutants_seconds))
     end
 
-    # Writes the score line.
+    # Writes the score line, then the {TESTS_NARROWED_LINE} when
+    # `since_paired_tests` narrowed the run (#553).
     #
     # @param out [IO] output stream.
     # @param err [IO] error stream.
@@ -1427,6 +1433,7 @@ module Mutineer
       else
         out.puts "Mutation score: #{score}%  (killed / (killed + survived); #{excluded})"
       end
+      out.puts TESTS_NARROWED_LINE if @tests_narrowed
     end
 
     # Whether the unrun mutants are more than {BROKEN_FLOOR} and more than

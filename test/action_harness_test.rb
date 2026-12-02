@@ -35,10 +35,12 @@ class ActionHarnessTest < Minitest::Test
       "case20" => 1, "case21" => 1, "case22" => 1, "case23" => 2, "case24" => 0, "case25" => 1,
       "case26" => 2, "case26b" => 2, "case26c" => 2, "case26d" => 1, "case26e" => 0, "case26f" => 0,
       "case26g" => 1, "case26h" => 2, "case26i" => 2, "case27" => 3, "case28" => 0, "case28b" => 3,
-      "case29" => 0, "case29b" => 0 }.each do |c, code|
+      "case29" => 0, "case29b" => 0, "case30" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
+    assert_includes out, "OK: case30 narrowed run has a Tests line"
+    assert_includes out, "OK: case1 has no Tests line"
     assert_includes out, "OK: caller output delivered"
     assert_includes out, "OK: report output names caller path"
     assert_includes out, "OK: trailing-newline baseline kept"

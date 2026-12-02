@@ -91,10 +91,12 @@ module Mutineer
         --no-since           Disable diff scoping (a typed no beats a .mutineer.yml since:)
         --since-paired-tests With --since, run only the tests paired with the sources
                              that have a mutant on a changed line (in-process and
-                             --daemon; not with --test, --test-command,
-                             --baseline, or --coverage-from on an in-process
-                             --rails/--boot run; default: off)
-        --no-since-paired-tests  Turn it off for one run (beats a .mutineer.yml
+                             --daemon). Default: on for a --since run with no
+                             --threshold and no --baseline. The flag also
+                             narrows a --threshold run. Never with --test,
+                             --test-command, --baseline, or --coverage-from on
+                             an in-process --rails/--boot run
+        --no-since-paired-tests  Run every test (beats a .mutineer.yml
                              since_paired_tests:)
         --jobs N             Parallel worker count (default: processor count);
                              --test-command, --fail-fast, or an in-process
@@ -767,8 +769,10 @@ module Mutineer
     # (its test list must match; {JobPlan.coverage_from_reused?}), or a
     # `--baseline` gate (flag or file key), which a narrowed run could pass
     # with a new survivor hidden as `no_coverage`. Names the first that
-    # applies. A run without `--since`, or with the setting off, prints
-    # nothing. A dry run runs no tests and prints nothing.
+    # applies. It prints only for a written `true` (flag or file key): the
+    # default (`nil`) narrows only where it can, so it prints nothing (#553).
+    # A run without `--since`, or with the setting off, prints nothing. A dry
+    # run runs no tests and prints nothing.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.

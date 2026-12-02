@@ -253,8 +253,8 @@ module Mutineer
       end
 
       # The files this run writes or reads for itself, relative to the project
-      # root: its cache file and the temporary file of {#save}, the
-      # `--coverage-from` file, and the report and baseline. {#save} keeps the
+      # root: its cache file and the temporary file of {#save}, the map of
+      # the other run kind ({#other_map_paths}), the `--coverage-from` file, and the report and baseline. {#save} keeps the
       # list in the record, so a later run does not take the report of this
       # run for a project change.
       #
@@ -268,11 +268,31 @@ module Mutineer
       # @api private
       # @return [Array<String>]
       def own_rels
-        @own_rels ||= ([cache_path, "#{cache_path}.tmp", @coverage_from] + @own_paths).compact.filter_map do |path|
+        @own_rels ||= ([cache_path, "#{cache_path}.tmp", *other_map_paths, @coverage_from] + @own_paths).compact.filter_map do |path|
           abs = absolute(path)
           rel = FsPath.read(relativize(File.join(ProjectPath.root_real(File.dirname(abs)), File.basename(abs))))
           rel if WorkTree.json_name(rel).equal?(rel)
         end
+      end
+
+      # The map file and its temporary file of the other run kind (#553): the
+      # narrowed map in `<cache_dir>/since/` for a full-run map, and the
+      # full-run map in the parent folder for a map whose folder is named
+      # `since`. Each map counts the other as Mutineer's own file, so a
+      # narrowed run does not make the full run capture every test.
+      #
+      # A map whose folder is named `since` counts the parent's map as its
+      # own; that only means a change of that file does not force a capture.
+      # A full-run map whose own folder is named `since` does not count
+      # `<cache_dir>/since/coverage.json`, so for that user a narrowed run can
+      # still make the full run capture every test (#647).
+      #
+      # @api private
+      # @return [Array<String>]
+      def other_map_paths
+        dir = File.basename(@cache_dir) == SINCE_DIR ? File.dirname(@cache_dir) : File.join(@cache_dir, SINCE_DIR)
+        other = File.join(dir, File.basename(cache_path))
+        [other, "#{other}.tmp"]
       end
     end
   end

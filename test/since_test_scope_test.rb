@@ -29,7 +29,12 @@ class SinceTestScopeTest < Minitest::Test
       "every source live" => [%w[lib/a.rb lib/b.rb lib/c.rb], {}, ALL_TESTS],
       "absolute subject path" => [["#{ROOT}/lib/b.rb"], {}, %w[test/b_test.rb test/shared_test.rb]],
       "dotted subject path" => [%w[./lib/c.rb], {}, %w[test/c_test.rb]],
+      "not set (#553)" => [%w[lib/a.rb], { since_paired_tests: nil }, %w[test/a_test.rb test/shared_test.rb]],
+      "not set, threshold 50" => [%w[lib/a.rb], { threshold: 50.0 }, ALL_TESTS],
+      "true, threshold 50" => [%w[lib/a.rb], { since_paired_tests: true, threshold: 50.0 },
+                               %w[test/a_test.rb test/shared_test.rb]],
       "setting off" => [%w[lib/a.rb], { since_paired_tests: false }, ALL_TESTS],
+      "true, baseline" => [%w[lib/a.rb], { since_paired_tests: true, baseline: "base.json" }, ALL_TESTS],
       "no --since" => [%w[lib/a.rb], { since: nil }, ALL_TESTS],
       "no pairing rows" => [%w[lib/a.rb], { tests_by_source: {} }, ALL_TESTS],
       "--coverage-from reused by a boot run" => [%w[lib/a.rb], { coverage_from: "cov.json", boot: "boot.rb" }, ALL_TESTS],
@@ -46,6 +51,18 @@ class SinceTestScopeTest < Minitest::Test
       config = scope_config(**overrides)
       jobs = files.each_with_index.map { |file, i| [Subject.new(file), nil, "id#{i}"] }
       assert_equal expected, Mutineer::JobPlan.since_tests(config, jobs), label
+    end
+  end
+
+  # #553: a written value wins; not set, the run narrows unless --threshold is set.
+  def test_since_paired_tests_rule
+    {
+      [nil, 0.0] => true, [nil, 50.0] => false,
+      [true, 0.0] => true, [true, 50.0] => true,
+      [false, 0.0] => false, [false, 50.0] => false
+    }.each do |(setting, threshold), expected|
+      config = scope_config(since_paired_tests: setting, threshold: threshold)
+      assert_equal expected, Mutineer::JobPlan.since_paired_tests?(config), [setting, threshold].inspect
     end
   end
 
@@ -70,7 +87,8 @@ class SinceTestScopeTest < Minitest::Test
   end
 
   def test_narrow_tests_for_since_copies_the_config_and_keeps_every_source
-    config = scope_config
+    config = scope_config(cache_dir: "/proj/.mutineer")
+    cache_dir = config.cache_dir
     jobs = [[Subject.new("lib/c.rb"), nil, "x"], [Subject.new("lib/c.rb"), nil, "y"]]
     narrowed = nil
     _out, err = capture_io { narrowed = Mutineer::JobPlan.narrow_tests_for_since(config, jobs) }
@@ -78,11 +96,13 @@ class SinceTestScopeTest < Minitest::Test
     assert_equal %w[test/c_test.rb], narrowed.tests
     assert_equal ALL_TESTS, config.tests, "the caller's config keeps the full list"
     assert_equal ROWS.keys, narrowed.sources
+    assert_equal "/proj/.mutineer/since", narrowed.cache_dir, "the narrowed map has its own folder (#553)"
+    assert_same cache_dir, config.cache_dir, "the caller's config keeps its cache folder"
     assert_equal "[mutineer] --since: running 1 of 4 test files, the ones paired with the 1 of 3 paired " \
                  "sources that has a mutant on a changed line. A mutant that only another test reaches " \
-                 "shows as survived or no_coverage, so a kill or a survivor can be missed. no_coverage is outside the " \
-                 "score, so a --threshold gate can pass where a full run fails: gate on a full run, or add --baseline, " \
-                 "which keeps every test.\n", err
+                 "shows as survived or no_coverage, so a kill or a survivor can be missed. A run with --threshold " \
+                 "or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.\n",
+                 err
   end
 
   def test_narrowing_line_for_one_and_for_many
@@ -90,11 +110,17 @@ class SinceTestScopeTest < Minitest::Test
       [1, 2, 1, 2] => "running 1 of 2 test files, the ones paired with the 1 of 2 paired sources that has a",
       [14, 281, 8, 120] => "running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a"
     }.each do |counts, fragment|
-      line = Mutineer::JobPlan.since_narrowing_line(*counts)
-      assert line.start_with?("[mutineer] --since: #{fragment} mutant on a changed line."), line
-      assert line.end_with?("so a kill or a survivor can be missed. no_coverage is outside the score, so a " \
-                            "--threshold gate can pass where a full run fails: gate on a full run, or add " \
-                            "--baseline, which keeps every test."), line
+      {
+        true => "so a kill or a survivor can be missed. no_coverage is outside the score, so this --threshold gate " \
+                "can pass where a full run fails: gate on a full run, or add --baseline, which keeps every test. " \
+                "--no-since-paired-tests runs every test.",
+        false => "so a kill or a survivor can be missed. A run with --threshold or --baseline runs every test, so " \
+                 "its score can differ. --no-since-paired-tests runs every test."
+      }.each do |gated, ending|
+        line = Mutineer::JobPlan.since_narrowing_line(*counts, gated: gated)
+        assert line.start_with?("[mutineer] --since: #{fragment} mutant on a changed line."), line
+        assert line.end_with?(ending), line
+      end
     end
   end
 
@@ -140,37 +166,32 @@ class SinceTestScopeTest < Minitest::Test
       clear_markers(dir)
       _aggregate, maps, err = run_and_capture_map(config.call, track_hits: true)
       assert_equal [true], maps.last.instance_variable_get(:@hits)
+      assert_equal File.join(dir, "cache", "since"), maps.last.instance_variable_get(:@cache_dir)
       assert_includes err, "running 1 of 2 test files"
       refute_path_exists marker(dir, "b")
     end
   end
 
-  # Devin on #557: a narrowed run can reuse part of a full-run cache through
-  # partial recapture (#421), when the dropped tests pair with no source by
-  # convention. The reused map must equal a capture of the narrowed list: the
-  # dropped test leaves every entry and never runs.
-  def test_a_narrowed_run_can_partly_reuse_a_full_run_cache
+  # AE6 (#553): a narrowed run keeps its map in <cache_dir>/since/, so the
+  # full-run map stays. Full, narrowed (the default), full: the second full
+  # run captures nothing. Before #553 the narrowed map replaced the full one,
+  # and the full run after it captured both tests again.
+  def test_a_narrowed_run_leaves_the_full_run_map_in_place
     with_repo do |dir, a_src, b_src, a_test, b_test|
-      run_and_capture_map(run_config(dir, [a_src, b_src], [a_test, b_test], paired: false))
-      clear_markers(dir)
-      plans = []
-      real_new = Mutineer::CoverageMap.method(:new)
-      map = nil
-      _out, err = capture_subprocess_io do
-        Mutineer::CoverageMap.stub(:new, lambda { |**kwargs|
-          map = real_new.call(**kwargs)
-          map.define_singleton_method(:partial_plan) { |cached| super(cached).tap { |plan| plans << plan } }
-          map
-        }) do
-          Mutineer::Runner.execute(run_config(dir, [a_src, b_src], [a_test, b_test]))
-        end
+      cache = File.join(dir, "cache")
+      run = lambda do |paired|
+        # The markers the tests write are project files too: clear them, so only the maps differ.
+        clear_markers(dir)
+        _aggregate, maps, err = run_and_capture_map(run_config(dir, [a_src, b_src], [a_test, b_test], paired: paired))
+        refute_includes err, "coverage cache:"
+        maps.last
       end
-      assert_includes err, "running 1 of 2 test files"
-      assert_equal [["b_test.rb"]], plans.map { |plan| plan && plan["removed"] }, "partial reuse drops the omitted test"
-      refute_path_exists marker(dir, "b")
-      map.instance_variable_get(:@map).each_value { |tests| refute_includes tests, "b_test.rb" }
-      line = File.read(a_src).lines.index { |l| l.include?("# touched") } + 1
-      assert_equal ["a_test.rb"], map.tests_for(a_src, line)
+      assert_equal %w[a_test.rb b_test.rb], captured(run.call(false))
+      narrowed = run.call(nil)
+      assert_equal %w[a_test.rb], captured(narrowed)
+      assert_equal File.join(cache, "since"), narrowed.instance_variable_get(:@cache_dir)
+      assert_path_exists File.join(cache, "since", "coverage.json")
+      assert_equal [], captured(run.call(false)), "the full-run map is still in place"
     end
   end
 
@@ -207,7 +228,7 @@ class SinceTestScopeTest < Minitest::Test
 
   def scope_config(**overrides)
     Mutineer::Config.new(**{ sources: ROWS.keys, tests: ALL_TESTS.dup, tests_by_source: ROWS.dup,
-                             project_root: ROOT, since: "HEAD", since_paired_tests: true }.merge(overrides))
+                             project_root: ROOT, since: "HEAD" }.merge(overrides))
   end
 
   def with_repo
@@ -254,7 +275,8 @@ class SinceTestScopeTest < Minitest::Test
   end
 
   # Runs the config and returns the result, every CoverageMap the run built,
-  # and stderr. With `track_hits`, each map records the answer of `cache_hit?`.
+  # and stderr. Each map records the test files it captured ({captured}).
+  # With `track_hits`, each map records the answer of `cache_hit?`.
   def run_and_capture_map(config, track_hits: false)
     maps = []
     real_new = Mutineer::CoverageMap.method(:new)
@@ -262,6 +284,8 @@ class SinceTestScopeTest < Minitest::Test
     _out, err = capture_subprocess_io do
       Mutineer::CoverageMap.stub(:new, lambda { |**kwargs|
         map = real_new.call(**kwargs)
+        captured = map.instance_variable_set(:@captured_tests, [])
+        map.define_singleton_method(:capture) { |test_path| super(test_path).tap { captured << File.basename(test_path) } }
         if track_hits
           hits = map.instance_variable_set(:@hits, [])
           map.define_singleton_method(:cache_hit?) { |cached| super(cached).tap { |hit| hits << hit } }
@@ -274,6 +298,9 @@ class SinceTestScopeTest < Minitest::Test
     end
     [aggregate, maps, err]
   end
+
+  # The test files a standalone map captured, by base name, sorted.
+  def captured(map) = map.instance_variable_get(:@captured_tests).sort
 
   def run_config(dir, sources, tests, strategy: "reload", boot: nil, cache: "cache", paired: true)
     rows = sources.zip(tests).to_h { |src, test| [src, [test]] }

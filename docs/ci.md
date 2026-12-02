@@ -20,20 +20,21 @@ bundle exec mutineer run lib --no-since
 ```
 
 A `--since` run still captures coverage for the tests of every source you pass.
-To run only the tests of the changed sources, turn on `since_paired_tests` (off by default).
+From 2.0, a `--since` run with no `--threshold` and no `--baseline` runs only the tests of the changed sources (`since_paired_tests`).
+A run with a `threshold` or `baseline` input keeps every test, unless `since_paired_tests` is `true`.
 It applies to in-process and `--daemon` runs whose tests Mutineer paired.
 `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and a dry run keep the full test list.
 Every source still loads.
 See [Tests of the changed sources](cli.md#tests-of-the-changed-sources).
 
 ```sh
-RAILS_ENV=test bundle exec mutineer run app --rails --since origin/main --since-paired-tests --cache-dir .mutineer/since
+RAILS_ENV=test bundle exec mutineer run app --rails --since origin/main
 ```
 
-In the GitHub Action, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
+The GitHub Action passes `--threshold 90` by default, so its runs keep every test.
+To narrow an Action run anyway, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
 A `baseline` input turns it off for that run, as `--baseline` does.
-The test list is part of the coverage cache key, so a narrowed run replaces a full-run cache in the same folder.
-`--cache-dir .mutineer/since` keeps the two apart.
+A narrowed run keeps its coverage map in the `since` folder of the cache directory, so the full-run map stays.
 
 ### A survivor that appears only with `since_paired_tests`
 
@@ -41,7 +42,7 @@ A narrowed run does not run a test that pairs only with an unchanged source.
 A mutant that only such a test kills shows as `survived` or `no_coverage`.
 A mutant that only such a test covers, and does not kill, shows as `no_coverage` instead of `survived`.
 `no_coverage` is outside the score, so a narrowed `--threshold` gate can pass where a full run fails.
-Use a full run (without the setting) for a `--threshold` gate you rely on.
+So a `--threshold` run keeps every test unless the key is `true`.
 A `--baseline` run does not narrow: it keeps every test, so its new-survivor check sees that mutant as `survived`.
 Stderr says the setting has no effect, except on a dry run, which runs no tests.
 

@@ -38,7 +38,9 @@ inputs:
       explicitly passed ref must resolve in the checkout (use `fetch-depth: 0`).
       The default scoping and `none` need mutineer >= 1.0.0 (relevant with
       `use-bundler: true`, where the caller's Gemfile picks the version; the
-      action enforces the floor with a clear error).
+      action enforces the floor with a clear error). With no `threshold` and
+      no `baseline`, such a run uses only the tests paired with the changed
+      sources (mutineer 2.0).
     required: false
     default: ""
   threshold:
@@ -571,6 +573,8 @@ runs:
             # The Unpaired line (#481) gives the facts of the human Unpaired line.
             # A report from a CLI older than 1.9.0 has no unpaired_sources key, so
             # it gets no line.
+            # The Tests line (#553) says the run used only the paired tests. A
+            # report with no tests_narrowed key gets no line.
             jq -r --arg code "$code" '
               def oneline: tostring | gsub("[\r\n]"; " ") | gsub("`"; "'\''");
               ("## Mutineer " + (if $code == "0" then "passed" else "failed (exit \($code))" end)
@@ -598,6 +602,10 @@ runs:
                   + ([.unpaired_sources[]? | select(.mutants == null)] | length
                      | if . > 0 then "; \(.) source(s) not counted, so the mutant count is a lower bound" else "" end)
                   + ". They are not in the score. To run them, add a test at the conventional path, map one with `tests:` in `.mutineer.yml`, or run those sources in a separate step that sets the `sources` and `test` inputs. The JSON report lists them under `unpaired_sources`.")
+               else empty end),
+              (if (.summary.tests_narrowed // false) then
+                 "",
+                 "Tests: this run used only the test files paired with the changed sources (`since_paired_tests`). A mutant that only another test reaches shows as survived or as no coverage. To run every test, pass `--no-since-paired-tests` in `extra-args`."
                else empty end),
               (if .baseline then
                  "", ("Baseline: \(.baseline.new_survivors | length) new survivor(s)"

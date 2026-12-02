@@ -62,7 +62,7 @@ These keys are accepted in `.mutineer.yml` in 1.10.0:
 `test_command`, `daemon`, `timeout`, `capture_timeout`, `cache_dir`,
 `allow_empty`, `since_paired_tests`, `shared_databases`, `tests`, `load_path`.
 
-`since_paired_tests` is new in 1.10.0. It is off by default. An older version warns that the key is unknown and ignores it.
+`since_paired_tests` is new in 1.10.0. In 1.x it is off by default. From 2.0, a `--since` run with no `--threshold` and no `--baseline` narrows unless the key is `false`. An older version warns that the key is unknown and ignores it.
 
 `load_path` is new in 1.10.0.
 Its flag is `--load-path DIR`, with the short form `-I DIR`.
@@ -191,6 +191,12 @@ Issue #284 is the gate for the 2.0 release.
   In 1.x bash expands it, and `**` matches one directory level.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
   Each other word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
+- **`since_paired_tests` is on by default.** Documented only.
+  In 1.x a `--since` run uses every paired test.
+  In 2.0 a `--since` run with no `--threshold` and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
+  A mutant that only another test kills then shows as `survived` or `no_coverage`: 4 of 44 kills on the Fizzy sample (#553).
+  Pass `--no-since-paired-tests` (or `since_paired_tests: false`) to keep the 1.x run.
+  A narrowed run keeps its coverage map in `<cache_dir>/since/`. Built on `integration/v2.0`.
 - **Parallel workers check every database their tests used.** Documented only.
   In 1.x a parallel `--rails --daemon` worker checks only the databases in `shared_databases`.
   A connection that is not in `config/database.yml`, or a second class on the primary database, can then give a false verdict.

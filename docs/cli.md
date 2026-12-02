@@ -11,7 +11,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--operators LIST` | Comma-separated operator names | Tier-1 (default) set; see `mutineer --list-operators` |
 | `--only NAME` | Mutate one subject, such as `Calculator#add` | All subjects |
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
-| `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | Off |
+| `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | On for a `--since` run with no `--threshold` and no `--baseline` |
 | `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
@@ -102,7 +102,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `boot` | File to require once before the sources. An app entry point, or a gem's entry file (`lib/<name>.rb`) |
 | `rails` | Boolean; enables Rails boot defaults |
 | `since` | Nonblank git ref; `false` disables diff scoping |
-| `since_paired_tests` | Boolean, default `false`. Under `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. It narrows the tests, not the sources. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) |
+| `since_paired_tests` | Boolean. Not set: on for a `--since` run with no `--threshold` and no `--baseline`. `true` also narrows a `--threshold` run; `false` runs every test. Under `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. It narrows the tests, not the sources. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) |
 | `framework` | `minitest` or `rspec`; preserved during test pairing |
 | `tests` | File only. List of mappings with `sources` and `tests` patterns; adds those tests to the run when a matching source is in the run. See [Extra tests for a source](#extra-tests-for-a-source) |
 | `verbose` | Boolean; shows capture diagnostics, and lists each errored mutant and its cause in the human report |
@@ -272,11 +272,9 @@ After such a change, if it changes which source lines a test reaches, delete `co
 directory once. The next run captures every test again.
 
 The test list is part of the cache key, so a run with `since_paired_tests` under `--since` that narrows its
-test list never gets a full cache hit on a full-run map. Partial recapture can still reuse the entries of the
-tests it kept, when the tests it dropped pair with no source by convention. The dropped tests leave every entry,
-so the map equals a capture of the narrowed list. Either way, the narrowed run saves its map over the full-run
-one, and the next full run captures the dropped tests again. Pass `--cache-dir .mutineer/since` to the narrowed
-runs to keep both maps (#552). A run with `--baseline` does not narrow, so it uses the full-run cache key.
+test list never gets a full cache hit on a full-run map. A narrowed run keeps its map in the `since` folder of
+the cache directory, so the full-run map stays. A `--cache-dir` that you added only to keep the two apart is no
+longer needed. A run with `--baseline` does not narrow, so it uses the full-run cache key.
 
 Before the mutants run, Mutineer checks that the unchanged tests pass:
 
@@ -308,21 +306,29 @@ Keep `.mutineer/` ignored: `--test-command` writes locks there beside each sourc
 
 ### Tests of the changed sources
 
-`since_paired_tests` (`--since-paired-tests`) is off by default. Turn it on for a `--since` run that passes
-whole folders, such as a pull request check. An in-process or `--daemon` run then uses only the test files
+From 2.0, `since_paired_tests` is on by default for a `--since` run with no `--threshold` and no
+`--baseline`. The key has three values. Not set, a `--since` run narrows unless it has a `--threshold` or a
+`--baseline`. `true` (`--since-paired-tests`) also narrows a `--threshold` run. `false`
+(`--no-since-paired-tests`) runs every test, as 1.x did. On the Fizzy sample, a narrowed run missed 4 of the 44
+kills of a full run (#553). A narrowed in-process or `--daemon` run uses only the test files
 paired with the sources that have a mutant on a changed line: their convention tests and the tests of each
 `tests:` map entry that holds them. The list keeps the order of the full list. Every source still loads, so a
 source that another source loads keeps working. Stderr prints one line with the counts:
 
 ```text
-[mutineer] --since: running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a mutant on a changed line. A mutant that only another test reaches shows as survived or no_coverage, so a kill or a survivor can be missed. no_coverage is outside the score, so a --threshold gate can pass where a full run fails: gate on a full run, or add --baseline, which keeps every test.
+[mutineer] --since: running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a mutant on a changed line. A mutant that only another test reaches shows as survived or no_coverage, so a kill or a survivor can be missed. A run with --threshold or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.
 ```
+
+With `--since-paired-tests` and `--threshold`, the line instead ends: "no_coverage is outside the score, so
+this --threshold gate can pass where a full run fails: gate on a full run, or add --baseline, which keeps
+every test." The human report adds a `Tests: narrowed by since_paired_tests` line under the score.
 
 In a JSON report, `summary.tests_narrowed` is `true` for such a run.
 
 The run keeps its full test list when you give `--test`, `--test-command`, `--coverage-from` on an in-process
 `--rails` or `--boot` run, or `--baseline` (flag or `baseline` key), and stderr says the setting has no
-effect, naming the first of these that applies. With the flags:
+effect, naming the first of these that applies. This line prints only when you set the flag or the key to
+`true`; the default says nothing. With the flags:
 
 ```text
 [mutineer] --since-paired-tests has no effect when --baseline is given
@@ -339,8 +345,8 @@ returns before it runs any test, with or without the setting.
 Without `--since`, the setting does nothing, so the key can stay in a `.mutineer.yml` that full runs read.
 A mutant that only a test of an unchanged source kills shows as `survived` or `no_coverage`. A mutant that
 only such a test covers, and does not kill, shows as `no_coverage` instead of `survived`. `no_coverage` is
-outside the score, so a narrowed `--threshold` gate can pass where a full run fails. Use a full run (without
-the setting) for a `--threshold` gate you rely on. A `--baseline` run keeps every test, so its new-survivor
+outside the score, so a narrowed `--threshold` gate can pass where a full run fails. That is why a
+`--threshold` run keeps every test unless the key is `true`. A `--baseline` run keeps every test, so its new-survivor
 check sees that mutant as `survived`.
 When the kept tests cover no source line at all, a `--daemon` run says so on stderr.
 To check one, run the same command with `--no-since-paired-tests`. If the mutant is killed there, add that test

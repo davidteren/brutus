@@ -548,11 +548,14 @@ class DaemonBackendContractTest < Minitest::Test
       assert_equal tests, config.tests, "the caller's config keeps the full list"
       if baseline
         assert_equal tests.map { |t| File.join(root, t) }, boots.first[:tests]
+        assert_equal File.join(root, ".mutineer"), boots.first[:cache_dir]
         refute_includes err, "--since: running"
         assert_equal [false], narrowed_flags
         assert_equal false, seen_extras[:tests_narrowed], "the JSON report gets tests_narrowed false (#552)"
       else
         assert_equal [File.join(root, "test/a_test.rb")], boots.first[:tests]
+        assert_equal File.join(root, ".mutineer/since"), boots.first[:cache_dir],
+                     "the daemon keeps the narrowed map in its own folder (#553)"
         assert_includes err, "running 1 of 2 test files"
         assert_equal [true], narrowed_flags, "the map build is told the list was narrowed"
         assert_equal true, seen_extras[:tests_narrowed], "the JSON report gets tests_narrowed true (#552)"
