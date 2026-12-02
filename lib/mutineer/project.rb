@@ -49,8 +49,9 @@ module Mutineer
     end
 
     # The last names of the constants reload must not keep (#528): the names
-    # the file writes more than once ({repeated_constant_names}), and the
-    # names it can change again ({reshaped_constant_names}). Discovery
+    # the file writes more than once ({repeated_constant_names}), the names it
+    # can change again ({reshaped_constant_names}), and the names it writes in
+    # code that can run again ({rerun_constant_names}, #614). Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
@@ -58,7 +59,83 @@ module Mutineer
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
     def self.unkept_constant_names(program)
-      repeated_constant_names(program) | reshaped_constant_names(program)
+      repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
+    end
+
+    # The last names of the constants the file writes in code that can run
+    # again, at any depth (#614): inside a lambda, a block that is not the
+    # block of a {builder_call?} or that has a `redo` at any depth, the
+    # condition or body of a `while` or `until` loop, the body of a `for`
+    # loop, or the body and rescue of a `begin` or a `rescue` modifier whose
+    # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}).
+    # Such a write may run after the load, once on each call, or more than
+    # once in one load, and builds a new class each time. A kept class would
+    # make each run after the first return the first class, a silent false
+    # kill. It fails closed: a block that runs once while the file loads
+    # (`tap`) counts too, and its write keeps its text (#622). None of the
+    # 858 kept constants of the gem corpus is in such code. A class
+    # statement's superclass in such code is still kept (#620). Part of
+    # {unkept_constant_names}.
+    #
+    # @param program [Prism::ProgramNode] the parsed file.
+    # @return [Set<Symbol>]
+    def self.rerun_constant_names(program)
+      names = Set.new
+      nodes = [[program, false]]
+      while (entry = nodes.pop)
+        node, rerun = entry
+        names << defined_constant_name(node) if rerun && CONSTANT_WRITES.any? { |type| node.is_a?(type) }
+        again = rerun_children(node)
+        node.compact_child_nodes.each do |child|
+          later = rerun || again.any? { |part| part.equal?(child) } || child.is_a?(Prism::LambdaNode) ||
+                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || holds?(child, Prism::RedoNode)))
+          nodes << [child, later]
+        end
+      end
+      names
+    end
+
+    # The children of `node` that can run more than once in one run of
+    # `node`: a `while` or `until` loop's condition and body, a `for` loop's
+    # body (its collection runs once), and the body and rescue of a `begin`
+    # or a `rescue` modifier whose own rescue has a `retry` (an `else` or an
+    # `ensure` runs once).
+    #
+    # @param node [Prism::Node]
+    # @return [Array<Prism::Node>]
+    def self.rerun_children(node)
+      case node
+      when Prism::WhileNode, Prism::UntilNode then node.compact_child_nodes
+      when Prism::ForNode then [node.index, node.statements].compact
+      when Prism::BeginNode
+        node.rescue_clause && retries?(node.rescue_clause) ? [node.statements, node.rescue_clause].compact : []
+      when Prism::RescueModifierNode then retries?(node.rescue_expression) ? node.compact_child_nodes : []
+      else []
+      end
+    end
+
+    # Whether `node` holds a `retry` that belongs to the rescue it is in: a
+    # `retry` in the rescue of a nested `begin` or `rescue` modifier retries
+    # that one, so it is not searched.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.retries?(node)
+      return true if node.is_a?(Prism::RetryNode)
+
+      own = if node.is_a?(Prism::BeginNode) then node.rescue_clause
+            elsif node.is_a?(Prism::RescueModifierNode) then node.rescue_expression
+            end
+      node.compact_child_nodes.any? { |child| !child.equal?(own) && retries?(child) }
+    end
+
+    # Whether `node` holds a node of `type`, at any depth.
+    #
+    # @param node [Prism::Node]
+    # @param type [Class] a Prism node class.
+    # @return [Boolean]
+    def self.holds?(node, type)
+      node.is_a?(type) || node.compact_child_nodes.any? { |child| holds?(child, type) }
     end
 
     # The calls on a constant that leave its class as it is, so a file may
@@ -211,7 +288,8 @@ module Mutineer
     #   path or `self`, so the scope the guard reads runs no code a second time.
     # - The name is not in `unkept` ({unkept_constant_names}): the file writes
     #   it only once (a kept first write would get the value of the last one),
-    #   and changes it at load only in ways that are safe to run again.
+    #   changes it at load only in ways that are safe to run again, and writes
+    #   it in no code that can run again ({rerun_constant_names}, #614).
     # - The value is a {kept_builder?} call, which reads nothing the file can
     #   build again. A builder method of the file (`Point = build_point`) would
     #   keep a class its mutant never reaches, a silent false survivor.

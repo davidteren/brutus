@@ -18,22 +18,22 @@ class CallSuperclassReloadTest < Minitest::Test
   # Runs one fresh process, so each strategy starts from the original classes.
   #
   # @return [Hash{String => Array<String>}] each subject's sorted statuses.
-  def run_strategy(strategy, sources:, test:)
-    doc = run_report(strategy, sources: sources, test: test)
+  def run_strategy(strategy, sources:, test:, test_command: nil)
+    doc = run_report(strategy, sources: sources, test: test, test_command: test_command)
     assert_empty doc["details"], "#{strategy} errored"
     doc["rows"]
   end
 
   # @return [Hash] the subjects' sorted statuses ("rows") and the distinct
   #   details of the errored mutants ("details").
-  def run_report(strategy, sources:, test:)
+  def run_report(strategy, sources:, test:, test_command: nil)
     Dir.mktmpdir("mutineer-call-superclass") do |cache|
       script = <<~RUBY
         require "mutineer"
         require "json"
         config = Mutineer::Config.new(sources: #{sources.inspect}, tests: [#{test.inspect}],
                                       strategy: #{strategy.inspect}, project_root: #{ROOT.inspect},
-                                      cache_dir: #{cache.inspect}, jobs: 1)
+                                      cache_dir: #{cache.inspect}, jobs: 1, test_command: #{test_command.inspect})
         agg = Mutineer::Runner.execute(config).first
         rows = Hash.new { |h, k| h[k] = [] }
         agg.results.each { |r| rows[r.subject.qualified_name] << r.status.to_s }
@@ -799,6 +799,21 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_includes rows["reload"].fetch("ReopenedPoint#x"), "killed"
     assert_equal ["survived"], rows["reload"].fetch("ReopenedPoint#weak?").uniq
     assert_equal rows["redefine"], rows["reload"]
+  end
+
+  # #614: a builder constant written inside a lambda builds a new class on
+  # each call. A kept class would make the second call return the first one,
+  # so the test would fail for every mutant: a false kill. Reload leaves the
+  # write as written, places the method, and agrees with a fresh process.
+  def test_reload_leaves_a_builder_constant_in_a_lambda_as_written
+    source = File.read(File.join(ROOT, "lambda_builder.rb"))
+    assert_same source, Mutineer::JobPlan.keep_live_superclasses(source)
+    refute Mutineer::Project.discover([File.join(ROOT, "lambda_builder.rb")]).first.unplaceable?("reload")
+    reload = run_strategy("reload", sources: %w[lambda_builder.rb], test: "lambda_builder_test.rb")
+    fresh = run_strategy("reload", sources: %w[lambda_builder.rb], test: "lambda_builder_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal({ "LambdaPoint#value" => ["survived"] }, reload)
+    assert_equal reload, fresh
   end
 
 
