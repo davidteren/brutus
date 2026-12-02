@@ -560,7 +560,7 @@ delete them one at a time and re-run after each. Every answer covers this run's 
 
 ### `baseline` (object, only with `--baseline`)
 
-The delta versus the prior `--format json` report, matched by `id`. A dropped repeat of an edit names the same mutant: a stored survivor also matches through an id in its own `copies` list when its stored `diff` shows the same edit (the `@@` line numbers may differ), and through an id that this run lists in `copies` on a current mutant (#566). A baseline without `summary.id_format` stores old-format ids and exits 2 (2.0):
+The delta versus the prior `--format json` report, matched by `id`. A dropped repeat of an edit names the same mutant: a stored survivor also matches through an id in its own `copies` list, and through an id that this run lists in `copies` on a current mutant (#566). Such a link counts only when the stored `diff` equals the current one, its `@@` line included, so a line shift above the edit reads as a new survivor. A baseline without `summary.id_format` stores old-format ids and exits 2 (2.0):
 
 | Key | Type | Meaning |
 |-----|------|---------|

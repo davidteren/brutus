@@ -165,10 +165,11 @@ module Mutineer
     # (`copies:`), and through the ids its own stored `copies` list holds
     # (#566). A stored copy id is old evidence: the source can change under it
     # and MutantId can give a different edit the same id (a `" "` emptied
-    # yesterday, a `""` filled today). So a match through a stored `copies`
-    # id also needs the stored `diff` to equal this result's diff (`diff_of:`),
-    # hunk line numbers aside. Without that evidence the link does not count,
-    # and the result reads as a new survivor (loud, never a silent pass).
+    # yesterday, a `""` filled today). So any match other than the stored id
+    # equal to the result's own id also needs the stored `diff` to equal this
+    # result's diff (`diff_of:`), `@@` site line included. Without that
+    # evidence the link does not count, and the result reads as a new survivor
+    # (loud, never a silent pass). A line shift above the edit also breaks it.
     # When a stored survivor matches more than one current result, the
     # worst kind wins: a survivor, then an undecided result, then a kill or an
     # ignore. A stored edit that still survives under one id is never fixed.
@@ -303,8 +304,10 @@ module Mutineer
     end
 
     # The current result in `index` that a stored survivor names under any of
-    # its ids, or nil. Its own id needs no more evidence. An id from its stored
-    # `copies` list counts only when the stored diff is this result's diff.
+    # its ids, or nil. Only the stored survivor's own id equal to the result's
+    # own id needs no more evidence. Every other link (an id from its stored
+    # `copies`, or a copy this run dropped) counts only when the stored diff is
+    # this result's diff, site included: a false known survivor is silent.
     #
     # @param index [Hash{String => Mutineer::Result}] from {#match_index}.
     # @param stored [Hash] a stored survivor.
@@ -313,15 +316,15 @@ module Mutineer
     def stored_match(index, stored, diff_of)
       stored_ids(stored).each_with_index do |id, i|
         r = index[id]
-        return r if r && (i.zero? || same_edit?(stored, r, diff_of))
+        return r if r && ((i.zero? && r.id == id) || same_edit?(stored, r, diff_of))
       end
       nil
     end
 
-    # True when a stored survivor's `diff` and a current result's diff show
-    # the same edit. The `@@` hunk header is left out, so a line shift above
-    # the edit does not break the match. A missing diff on either side is
-    # no evidence.
+    # True when a stored survivor's `diff` and a current result's diff are the
+    # same text, the `@@` site line included, so the same edit at another
+    # occurrence does not match. A line shift above the edit breaks the match
+    # and reads as a new survivor. A missing diff on either side is no evidence.
     #
     # @param stored [Hash] a stored survivor.
     # @param result [Mutineer::Result] a current result.
@@ -330,10 +333,7 @@ module Mutineer
     def same_edit?(stored, result, diff_of)
       before = stored["diff"]
       now = diff_of&.call(result)
-      return false unless before.is_a?(String) && now.is_a?(String)
-
-      edit = ->(text) { text.lines.reject { |line| line.start_with?("@@") } }
-      edit.(before) == edit.(now)
+      before.is_a?(String) && now.is_a?(String) && before == now
     end
 
     # Every id that names a stored survivor: its own id first, then the ids

@@ -33,7 +33,7 @@ class BaselineTest < Minitest::Test
   def agg(*results) = Mutineer::AggregateResult.new(results)
 
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
-  def baseline_doc(ids, score: nil, scoped: nil, id_format: 2, file: FILE)
+  def baseline_doc(ids, score: nil, scoped: nil, id_format: 2, file: FILE, diff: nil)
     {
       # Deliberately an older schema: saved full-run 1.x reports remain valid
       # baseline inputs, per docs/json-schema.md.
@@ -41,7 +41,7 @@ class BaselineTest < Minitest::Test
       "summary" => { "score" => score, "scoped" => scoped, "id_format" => id_format }.compact,
       "survivors" => ids.map do |id|
         { "id" => id, "subject" => "Pricing#total", "file" => file, "line" => 3,
-          "operator" => "comparison" }
+          "operator" => "comparison", "diff" => diff }.compact
       end
     }
   end
@@ -766,9 +766,8 @@ class BaselineTest < Minitest::Test
 
   # A baseline doc whose one survivor lists `copies` (dropped repeats of its edit).
   def copies_doc(id, copies, diff: EDIT)
-    doc = baseline_doc([id])
+    doc = baseline_doc([id], diff: diff)
     doc["survivors"][0]["copies"] = copies
-    doc["survivors"][0]["diff"] = diff if diff
     doc
   end
 
@@ -786,7 +785,8 @@ class BaselineTest < Minitest::Test
   # The issue's form (a report from before 1.8.0 holds both ids) gives the same answer.
   def test_a_stored_id_dropped_as_a_repeat_of_a_current_survivor_is_not_fixed_and_not_new
     [%w[copy], %w[kept copy]].each do |ids|
-      delta = Mutineer::Baseline.new(baseline_doc(ids)).diff(agg(survivor("kept")), copies: { "kept" => ["copy"] })
+      delta = Mutineer::Baseline.new(baseline_doc(ids, diff: EDIT)).diff(agg(survivor("kept")),
+                                                                         copies: { "kept" => ["copy"] }, diff_of: same_diff)
 
       assert_equal [[], [], []], baseline_lists(delta), ids.inspect
       refute delta.regressed, ids.inspect
@@ -816,8 +816,8 @@ class BaselineTest < Minitest::Test
       [false, true].each do |partial|
         label = "#{status} partial=#{partial}"
         direct = Mutineer::Baseline.new(baseline_doc(%w[kept])).diff(current, partial: partial)
-        linked = Mutineer::Baseline.new(baseline_doc(%w[copy])).diff(current, partial: partial,
-                                                                              copies: { "kept" => ["copy"] })
+        linked = Mutineer::Baseline.new(baseline_doc(%w[copy], diff: EDIT))
+                                   .diff(current, partial: partial, copies: { "kept" => ["copy"] }, diff_of: same_diff)
 
         assert_equal direct.fixed_survivors.size, linked.fixed_survivors.size, label
         assert_equal direct.unverified_survivors.map { |h| h["status"] },
@@ -826,8 +826,9 @@ class BaselineTest < Minitest::Test
       end
     end
     # The partial fixed path, named: a killed kept copy fixes the stored copy.
-    partial = Mutineer::Baseline.new(baseline_doc(%w[copy])).diff(agg(as_status(:killed, "kept")), partial: true,
-                                                                                                     copies: { "kept" => ["copy"] })
+    partial = Mutineer::Baseline.new(baseline_doc(%w[copy], diff: EDIT))
+                                .diff(agg(as_status(:killed, "kept")), partial: true, copies: { "kept" => ["copy"] },
+                                                                       diff_of: same_diff)
     assert_equal ["copy"], partial.fixed_survivors.map { |h| h["id"] }
   end
 
@@ -864,10 +865,27 @@ class BaselineTest < Minitest::Test
     end
   end
 
-  def test_a_stored_copy_id_matches_across_a_line_shift
+  # cubic on #653: the same edit at another occurrence (another `@@` site) is
+  # another mutant. A line shift looks the same, so it reads as new too (the
+  # safe side).
+  def test_a_stored_copy_id_with_the_same_edit_at_another_site_is_a_new_survivor
     delta = Mutineer::Baseline.new(copies_doc("kept", ["copy"])).diff(agg(survivor("copy")), diff_of: same_diff(9))
 
-    assert_equal [[], [], []], baseline_lists(delta)
+    assert_equal [["copy"], ["kept"], []], baseline_lists(delta)
+    assert delta.regressed
+  end
+
+  # cubic on #653: a stored survivor's own id that this run only dropped as a
+  # repeat of another result is an alias, not that result's id. It needs the
+  # same diff, site included, like a stored copies link.
+  def test_a_stored_own_id_reached_only_through_this_runs_copies_needs_the_same_diff
+    [nil, same_diff(9), ->(_result) { EDIT.sub("+    a > b", "+    a == b") }].each do |diff_of|
+      delta = Mutineer::Baseline.new(baseline_doc(%w[copy], diff: EDIT))
+                                .diff(agg(survivor("kept")), copies: { "kept" => ["copy"] }, diff_of: diff_of)
+
+      assert_equal [["kept"], ["copy"], []], baseline_lists(delta), diff_of.inspect
+      assert delta.regressed
+    end
   end
 
   # The stored survivor's own id needs no diff evidence.
