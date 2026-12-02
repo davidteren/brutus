@@ -82,9 +82,9 @@ module Mutineer
         --operators LIST     Comma-separated operator names (default: Tier 1 set)
         --threshold FLOAT    Fail (exit 1) when score < FLOAT (default: 0 = off);
                              an incomplete run exits 3
-        --baseline FILE      Fail (exit 1) on NEW survivors or a score drop vs a prior
-                             --format json run (CI delta gate); an incomplete run
-                             exits 3
+        --baseline FILE      Fail (exit 1) on NEW survivors or, without --since, a score
+                             drop vs a prior --format json run (CI delta gate); an
+                             incomplete run exits 3
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)
@@ -1549,9 +1549,10 @@ module Mutineer
     # @param in_unpaired [Proc] true for a file in `unpaired_files`.
     # @return [void]
     def self.warn_dry_run_empty(config, jobs, ignored, unpaired_files, unscoped, in_unpaired)
-      # With no paired source and no boot file, the real run exits 2 before
-      # it runs ("no test files found by convention"), so no exit-3 claim.
-      return if !config.boot && !unpaired_files.empty? && config.sources.all? { |file| in_unpaired.call(file) }
+      # With no paired source the real run exits 2 before it runs ("no test
+      # files found by convention", or with a boot file "--boot/--rails
+      # requires at least one --test file"), so no exit-3 claim.
+      return if !unpaired_files.empty? && config.sources.all? { |file| in_unpaired.call(file) }
       return if jobs.any? { |subject,| !in_unpaired.call(subject.file) }
       return if ignored.any? { |result| !in_unpaired.call(result.subject.file) }
 

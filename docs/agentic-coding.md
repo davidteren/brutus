@@ -87,7 +87,7 @@ mutineer run app/ --no-since --no-fail-fast --format json --output .mutineer/bas
 Use a separate output path to preserve the saved report for review. An output
 path that names a baseline being compared exits `2` before a real run.
 
-Keep the saved baseline if the command exits `1` or `2`. Before replacing it,
+Keep the saved baseline if the command exits `1`, `2`, or `3`. Before replacing it,
 require exit `0`, a non-null `summary.score`, and no `no_verdict[]` entries.
 Confirm the full intended scope ran, with `fail_fast` disabled and neither
 `--only` nor an `only:` configuration filter. Review the candidate's survivors, then copy it and commit or cache the

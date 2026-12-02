@@ -255,7 +255,9 @@ module Mutineer
         out[field] = parsed
       end
       out
-    rescue Psych::SyntaxError => e
+    rescue Psych::Exception, SystemCallError => e
+      # Any YAML error (syntax, an unquoted date, an alias) or an unreadable
+      # file is a config mistake: exit 2, never the last-resort exit 3.
       raise ConfigError, "#{File.basename(path)} parse error: #{e.message}"
     end
 

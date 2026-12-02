@@ -180,16 +180,6 @@ class ChildCauseTest < Minitest::Test
     Mutineer::ChildCause.disarm!
   end
 
-  private
-
-  def with_database_url(url)
-    saved = ENV.fetch("DATABASE_URL", nil)
-    ENV["DATABASE_URL"] = url
-    yield
-  ensure
-    ENV["DATABASE_URL"] = saved
-  end
-
   # #244 U5: the worker database marker survives the write and read, so the
   # parent can tell a setup failure from an error raised by a test.
   def test_marker_line_round_trips
@@ -203,4 +193,15 @@ class ChildCauseTest < Minitest::Test
     rd&.close
     wr&.close unless wr&.closed?
   end
+
+  private
+
+  def with_database_url(url)
+    saved = ENV.fetch("DATABASE_URL", nil)
+    ENV["DATABASE_URL"] = url
+    yield
+  ensure
+    ENV["DATABASE_URL"] = saved
+  end
+
 end

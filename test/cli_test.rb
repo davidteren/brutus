@@ -742,6 +742,28 @@ class CliTest < Minitest::Test
     end
   end
 
+  # Any YAML error, not only a syntax error, is a config mistake: exit 2.
+  def test_yaml_date_or_alias_in_the_config_file_exits_two
+    ["since: 2024-01-01\n", "a: &x 1\nthreshold: *x\n"].each do |yaml|
+      with_project do |proj|
+        File.write(File.join(proj, ".mutineer.yml"), yaml)
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+        assert_equal 2, status.exitstatus, "#{yaml.inspect}: #{err}"
+        assert_includes err, "mutineer: .mutineer.yml parse error:"
+      end
+    end
+  end
+
+  # A count that failed is not "no mutants", but the run still exits 3
+  # unless --allow-empty (KTD4, :unpaired_unknown).
+  def test_an_unknown_unpaired_count_fails_the_empty_run_unless_allow_empty
+    unpaired = { "lib/odd.rb" => nil }
+    config = Mutineer::Config.new(sources: ["lib/odd.rb"])
+    assert_equal :unpaired_unknown, Mutineer::CLI.empty_run_kind(config, {}, unpaired)
+    assert Mutineer::CLI.empty_run_fails?(config, {}, unpaired)
+    refute Mutineer::CLI.empty_run_fails?(Mutineer::Config.new(sources: ["lib/odd.rb"], allow_empty: true), {}, unpaired)
+  end
+
   def test_unknown_ignore_mapping_key_exits_two
     with_project do |proj|
       File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - id: 0123456789ab\n    reasn: typo\n")
@@ -1271,6 +1293,15 @@ class CliTest < Minitest::Test
       assert_equal 0, status.exitstatus, err
       refute_includes err, "exits 3"
       _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+
+      # The same with a boot file: the real run exits 2 ("--boot/--rails
+      # requires at least one --test file").
+      File.write(File.join(proj, "boot.rb"), "")
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--boot", "boot.rb", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--boot", "boot.rb", chdir: proj)
       assert_equal 2, status.exitstatus, err
     end
   end
@@ -3461,8 +3492,8 @@ class CliTest < Minitest::Test
     assert_equal 0, status.exitstatus
     flat = out.gsub(/\s+/, " ")
     assert_includes flat, "--threshold FLOAT Fail (exit 1) when score < FLOAT (default: 0 = off); an incomplete run exits 3"
-    assert_includes flat, "--baseline FILE Fail (exit 1) on NEW survivors or a score drop vs a prior " \
-                          "--format json run (CI delta gate); an incomplete run exits 3"
+    assert_includes flat, "--baseline FILE Fail (exit 1) on NEW survivors or, without --since, a score " \
+                          "drop vs a prior --format json run (CI delta gate); an incomplete run exits 3"
     assert_includes flat, "exits 1 for a miss, and 3 for a source it cannot read."
   end
 
