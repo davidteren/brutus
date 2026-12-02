@@ -132,11 +132,12 @@ module Mutineer
 
     # Whether `node` holds a `redo` that restarts it (#643). A `redo` in the
     # body of a def, a block, a lambda, a `while` or `until` loop, or the
-    # index or body of a `for` loop does not restart `node`, so those are not
+    # body of a `for` loop does not restart `node`, so those are not
     # searched. Their other parts run in `node`, so they are: a block's or a
     # lambda's parameter defaults, a def's receiver, a `for` loop's
-    # collection. A class body is searched too: a `redo` there restarts the
-    # block around the class.
+    # collection and its index (a `redo` in a rescue inside an index
+    # expression restarts the block around the `for`, not the `for`). A class
+    # body is searched too: a `redo` there restarts the block around the class.
     #
     # @param node [Prism::Node] a block, or a node inside one.
     # @return [Boolean]
@@ -147,7 +148,7 @@ module Mutineer
         case child
         when Prism::BlockNode, Prism::LambdaNode then !child.parameters.nil? && redoes?(child.parameters)
         when Prism::DefNode then !child.receiver.nil? && redoes?(child.receiver)
-        when Prism::ForNode then redoes?(child.collection)
+        when Prism::ForNode then [child.index, child.collection].compact.any? { |part| redoes?(part) }
         when Prism::WhileNode, Prism::UntilNode then false
         else redoes?(child)
         end

@@ -190,8 +190,8 @@ the class again on each load (#575):
   value of the last one;
 - no assignment of that name is in code that can run again, at any depth: a lambda, a block other than the
   block of a `Struct.new`, `Data.define` or `Class.new` call (or such a block that its own `redo`
-  restarts, not a `redo` inside a def, block, lambda or loop in it, other than in a parameter default, a
-  def's receiver or a `for` collection, #643), the condition or body of a
+  restarts, not a `redo` inside a def, block, lambda or loop in it, other than in a block's or lambda's
+  parameter default, a def's receiver, or a `for` collection or index, #643), the condition or body of a
   `while` or `until` loop, the index or body of a `for` loop, or the body and rescue of a
   `begin` or a `rescue` modifier whose own rescue has a `retry` (not its `else` or `ensure`). Such code can
   run after the load, once on each call, or more than once in one load, and builds a new class each time,

@@ -2011,13 +2011,14 @@ class ProjectTest < Minitest::Test
   # builder whose `redo` is in the body of a def, a block, a lambda or a loop
   # inside it does not run again, so its write is not in
   # {Project.rerun_constant_names}. A builder its own `redo` restarts, also
-  # from a class body, a `for` collection, a block's or lambda's parameter
-  # default, or a def's receiver, is.
+  # from a class body, a `for` collection or index, a block's or lambda's
+  # parameter default, or a def's receiver, is.
   REDO_BODIES = {
     "redo if again?" => true,
     "if more?\n  redo\nend" => true,
     "class A\n  redo if again?\nend" => true,
     "for i in (redo if again?; [1])\nend" => true,
+    "for slots[(begin; raise if again?; 0; rescue; redo; end)] in [1]\nend" => true,
     "[1].each { |a, b = (redo if again?; 1)| a }" => true,
     "F = ->(a = (redo if again?; 1)) { a }" => true,
     "def (again? ? redo : self).m\nend" => true,
