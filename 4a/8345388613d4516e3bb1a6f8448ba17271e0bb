@@ -1,0 +1,35 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_86a462b1b4a1b2::t_a256350e58cd9b 16
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_1a601672d8bacf 105
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_26d57f86bee762 192-195
+lib/mutineer/project.rb
+  s_86a462b1b4a1b2::t_7784e5d6fb6ffe 67-69,91,100,132-138,140,142-153
+test/call_superclass_reload_test.rb
+  s_86a462b1b4a1b2::t_4dede2679170b6 819-832
+test/fixtures/redo_scope_builder.rb
+  s_86a462b1b4a1b2::t_34a031cb505abe 1-13
+test/fixtures/redo_scope_holders.rb
+  s_86a462b1b4a1b2::t_a2602dc5eb61af 1-7
+test/fixtures/redo_scope_subclass_test.rb
+  s_86a462b1b4a1b2::t_1ff4d78645ff2f 1-11
+test/project_test.rb
+  s_86a462b1b4a1b2::t_292d19997b4687 1900-1902,1904-1905,1935,1959-1988
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a8345388613d4516e3bb1a6f8448ba17271e0bb",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
