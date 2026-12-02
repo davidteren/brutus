@@ -101,6 +101,10 @@ module Mutineer
         disabled = (disabled_map[subject.file] ||= suppress_map(source, subject.file))
         # A repeated operator name runs once, so its declines count once.
         mutations = operator_classes.uniq.flat_map do |klass|
+          # The one dispatch (#397): a def operator gets def subjects, a macro
+          # operator gets macro subjects. A class outside ALL is a def operator.
+          next [] if MutatorRegistry.macro?(MutatorRegistry::ALL.key(klass)) != subject.macro?
+
           operator = klass.new
           found = operator.mutations_for(subject, source)
           declined[MutatorRegistry::ALL.key(klass) || klass.to_s] += operator.declined

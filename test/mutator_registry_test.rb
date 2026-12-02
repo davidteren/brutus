@@ -101,4 +101,19 @@ class MutatorRegistryTest < Minitest::Test
     err = assert_raises(ArgumentError) { Mutineer::MutatorRegistry.resolve(["zzzzzz"]) }
     assert_equal 'Unknown operator: "zzzzzz"', err.message
   end
+
+  def test_macro_names_are_neither_default_nor_tier2
+    registry = Mutineer::MutatorRegistry
+    assert_empty registry::MACRO_NAMES & registry::DEFAULT_NAMES
+    assert_empty registry::MACRO_NAMES & registry::TIER2_NAMES
+    registry::MACRO_NAMES.each do |name|
+      assert_equal 3, registry.tier(name)
+      assert registry.macro?(name)
+      refute registry.default?(name)
+      assert_includes registry::DESCRIPTIONS.fetch(name), "needs --test-command"
+    end
+    refute registry.macro?("arithmetic")
+    refute registry.macro?(nil)
+    assert_equal registry::DEFAULT_NAMES + registry::TIER2_NAMES + registry::MACRO_NAMES, registry::ALL.keys
+  end
 end

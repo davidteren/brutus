@@ -10,7 +10,12 @@ module Mutineer
     #
     # Subclasses override `visit_*` methods to push `Mutation` objects onto
     # `@mutations`. Visiting only `def_node.body` is the body-only enforcement:
-    # the def signature line is never touched.
+    # the def signature line is never touched, and no edit reaches the class
+    # body. The reload guards `ReloadGuards::EnumRedeclaration`,
+    # `CallbackReskipping` and `RepeatedCallbacks` (#391) depend on that rule.
+    # `test/mutators/def_body_invariant_test.rb` checks it for each def
+    # operator. Only `JobPlan.collect_jobs` passes subjects, and it never
+    # passes a class-body macro subject to a def operator (#397).
     class Base < Prism::Visitor
       # Walks the subject body and collects mutations.
       #

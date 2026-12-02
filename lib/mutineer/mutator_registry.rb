@@ -22,6 +22,8 @@ require_relative "mutators/array_literal"
 require_relative "mutators/condition_forcing"
 require_relative "mutators/operator_assignment"
 require_relative "mutators/rescue_body"
+require_relative "mutators/macro_removal"
+require_relative "mutators/macro_option_removal"
 
 module Mutineer
   # Maps operator names to operator classes.
@@ -55,7 +57,9 @@ module Mutineer
       "condition_true"     => Mutators::ConditionTrue,
       "condition_false"    => Mutators::ConditionFalse,
       "operator_assignment" => Mutators::OperatorAssignment,
-      "rescue_body"        => Mutators::RescueBody
+      "rescue_body"        => Mutators::RescueBody,
+      "macro_removal"      => Mutators::MacroRemoval,
+      "macro_option_removal" => Mutators::MacroOptionRemoval
     }.freeze
 
     # The default Tier-1 operator set.
@@ -93,7 +97,11 @@ module Mutineer
       "condition_true"     => "if/elsif/unless/ternary/modifier/case-in guard condition -> true",
       "condition_false"    => "if/elsif/unless/ternary/modifier/case-in guard condition -> false",
       "operator_assignment" => "+= <-> -=, *= <-> /=, %= -> *=, **= -> *= (not ||=, &&=)",
-      "rescue_body"        => "rescue clause body -> nil, x rescue y -> x rescue nil"
+      "rescue_body"        => "rescue clause body -> nil, x rescue y -> x rescue nil",
+      "macro_removal"      => "replace a class-body macro call with nil " \
+                              "(needs --test-command; add it to the default names)",
+      "macro_option_removal" => "replace one keyword option of a class-body macro call with **{} " \
+                                "(needs --test-command; add it to the default names)"
     }.freeze
 
     # Resolves operator names to classes.
@@ -120,7 +128,11 @@ module Mutineer
     # Returns the tier number for an operator name.
     #
     # @param name [String] operator name.
-    # @return [Integer] 2 for Tier-2 operators, otherwise 1.
-    def self.tier(name)     = TIER2_NAMES.include?(name) ? 2 : 1
+    # @return [Integer] 3 for a macro operator, 2 for a Tier-2 operator, otherwise 1.
+    def self.tier(name)
+      return 3 if macro?(name)
+
+      TIER2_NAMES.include?(name) ? 2 : 1
+    end
   end
 end

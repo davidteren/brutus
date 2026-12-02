@@ -157,6 +157,17 @@ class CliTest < Minitest::Test
     assert_match(/condition_negation\s+tier 2\s+disabled/, out)
   end
 
+  def test_list_operators_marks_macro_operators
+    out, _, status = mutineer("--list-operators")
+    assert_equal 0, status.exitstatus
+    assert_match(/macro_removal\s+tier 3\s+disabled.*needs --test-command/, out)
+    assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command/, out)
+  end
+
+  def test_tier2_hint_never_names_a_macro_operator
+    refute_includes Mutineer::CLI.tier2_hint(nil), "macro_"
+  end
+
   # C7: every flag/usage failure exits 2 (usage), distinct from exit 1 (tests too
   # weak) and exit 0 (success).
   def test_jobs_zero_exits_two

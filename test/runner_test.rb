@@ -1987,6 +1987,40 @@ class RunnerTest < Minitest::Test
     end
   end
 
+  # AE6: one dispatch in collect_jobs gives each operator subjects of its kind only.
+  def test_each_operator_gets_only_subjects_of_its_kind
+    Dir.mktmpdir do |root|
+      path = File.join(root, "card.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\n  has_many :parts, dependent: :destroy\n" \
+                       "  def total(a, b)\n    a + b if a > b\n  end\nend\n")
+      names = Mutineer::MutatorRegistry::ALL.keys
+      config = Mutineer::Config.new(sources: [path], project_root: root, operators: names)
+      jobs, = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(names))
+      assert jobs.any? { |subject, _, _| subject.macro? }
+      assert jobs.any? { |subject, _, _| !subject.macro? }
+      jobs.each do |subject, mutation, _|
+        macro_operator = Mutineer::MutatorRegistry.macro?(mutation.operator.to_s)
+        assert_equal macro_operator, subject.macro?, "#{mutation.operator} on #{subject.qualified_name}"
+      end
+    end
+  end
+
+  # R9: a macro call is not a method, so the method counts do not change.
+  def test_macro_subjects_are_not_in_the_method_counts
+    Dir.mktmpdir do |root|
+      path = File.join(root, "card.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\n  def total(a, b)\n    a + b\n  end\n" \
+                       "  def empty; end\nend\n")
+      counts = [Mutineer::MutatorRegistry::DEFAULT_NAMES,
+                Mutineer::MutatorRegistry::DEFAULT_NAMES + Mutineer::MutatorRegistry::MACRO_NAMES].map do |names|
+        config = Mutineer::Config.new(sources: [path], project_root: root, operators: names)
+        extras = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(names))[3]
+        [extras[:subjects], extras[:unmutated_subjects]]
+      end
+      assert_equal counts.first, counts.last
+    end
+  end
+
   private
 
   def in_project
