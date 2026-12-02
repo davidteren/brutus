@@ -887,14 +887,14 @@ class CliTest < Minitest::Test
     with_project do |proj|
       File.write(File.join(proj, "day.rb"), DAY_SOURCE.sub(/\n  def total.*?end\n/m, ""))
       _, err, status = mutineer("run", "day.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "1 method was found, and the selected operators made no mutant in it " \
                            "(--list-operators shows the others)."
       refute_includes err, "Check that the sources contain code"
 
       File.write(File.join(proj, "day.rb"), DAY_SOURCE.sub(/  def total.*?end\n/m, "  def noop; end\n"))
       _, err, status = mutineer("run", "day.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "2 methods were found, and the selected operators made no mutant in any of them"
     end
   end
@@ -1015,7 +1015,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "notes.rb"), HEREDOC_CONDITION)
       _, err, status = mutineer("run", "notes.rb", "--test", "calculator_strong_test.rb",
                                 "--operators", "condition_true", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutants were generated. 1 candidate was declined (--dry-run shows the count per operator)."
       refute_includes err, "Check that the sources contain code"
     end
@@ -1067,16 +1067,14 @@ class CliTest < Minitest::Test
     end
   end
 
-  # W1.2 (1.x phase): an empty full scan still exits 0, but says that 2.0
-  # fails it unless --allow-empty marks it as expected.
-  def test_empty_full_scan_warns_unless_allow_empty
+  # 2.0: an empty full scan exits 3 unless --allow-empty marks it as expected.
+  def test_empty_full_scan_exits_three_unless_allow_empty
     with_project do |proj|
       args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "regex"]
       _, err, status = mutineer(*args, chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutants were generated"
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      assert_includes err, "--allow-empty"
+      assert_includes err, "The run exits 3. Pass --allow-empty (or allow_empty: true) if an empty run is expected."
 
       _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
       assert_equal 0, status.exitstatus, err
@@ -1088,10 +1086,12 @@ class CliTest < Minitest::Test
                    "(https://github.com/davidteren/mutineer/issues/602).\n", err
 
       File.write(File.join(proj, ".mutineer.yml"), "allow_empty: true\n")
-      _, err, = mutineer(*args, chdir: proj)
-      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      _, err, = mutineer(*args, "--no-allow-empty", chdir: proj)
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "The run exits 3"
+      _, err, status = mutineer(*args, "--no-allow-empty", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "The run exits 3"
     end
   end
 
@@ -1135,7 +1135,7 @@ class CliTest < Minitest::Test
                                 "--since", "HEAD", chdir: proj)
       assert_equal 0, status.exitstatus, err
       assert_includes err, "nothing to test in the changes since HEAD"
-      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      refute_includes err, "The run exits 3"
       refute_includes err, "No mutations generated"
     end
   end
@@ -1174,19 +1174,95 @@ class CliTest < Minitest::Test
     end
   end
 
-  # A --since run that had no mutants before scoping is misconfigured (the
-  # operators never match), not "nothing changed", so it gets the warning.
-  def test_since_run_with_no_candidates_before_scoping_still_warns
+  # A --since run whose sources hold no mutants at all is misconfigured (the
+  # operators never match), not "nothing changed", so it exits 3 (#244 T5, T28).
+  def test_since_run_whose_sources_hold_no_mutants_exits_three
     with_project do |proj|
-      [%w[init -q], %w[config user.email t@t], %w[config user.name t],
-       %w[add .], %w[commit -qm base]].each do |args|
-        assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), "git #{args.first}"
-      end
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                                "--operators", "regex", "--since", "HEAD", chdir: proj)
-      assert_equal 0, status.exitstatus, err
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+      init_git_project(proj)
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "regex", "--since", "HEAD"]
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "no mutants were generated"
+      assert_includes err, "The run exits 3"
       refute_includes err, "nothing to test in the changes"
+
+      _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+    end
+  end
+
+  # Mutants only in sources with no paired test: no mutant ran, so the run
+  # exits 3 unless --allow-empty, on a full scan and on --since (KTD4).
+  def test_empty_run_with_only_unpaired_mutants_exits_three_unless_allow_empty
+    with_project do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib"))
+      FileUtils.mkdir_p(File.join(proj, "test"))
+      File.write(File.join(proj, "lib", "paired.rb"), "class Paired\n  def name = :paired\nend\n")
+      File.write(File.join(proj, "test", "paired_test.rb"),
+                 "require \"minitest/autorun\"\nrequire_relative \"../lib/paired\"\n" \
+                 "class PairedTest < Minitest::Test\n  def test_name = assert_equal(:paired, Paired.new.name)\nend\n")
+      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "lib", "calc.rb"))
+      init_git_project(proj)
+      args = ["run", "lib/paired.rb", "lib/calc.rb", "--operators", "arithmetic"]
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "mutants are in sources with no paired test"
+      assert_includes err, "The run exits 3. Pass --allow-empty (or allow_empty: true) if that is expected."
+      _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+
+      File.write(File.join(proj, "lib", "calc.rb"), File.read(File.join(proj, "lib", "calc.rb")).sub("a + b", "b + a"))
+      _, err, status = mutineer(*args, "--since", "HEAD", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "in a source with no paired test"
+    end
+  end
+
+  # --only that matches no method generates no mutant: exit 3.
+  def test_only_that_matches_no_method_exits_three
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--only", "Calculator#nope", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "The run exits 3"
+    end
+  end
+
+  # A dry run of a selection that a real run fails as empty says so. Its own
+  # exit code does not change ("Cover the siblings": no mutants, all ignored,
+  # all unpaired).
+  def test_dry_run_of_an_empty_selection_says_the_run_exits_three
+    empty_line = "mutineer: a run of this selection generates no mutants and exits 3."
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "regex", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, empty_line
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "regex", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+    end
+
+    with_project do |proj|
+      path = File.join(proj, "calculator.rb")
+      File.write(path, File.read(path).gsub(/^(    a .+ b)$/, '\1 # mutineer:disable-line'))
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "arithmetic", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--operators", "arithmetic", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+    end
+
+    with_project do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib"))
+      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "lib", "calc.rb"))
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "mutants are in sources with no paired test"
+      assert_includes err, "The run exits 3"
+      refute_includes err, empty_line
     end
   end
 
@@ -2274,7 +2350,7 @@ class CliTest < Minitest::Test
       RUBY
       File.write(File.join(proj, "lib/orphan.rb"), "class Orphan; def z(a, b, c); [a > 1, b < 2, c == 3]; end; end\n")
       _out, err, status = mutineer("run", "lib", "--operators", "comparison", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
       refute_includes err, "no mutants were generated"
       refute_includes err, "were not run"
@@ -2310,7 +2386,7 @@ class CliTest < Minitest::Test
       File.write(File.join(proj, "lib/orphan.rb"), "class Orphan; def z(a); a + 2; end; end\n")
       out, err, status = mutineer("run", "lib", "--since", "HEAD", "--format", "json",
                                   "--operators", "arithmetic", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       doc = JSON.parse(out)
       assert_equal 1, doc["summary"]["unpaired_mutants"]
       assert_equal [{ "file" => "lib/orphan.rb", "mutants" => 1 }], doc["unpaired_sources"]

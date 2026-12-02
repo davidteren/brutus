@@ -143,7 +143,7 @@ module Mutineer
                              killers (in-process only; not with --daemon, --test-command,
                              --fail-fast or --dry-run; --no-matrix beats a .mutineer.yml
                              matrix:)
-        --allow-empty        A run with no mutants is expected; do not warn (--no-allow-empty
+        --allow-empty        A run with no mutants is expected; do not fail (exit 3) or warn (--no-allow-empty
                              beats a .mutineer.yml allow_empty:)
         --verbose            Show full error details: the backtrace and causes of a load
                              failure, the real error of a failed fork capture, the
@@ -1219,14 +1219,47 @@ module Mutineer
                       elsif delta&.regressed then 1
                       else 0
                       end
-      exit [reporter.exit_code(threshold: config.threshold), baseline_exit].max
+      empty_exit = aggregate.total.zero? && empty_run_fails?(config, extras, unpaired) ? 3 : 0
+      exit [reporter.exit_code(threshold: config.threshold), baseline_exit, empty_exit].max
+    end
+
+    # Why a run has no mutants. {warn_empty_run}, {empty_run_fails?} and the
+    # dry-run notice all read this, so the message and the exit code cannot
+    # drift apart.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @param extras [Hash] the run extras (`:unscoped_mutants` under --since).
+    # @param unpaired [Hash{String => Integer, nil}] file => mutant count for
+    #   sources pairing skipped; nil means the count failed.
+    # @return [Symbol] `:unpaired` (mutants exist only in sources with no
+    #   paired test), `:unpaired_unknown` (a count failed), `:since_no_changes`
+    #   (the sources hold mutants, the changes hold none) or `:no_mutants`.
+    def self.empty_run_kind(config, extras, unpaired)
+      return :unpaired if unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }.positive?
+      return :unpaired_unknown if unpaired.any? { |_file, count| count.nil? }
+      return :since_no_changes if config.since && extras[:unscoped_mutants].to_i.positive?
+
+      :no_mutants
+    end
+
+    # True when a run with no mutants exits 3: every empty run except a
+    # `--since` run whose changes hold no mutants, unless --allow-empty.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @param extras [Hash] the run extras.
+    # @param unpaired [Hash{String => Integer, nil}] see {empty_run_kind}.
+    # @return [Boolean]
+    def self.empty_run_fails?(config, extras, unpaired)
+      !config.allow_empty && empty_run_kind(config, extras, unpaired) != :since_no_changes
     end
 
     # Says why a run has no mutants, on stderr for every format. A --since run
     # whose sources had mutants before scoping is a stated success: the changes
     # held no mutable Ruby code. Any other empty run is a likely mistake (wrong
-    # path, operators that never match), which 2.0 fails unless --allow-empty
-    # says it is expected.
+    # path, operators that never match, sources with no paired test), which
+    # exits 3 unless --allow-empty says it is expected ({empty_run_fails?}).
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the run extras; `:unscoped_mutants` counts the mutants (run and
@@ -1236,34 +1269,16 @@ module Mutineer
     #   pairing skipped. nil means the count failed.
     # @return [void]
     def self.warn_empty_run(config, extras, unpaired = {})
-      known = unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }
-      if known.positive?
-        body = if known == 1
-                 "1 mutant is in a source with no paired test"
-               else
-                 "#{known} mutants are in sources with no paired test"
-               end
-        warn "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
-        return
-      end
-
-      # No positive unpaired count, and at least one count failed: mutants may
-      # still exist, so do not call the run empty. Name every unpaired source;
-      # say how many of those counts are unavailable.
-      unknown = unpaired.count { |_file, count| count.nil? }
-      if unknown.positive?
-        total = unpaired.size
-        sources = total == 1 ? "1 source has" : "#{total} sources have"
-        unavailable = unknown == 1 ? "1 of them" : "#{unknown} of them"
-        warn "mutineer: no mutant ran. #{sources} no paired test; the mutant count is unavailable for " \
-             "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
-        return
-      end
-
-      # Mutants existed before --since narrowed them: the changes held none.
-      if config.since && extras[:unscoped_mutants].to_i.positive?
+      kind = empty_run_kind(config, extras, unpaired)
+      fails = empty_run_fails?(config, extras, unpaired)
+      case kind
+      when :unpaired, :unpaired_unknown
+        warn unpaired_empty_text(unpaired, fails)
+      when :since_no_changes
+        # Mutants existed before --since narrowed them: the changes held none.
         warn "mutineer: nothing to test in the changes since #{config.since}"
-      elsif !config.allow_empty
+      when :no_mutants
+        return unless fails
         declined = extras.fetch(:declined, {}).values.sum
         methods = extras.fetch(:subjects, 0)
         causes = []
@@ -1283,9 +1298,33 @@ module Mutineer
         end
         causes << "Check that the sources contain code the operators mutate." if causes.empty?
         cause = causes.join(" ")
-        warn "mutineer: no mutants were generated. #{cause} The run exits 0, and #{BECOMES_ERROR_IN_2_0}. " \
+        warn "mutineer: no mutants were generated. #{cause} The run exits 3. " \
              "Pass --allow-empty (or allow_empty: true) if an empty run is expected."
       end
+    end
+
+    # The empty-run text for mutants that are only in sources with no paired
+    # test (`:unpaired`), or whose count failed (`:unpaired_unknown`: mutants
+    # may still exist, so the run is not called empty).
+    #
+    # @api private
+    # @param unpaired [Hash{String => Integer, nil}] see {empty_run_kind}.
+    # @param fails [Boolean] the run exits 3 ({empty_run_fails?}).
+    # @return [String]
+    def self.unpaired_empty_text(unpaired, fails)
+      known = unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }
+      text = if known.positive?
+               body = known == 1 ? "1 mutant is in a source with no paired test" : "#{known} mutants are in sources with no paired test"
+               "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+             else
+               unknown = unpaired.count { |_file, count| count.nil? }
+               total = unpaired.size
+               sources = total == 1 ? "1 source has" : "#{total} sources have"
+               unavailable = unknown == 1 ? "1 of them" : "#{unknown} of them"
+               "mutineer: no mutant ran. #{sources} no paired test; the mutant count is unavailable for " \
+                 "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+             end
+      fails ? "#{text} The run exits 3. Pass --allow-empty (or allow_empty: true) if that is expected." : text
     end
 
     # The tier-2 operators not in the active set, as a one-line hint (or nil when
@@ -1459,9 +1498,17 @@ module Mutineer
       warn_legacy_ignore_matches(extras[:legacy_ignore_matches])
       unmatched_ignores = unmatched_ignore_ids(config, extras)
       warn_unmatched_ignores(unmatched_ignores)
+      # A real run drops the sources pairing skips; the dry run lists them.
+      unpaired_files = dry_run_unpaired_sources(config)
+      in_unpaired = lambda do |file|
+        unpaired_files.include?(File.expand_path(file, config.project_root))
+      end
+      unscoped_paired = jobs.count { |subject,| !in_unpaired.call(subject.file) } +
+                        ignored_results.count { |result| !in_unpaired.call(result.subject.file) }
       # Narrow jobs and ignored the same way a real run does, so the summary
       # matches the printed list.
-      jobs, ignored_results, = JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
+      jobs, ignored_results, unscoped = JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
+      warn_dry_run_empty(config, jobs, ignored_results, unpaired_files, unscoped && unscoped_paired, in_unpaired)
       ignored = ignored_results.size
       # One valid? pass for both formats: Mutation#valid? re-parses the whole file.
       valid, invalid = jobs.partition do |subject, mutation, _id|
@@ -1518,6 +1565,54 @@ module Mutineer
       exit 0
     end
 
+    # The sources a real run of this selection would skip because they have
+    # no paired test, as absolute paths. Empty when --test is given.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [Array<String>]
+    def self.dry_run_unpaired_sources(config)
+      return [] unless config.tests.empty?
+
+      _paired, unpaired = convention_pairs(config)
+      unpaired.map { |file| File.expand_path(file, config.project_root) }
+    end
+
+    # Says on stderr when a real run of this dry run's selection would fail as
+    # empty, by the rule of the real run ({empty_run_fails?}). The dry run's own
+    # exit code does not change. Ignored mutants count in a real run, so a
+    # selection whose mutants are all ignored is not empty.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @param jobs [Array] jobs after `--since`.
+    # @param ignored [Array<Mutineer::Result>] ignored mutants after `--since`.
+    # @param unpaired_files [Array<String>] see {dry_run_unpaired_sources}.
+    # @param unscoped [Integer, nil] paired mutants before `--since` (nil without it).
+    # @param in_unpaired [Proc] true for a file in `unpaired_files`.
+    # @return [void]
+    def self.warn_dry_run_empty(config, jobs, ignored, unpaired_files, unscoped, in_unpaired)
+      return if jobs.any? { |subject,| !in_unpaired.call(subject.file) }
+      return if ignored.any? { |result| !in_unpaired.call(result.subject.file) }
+
+      root = config.project_root
+      unpaired = config.sources.each_with_object({}) do |file, out|
+        abs = File.expand_path(file, root)
+        next unless unpaired_files.include?(abs)
+
+        out[file] = jobs.count { |subject,| File.expand_path(subject.file, root) == abs }
+      end
+      extras = { unscoped_mutants: unscoped }
+      return unless empty_run_fails?(config, extras, unpaired)
+
+      if empty_run_kind(config, extras, unpaired) == :unpaired
+        warn unpaired_empty_text(unpaired, true)
+      else
+        warn "mutineer: a run of this selection generates no mutants and exits 3. " \
+             "Pass --allow-empty (or allow_empty: true) if an empty run is expected."
+      end
+    end
+
     # The dry-run unpaired clause. A run with tests, or with no unpaired
     # source, prints `0 unpaired`. A run with no tests counts jobs in the
     # unpaired sources. It does not drop those sources from the list above.
@@ -1527,18 +1622,15 @@ module Mutineer
     # @param jobs [Array] scheduled jobs after `--since`.
     # @return [String] the clause, without a leading semicolon.
     def self.dry_run_unpaired_clause(config, jobs)
-      return "0 unpaired" unless config.tests.empty?
-
-      _paired, unpaired = convention_pairs(config)
-      return "0 unpaired" if unpaired.empty?
+      unpaired_abs = dry_run_unpaired_sources(config)
+      return "0 unpaired" if unpaired_abs.empty?
 
       root = config.project_root
-      unpaired_abs = unpaired.map { |file| File.expand_path(file, root) }
       count = jobs.count do |subject,|
         unpaired_abs.include?(File.expand_path(subject.file, root))
       end
-      noun = unpaired.size == 1 ? "source has" : "sources have"
-      "#{count} unpaired (#{unpaired.size} #{noun} no paired test; a run without --test skips them)"
+      noun = unpaired_abs.size == 1 ? "source has" : "sources have"
+      "#{count} unpaired (#{unpaired_abs.size} #{noun} no paired test; a run without --test skips them)"
     end
 
     # Prints one stderr line per source whose mutant count failed.
