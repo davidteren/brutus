@@ -1,0 +1,39 @@
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_8456b64dd82fb2 70-73,77-78
+README.md
+  s_86a462b1b4a1b2::t_e78880c31872cc 261
+STABILITY.md
+  s_86a462b1b4a1b2::t_3874f7c9078fe2 50,54
+docs/agentic-coding.html
+  s_86a462b1b4a1b2::t_9b1bb273d6be53 171
+docs/agentic-coding.md
+  s_86a462b1b4a1b2::t_39d0eb75e01a45 222
+docs/fragments/contract.yml
+  s_86a462b1b4a1b2::t_b653edaba69f6c 38-39,42-43
+docs/index.md
+  s_86a462b1b4a1b2::t_18d9cf2e9b7b09 106
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_826b6afd2962a5 576
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_30a55c72d665ec 498,509
+lib/mutineer/rails_worker_db.rb
+  s_86a462b1b4a1b2::t_7537bf835274f0 668-669
+skills/mutineer/SKILL.md
+  s_86a462b1b4a1b2::t_397642073ebb76 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb40f2caf6688e84959461a3224a6463b4f14b4c",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
