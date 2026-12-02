@@ -1,0 +1,27 @@
+.expectation-fit/decisions/mutators-and-equivalent-skips.md
+  s_86a462b1b4a1b2::t_7af347ca0f5e39 21
+docs/equivalent-skips.html
+  s_86a462b1b4a1b2::t_c50d0abf981345 183-184
+docs/equivalent-skips.md
+  s_86a462b1b4a1b2::t_1aea349c221629 248,250
+lib/mutineer/mutators/macro_removal.rb
+  s_86a462b1b4a1b2::t_5d06804eb4cce8 10,19,32-38,42-44,46-48,51-52
+test/mutators/macro_removal_test.rb
+  s_86a462b1b4a1b2::t_c08933fe71fcb0 38-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad85ced278d9fce86c15b6c1c06b5ed940bbe05b",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
