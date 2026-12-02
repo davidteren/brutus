@@ -1,0 +1,21 @@
+lib/mutineer/project.rb
+  s_327e023c9c0635::t_79652f42041a09 179-183
+test/project_test.rb
+  s_327e023c9c0635::t_f3969c8cbcf8ca 1678-1682
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ebc32e3291efb411a8a9a5e951b3d9bc1fcb3004",
+  "prompts": {},
+  "sessions": {
+    "s_327e023c9c0635": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8ae4e50-23e8-4b31-b47c-564b9b026887",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
