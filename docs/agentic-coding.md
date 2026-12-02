@@ -104,7 +104,7 @@ the saved file:
 mutineer run app/ --since origin/main --baseline .mutineer/baseline.json --no-fail-fast --format json
 ```
 
-`--baseline` exits `1` if it finds a new survivor or a lower score, and `3` if the run is incomplete.
+`--baseline` exits `1` if it finds a new survivor or, without `--since`, a lower score, and `3` if the run is incomplete.
 `baseline.regressed` and `baseline.incomplete` in the JSON report say which. For an incomplete run, read
 `no_verdict[]`, fix the harness, and re-run; do not change the tests. `baseline.unverified_survivors[]`
 lists baseline survivors this run did not decide (each with its `status`). They are not fixed, and they do
