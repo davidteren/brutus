@@ -48,14 +48,38 @@ module Mutineer
   # has in its arguments ({Project.mark_callback_definers!}). A reload drops a
   # conditional skip the first load already applied, so a mutant there would
   # never reach Rails (#543).
+  # `macro_node` is the class-body call when this subject is a macro, not a
+  # method. It is nil for a `def`. A macro keeps `def_node` nil and sets
+  # `singleton` true: a macro is a call on the class, so its qualified name
+  # uses `.` (#397).
   Subject = Struct.new(:file, :namespace, :name, :singleton, :def_node, :lexical, :block_owner, :owner_unknown,
                        :hook_block, :reload_hook_call, :enclosing_subject, :in_superclass_block,
-                       :not_reloaded, :calls_define_callbacks, :makes_load_time_skip, keyword_init: true) do
+                       :not_reloaded, :calls_define_callbacks, :makes_load_time_skip, :macro_node,
+                       keyword_init: true) do
     # Returns the fully-qualified subject name.
     #
-    # @return [String] namespaced method name like `Billing::Invoice#total`.
+    # @return [String] namespaced name like `Billing::Invoice#total` or, for a
+    #   macro, `Card.has_many(:entropies)`.
     def qualified_name
       namespace.join("::") + (singleton ? "." : "#") + name.to_s
+    end
+
+    # True when this subject is a class-body macro call.
+    #
+    # @return [Boolean]
+    def macro?
+      !macro_node.nil?
+    end
+
+    # The node whose source location identifies this subject.
+    #
+    # A method uses its def node. A macro uses its call node. Callers that
+    # only need a location, such as the subject ordinal, use this. Callers
+    # that edit a method body keep using {#def_node}.
+    #
+    # @return [Prism::Node, nil]
+    def node
+      def_node || macro_node
     end
 
     # Class/module chain as written in the source, for textual wrappers. Falls
@@ -82,6 +106,8 @@ module Mutineer
     # @param strategy [String] `"reload"` or `"redefine"`.
     # @return [Boolean]
     def unplaceable?(strategy)
+      # A macro edit changes the class body. Reload and redefine cannot load it (#397).
+      return true if macro?
       return owner_unknown == true if strategy == "redefine"
 
       (hook_block == true && reload_hook_call.nil?) || in_superclass_block == true || not_reloaded == true ||

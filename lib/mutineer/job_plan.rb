@@ -94,7 +94,9 @@ module Mutineer
       declined = Hash.new(0)
       # [id_path, def offset] => nil, or the method's entry when it got no mutation.
       subjects = {}
-      Project.discover(config.sources, only: config.only).each do |subject|
+      # Macro subjects are discovered only when a macro operator is selected (#397).
+      macros = operator_classes.any? { |klass| MutatorRegistry.macro?(MutatorRegistry::ALL.key(klass)) }
+      Project.discover(config.sources, only: config.only, macros: macros).each do |subject|
         source = (source_map[subject.file] ||= Parser.read(subject.file))
         disabled = (disabled_map[subject.file] ||= suppress_map(source, subject.file))
         # A repeated operator name runs once, so its declines count once.
@@ -106,11 +108,12 @@ module Mutineer
         end
         id_path = (id_paths[subject.file] ||= ProjectPath.relative(subject.file, config.project_root))
         decls = name_decls[[id_path, subject.qualified_name]]
-        loc = subject.def_node.location
+        loc = subject.node.location
         ordinal = (decls[loc.start_offset] ||= decls.size)
         # The first path spelling of a def wins; later spellings are the same method.
         key = [id_path, loc.start_offset]
-        unless subjects.key?(key)
+        # A macro is not a method, so it stays out of the method counts (#397).
+        unless subject.macro? || subjects.key?(key)
           # end_line is for --since narrowing (#420); the public list keeps
           # only subject/file/line.
           subjects[key] = {
