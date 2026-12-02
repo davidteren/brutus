@@ -115,6 +115,15 @@ class MacroOptionRemovalTest < Minitest::Test
     assert_includes text.byteslice(mutations.first.start_offset...mutations.first.end_offset), "inverse_of:"
   end
 
+  # A keyword splat can still supply an anchored with:, so multiline: stays (#397).
+  def test_declines_multiline_when_a_keyword_splat_remains
+    mutations, declined, = mutations_for(
+      "class Card\n  validates_format_of :zip, multiline: true, **OPTS\nend\n"
+    )
+    assert_empty mutations
+    assert_equal 1, declined
+  end
+
   def test_validates_with_declines_only_attributes
     source = "class Card\n  validates_with FooValidator, if: :x\nend\n"
     mutations, declined, text = mutations_for(source)

@@ -70,11 +70,15 @@ module Mutineer
         end
       end
 
-      # True for a `before_`, `after_` or `around_` callback on the macro list.
+      # True for a `before_`, `after_` or `around_` callback on the macro list,
+      # including the four `after_*_commit` names discovery also accepts.
       #
       # @param name [Symbol] the call's name.
       # @return [Boolean]
       def callback_macro?(name)
+        return true if Project::SubjectVisitor::MACRO_CALLS.include?(name) &&
+                       name.to_s.end_with?("_commit")
+
         text = name.to_s
         Project::SubjectVisitor::MACRO_CALLBACK_PREFIXES.any? do |prefix|
           text.start_with?(prefix) &&
@@ -84,6 +88,7 @@ module Mutineer
 
       # True when `skip_callback` names this registration's event, kind and
       # filter. An omitted kind defaults to `before`, matching Rails.
+      # An `after_*_commit` registration lives on the `commit` chain.
       #
       # @param node [Prism::CallNode] the callback registration.
       # @param args [Array<Prism::Node>] the skip's arguments.
@@ -96,11 +101,16 @@ module Mutineer
         return false unless event.is_a?(Prism::SymbolNode)
 
         text = node.name.to_s
-        prefix = Project::SubjectVisitor::MACRO_CALLBACK_PREFIXES.find { |entry| text.start_with?(entry) }
-        return false unless prefix
+        if text.match?(/\Aafter_(?:create|update|destroy|save)_commit\z/)
+          reg_kind = "after"
+          reg_event = "commit"
+        else
+          prefix = Project::SubjectVisitor::MACRO_CALLBACK_PREFIXES.find { |entry| text.start_with?(entry) }
+          return false unless prefix
 
-        reg_kind = prefix.chomp("_")
-        reg_event = text.delete_prefix(prefix)
+          reg_kind = prefix.chomp("_")
+          reg_event = text.delete_prefix(prefix)
+        end
         return false unless event.value == reg_event
 
         rest = args.drop(1)

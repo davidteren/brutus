@@ -21,7 +21,16 @@ class RailsMacroTestCommandTest < Minitest::Test
       cache_dir: File.join(APP, "tmp", "mutineer-macro")
     )
     # The command runs in the app's own bundle, not in the root bundle of rake.
-    aggregate, = Bundler.with_unbundled_env { Mutineer::Runner.execute(config) }
+    # Macro proof is adapter-agnostic: clear DB so daemon CI jobs that set
+    # DB=postgres/mysql keep the fixture on SQLite for this subprocess.
+    aggregate, = Bundler.with_unbundled_env do
+      prior_db = ENV.delete("DB")
+      begin
+        Mutineer::Runner.execute(config)
+      ensure
+        ENV["DB"] = prior_db unless prior_db.nil?
+      end
+    end
     aggregate
   end
 
@@ -71,14 +80,17 @@ class RailsMacroTestCommandTest < Minitest::Test
   # test/rails_callback_restore_test.rb runs its script.
   def test_no_option_mutant_raises_at_load
     # Match test/rails_callback_restore_test.rb: drop tool Bundler keys from
-    # the hash, keep the parent's BUNDLE_WITH so optional adapter groups stay
-    # active under the daemon CI jobs (pg / mysql).
+    # the hash. Keep BUNDLE_WITH in the hash so optional adapter groups stay
+    # active under the daemon CI jobs even when spawn is later given
+    # unsetenv_others.
     env = ENV.to_h
+    bundle_with = env["BUNDLE_WITH"]
     env.keys.each do |key|
       env.delete(key) if key.start_with?("BUNDLE_", "BUNDLER_") || key.start_with?("GEM_")
     end
     %w[RUBYOPT RUBYLIB].each { |key| env.delete(key) }
     env["BUNDLE_GEMFILE"] = File.join(APP, "Gemfile")
+    env["BUNDLE_WITH"] = bundle_with if bundle_with && !bundle_with.empty?
     out, err, status = Open3.capture3(env, "bundle", "exec", "ruby", PROBE, chdir: APP)
     assert status.success?, "#{err}\n#{out}"
 

@@ -92,7 +92,13 @@ module Mutineer
         # and the source does not say which kind the validator is (#397).
         return symbol_key(pair) == :attributes if node.name == :validates_with
         # A `with:` or `without:` regexp that may hold `^` or `$` raises at load without `multiline: true`.
-        return true if symbol_key(pair) == :multiline && node.name == :validates_format_of && anchored_regexp?(rest)
+        # A keyword splat can still supply such a regexp, so decline `multiline:` then too.
+        if symbol_key(pair) == :multiline && node.name == :validates_format_of
+          return true if anchored_regexp?(rest)
+
+          keywords = keyword_hash(node)
+          return keywords&.elements&.any? { |element| element.is_a?(Prism::AssocSplatNode) } || false
+        end
 
         required = REQUIRED_OPTION_KEYS[node.name]
         if required && required.include?(symbol_key(pair))

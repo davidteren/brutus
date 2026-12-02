@@ -130,6 +130,22 @@ class MacroRemovalTest < Minitest::Test
       operator = Mutineer::Mutators::MacroRemoval.new
       assert_equal [1, 0], [operator.mutations_for(subject, text).size, operator.declined]
     end
+
+    # after_*_commit is a callback macro discovery accepts; Rails stores it
+    # on the commit chain (#397).
+    commit = <<~RUBY
+      class Card
+        after_create_commit :publish
+        skip_callback :commit, :after, :publish
+      end
+    RUBY
+    with_source(commit) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "after_create_commit(:publish)" => [0, 1] }, found)
+    end
   end
 
   def test_removes_each_listed_macro
