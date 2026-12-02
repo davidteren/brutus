@@ -91,7 +91,8 @@ All notable changes to this project are documented here. The format is based on
   in-process: `redefine` unless a strategy is written, and one worker. A
   written `--jobs N` on such a run prints one warning. When the default
   daemon cannot set up worker databases because Mutineer refuses them (SQLite
-  in memory, a SQLite pool the workers cannot copy, an adapter or MySQL
+  in memory, a SQLite pool or config class the workers cannot copy, an
+  adapter or MySQL
   version it cannot copy, a PostgreSQL role
   without CREATEDB, a lost connection, a busy template database), the run
   prints one warning and runs in-process with one worker; a written
@@ -187,14 +188,15 @@ All notable changes to this project are documented here. The format is based on
   stops with `another Mutineer run is using <file>`. The breaking part: on a
   SQLite primary, a SQLite connection that is not a plain file in
   `config/database.yml` (an inline `establish_connection` hash on a file, or a
-  `file:` name for a file, the primary included) stops the run before any
-  mutant if the app registers it at boot, on any Rails version. If a test
+  `file:` name for a file, the primary included) is refused before any
+  mutant if the app registers it at boot, on any Rails version: a written
+  `--daemon` stops the run, and the 2.0 default daemon runs in-process (#245). If a test
   opens it later and it is still registered when the tests end, each mutant
   whose tests open it scores `error`, also with one worker. A connection in
   memory (`:memory:`) is private to each process and is not refused; on Rails
   7.0 a memory URI (`file::memory:`) is refused, because Rails 7.0 may open it
   as a plain file. A SQLite file config with a custom config class (no
-  `_database=`) also stops the run, naming the config. Before, such a pool
+  `_database=`) is refused the same way, naming the config. Before, such a pool
   stayed on a base file every worker shares. The way out: declare the file in
   `config/database.yml` and connect with `establish_connection(:name)`; for a
   `file:` primary, use a plain path. On a PostgreSQL or MySQL primary nothing
