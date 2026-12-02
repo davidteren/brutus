@@ -1,0 +1,24 @@
+docs/json-schema.md
+  h_e8a5bb9272fa34 349,382,396
+docs/rails-setup.md
+  h_e8a5bb9272fa34 73,135,137
+lib/mutineer/job_plan.rb
+  h_e8a5bb9272fa34 801-802,809,848
+test/class_macro_load_test.rb
+  h_e8a5bb9272fa34 16
+test/rails_full_reload_daemon_test.rb
+  h_e8a5bb9272fa34 96
+test/runner_test.rb
+  h_e8a5bb9272fa34 502
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "898856be963d346a7ab0f918dcf334fe1a9d7d11",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
