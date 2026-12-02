@@ -205,7 +205,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `rails` | `"false"` | Boot `config/environment`. Minitest uses the daemon; `--no-daemon` in `extra-args` keeps the run in-process |
 | `format` | `"json"` | `human`, `json`, or `html`; JSON enables summaries and annotations |
 | `output` | `""` | Report path; cannot be the baseline file |
-| `extra-args` | `""` | Appended flags, such as `--daemon` |
+| `extra-args` | `""` | Appended flags, such as `--no-daemon` |
 | `working-directory` | `"."` | Project root |
 | `use-bundler` | `"false"` | Run `bundle exec mutineer`; required for `rails: true` |
 | `version` | `""` | Gem version without Bundler; empty uses latest |

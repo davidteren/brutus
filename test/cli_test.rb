@@ -3504,8 +3504,8 @@ class CliTest < Minitest::Test
     assert_equal 0, status.exitstatus
     flat = out.gsub(/\s+/, " ")
     assert_includes flat, "--rails Boot config/environment. With Minitest tests: the daemon, reload, and one " \
-                          "worker per processor. --no-daemon, RSpec tests, --matrix and --coverage-from stay " \
-                          "in-process: redefine by default, one worker"
+                          "worker per processor. --no-daemon, RSpec tests, --matrix, --coverage-from and a written " \
+                          "--strategy redefine stay in-process: redefine by default, one worker"
     assert_includes flat, "--test-command, --fail-fast, or an in-process --rails run forces 1"
     assert_includes flat, "Minitest --rails turns it on."
     refute_match(/2\.0 will/i, flat)

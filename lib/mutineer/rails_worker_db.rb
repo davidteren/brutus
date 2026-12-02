@@ -2685,6 +2685,8 @@ module Mutineer
     # @param error [StandardError]
     # @return [Boolean]
     def self.provision_wrapped?(error)
+      return true if error.is_a?(RunLocked) # by class: a held lock must keep its kind
+
       message = error.message
       message.start_with?("could not provision", "another Mutineer run", "refusing to drop")
     end

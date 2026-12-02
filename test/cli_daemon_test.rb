@@ -201,6 +201,17 @@ class CliDaemonTest < Minitest::Test
     end
   end
 
+  # A --test-command run neither reloads nor redefines, so the report names
+  # no strategy and the baseline check stays quiet.
+  def test_a_test_command_run_reports_no_strategy
+    config = Mutineer::Config.new(test_command: "bin/rails test %{files}", strategy: "reload")
+    assert_nil Mutineer::CLI.run_strategy(config)
+    assert_equal "test_command", Mutineer::CLI.backend_name(config)
+    baseline = Mutineer::Baseline.new("summary" => { "id_format" => 2, "strategy" => "redefine" })
+    _out, err = capture_io { Mutineer::CLI.warn_baseline_strategy(baseline, config) }
+    assert_empty err
+  end
+
   # R17: a baseline from the other strategy can show a survivor that the
   # path made. A baseline with no recorded strategy (1.x) prints nothing.
   def test_a_baseline_from_another_strategy_warns

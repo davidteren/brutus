@@ -924,7 +924,7 @@ class ConfigTest < Minitest::Test
     [true, false].each do |daemon|
       cfg = Config.new(rails: true, daemon: daemon, jobs: 2, framework: "minitest", strategy: "reload",
                        sources: ["app/models/order.rb"], tests: ["test/models/order_test.rb"])
-      refute cfg.rails_path_derived?
+      refute cfg.explicit?(:rails)
       Mutineer::CLI.stub(:validate_paths!, nil) do
         capture_io { Mutineer::CLI.validate!(cfg) }
       end

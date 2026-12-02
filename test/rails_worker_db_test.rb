@@ -326,6 +326,13 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # A held lock is re-raised by its class, whatever its text says, so the
+  # PostgreSQL and MySQL rescues never wrap it into a refusal.
+  def test_provision_wrapped_matches_a_run_lock_by_class
+    assert Mutineer::RailsWorkerDb.provision_wrapped?(Mutineer::RailsWorkerDb::RunLocked.new("reworded"))
+    refute Mutineer::RailsWorkerDb.provision_wrapped?(RuntimeError.new("reworded"))
+  end
+
   # 20-D2 KTD4: the PostgreSQL copy code wraps every StandardError in a plain
   # RuntimeError. A defect inside it (NoMethodError) must still be kind
   # "error", so it stops the run and never starts the in-process fallback.

@@ -123,8 +123,9 @@ module Mutineer
                              needs a test, given or found by convention)
         --rails              Boot config/environment. With Minitest tests: the
                              daemon, reload, and one worker per processor.
-                             --no-daemon, RSpec tests, --matrix and --coverage-from
-                             stay in-process: redefine by default, one worker
+                             --no-daemon, RSpec tests, --matrix, --coverage-from
+                             and a written --strategy redefine stay in-process:
+                             redefine by default, one worker
         --test-command CMD   Run the target suite in the app's own runtime as a
                              subprocess (for apps on Ruby < 3.4). CMD must contain
                              %{files}. Scrubs Mutineer Ruby PATH pins; set RAILS_ENV
@@ -594,7 +595,9 @@ module Mutineer
       autopair!(config) unless config.dry_run
       # Pairing and --test expansion can change the framework, so the --rails
       # path is decided again, and the jobs warning prints once, for the final path.
-      Config.apply_rails_defaults!(config) if config.rails_path_derived?
+      # Only for a written --rails: a config built in code (Config.new) writes
+      # no keys and keeps the daemon value it was given.
+      Config.apply_rails_defaults!(config) if config.explicit?(:rails)
       warn_in_process_rails_jobs(config)
 
       # Daemon validation runs AFTER autopair so auto-inferred *_spec.rb tests
@@ -1200,6 +1203,17 @@ module Mutineer
       end
     end
 
+    # The strategy that made the verdicts, for the report: nil for a
+    # --test-command run, which neither reloads nor redefines (it writes the
+    # mutant to the file and runs the app's own command).
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration, after {collect_run}.
+    # @return [String, nil]
+    def self.run_strategy(config)
+      config.test_command ? nil : config.strategy
+    end
+
     # Executes the run command.
     #
     # @param config [Mutineer::Config] run configuration.
@@ -1258,7 +1272,7 @@ module Mutineer
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
                       tests_narrowed: extras.fetch(:tests_narrowed, false),
-                      backend: backend_name(config), strategy: config.strategy)
+                      backend: backend_name(config), strategy: run_strategy(config))
       # The empty-run rule counts the mutants of skipped unpaired sources too,
       # so a --since run whose only mutants are there is "nothing changed".
       empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)
@@ -1309,9 +1323,10 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration, after {collect_run}.
     # @return [void]
     def self.warn_baseline_strategy(baseline, config)
-      return if baseline.strategy.nil? || baseline.strategy == config.strategy
+      strategy = run_strategy(config)
+      return if baseline.strategy.nil? || strategy.nil? || baseline.strategy == strategy
 
-      warn "[mutineer] the baseline was recorded with #{baseline.strategy} and this run uses #{config.strategy}, " \
+      warn "[mutineer] the baseline was recorded with #{baseline.strategy} and this run uses #{strategy}, " \
            "so a new survivor can come from the path, not from the code."
     end
 

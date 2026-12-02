@@ -222,16 +222,6 @@ module Mutineer
       @jobs_before_in_process
     end
 
-    # True when {Config.resolve} derived the `--rails` path. A config built
-    # in code (`Config.new`) keeps the daemon value it was given: it writes
-    # no explicit keys, so a derived default would overrule it. CLI.validate!
-    # decides the path again only for a resolved config. `dup` copies it.
-    #
-    # @return [Boolean]
-    def rails_path_derived?
-      @rails_path_derived == true
-    end
-
     # True when the user wrote `key`, on the command line or in the config
     # file, whatever the value (`false` and `nil` count). The answer comes from
     # which keys the layers held, so a new option needs no bookkeeping to be
@@ -364,7 +354,6 @@ module Mutineer
       return if config.explicit?(:daemon) && config.daemon # a written --daemon: nothing is derived
 
       rails_in_process_field(config) ? config.use_in_process! : config.use_default_daemon!
-      config.instance_variable_set(:@rails_path_derived, true)
     end
 
     # The setting that keeps a `--rails` run in-process, or nil when the
