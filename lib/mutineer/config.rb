@@ -262,7 +262,8 @@ module Mutineer
             "--strategy redefine loads one method only, so it cannot load a class-body edit. " \
             "Use --test-command \"bin/rails test %{files}\" or \"bundle exec rspec %{files}\" " \
             "(without --rails, --boot or --daemon, and with no rails: or boot: key in #{CONFIG_FILE}), " \
-            "or remove both names from #{origin(:operators)}. See docs/rails-setup.md, \"Class-body macros\"."
+            "or remove both names from #{origin(:operators)}. " \
+            "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#class-body-macros"
     end
 
     # Walk from `start` toward `home`, returning the first .mutineer.yml path found
