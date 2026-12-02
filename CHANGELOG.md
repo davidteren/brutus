@@ -91,7 +91,8 @@ All notable changes to this project are documented here. The format is based on
   in-process: `redefine` unless a strategy is written, and one worker. A
   written `--jobs N` on such a run prints one warning. When the default
   daemon cannot set up worker databases because Mutineer refuses them (SQLite
-  in memory, an adapter or MySQL version it cannot copy, a PostgreSQL role
+  in memory, a SQLite pool the workers cannot copy, an adapter or MySQL
+  version it cannot copy, a PostgreSQL role
   without CREATEDB, a lost connection, a busy template database), the run
   prints one warning and runs in-process with one worker; a written
   `--daemon` exits 3. A held run lock never falls back. An app with no

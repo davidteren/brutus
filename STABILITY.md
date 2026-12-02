@@ -169,7 +169,7 @@ Issue #284 is the gate for the 2.0 release.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
   It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`, `--coverage-from`, a written `--strategy redefine`, and `--dry-run`.
   One daemon worker: an app with a database no worker copies, or with no ActiveRecord, runs one worker and stays on the daemon.
-  The in-process fallback: when Mutineer refuses to set up worker databases (SQLite in memory, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs in-process with one worker; a written `--daemon` exits 3.
+  The in-process fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs in-process with one worker; a written `--daemon` exits 3.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
   A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639).
   The JSON report names the path in `summary.backend` and `summary.strategy`.
@@ -195,7 +195,7 @@ Issue #284 is the gate for the 2.0 release.
 - **On a SQLite primary, each worker copies every SQLite database, and the run refuses a SQLite connection it cannot copy.** Documented only.
   In 1.x each worker copies only the primary, so an app with a second SQLite database runs one worker unless `shared_databases` lists it.
   In 2.0, on Rails 7.1 or later, each worker copies every SQLite file database in `config/database.yml` that `shared_databases` does not list, and the run lock covers each declared SQLite file (#332).
-  On a SQLite primary, on any Rails version, an inline SQLite connection to a file, or a `file:` name for a file, registered at boot then stops the run before any mutant.
+  On a SQLite primary, on any Rails version, an inline SQLite connection to a file, or a `file:` name for a file, registered at boot then stops a written `--daemon` run before any mutant; the default daemon takes the in-process fallback.
   The same connection first opened in a test, and still registered when its tests end, scores that mutant `error`, also with one worker. A connection in memory is not refused, except a memory URI (`file::memory:`) on Rails 7.0.
   On a PostgreSQL or MySQL primary nothing changes here. Limits: #626.
 
