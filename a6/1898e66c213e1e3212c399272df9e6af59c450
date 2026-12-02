@@ -1,0 +1,49 @@
+CHANGELOG.md
+  s_5c66750da768c6::t_b7679954bbd8e3 9-15,54-55,97,115,3045
+test/call_superclass_reload_test.rb
+  s_5c66750da768c6::t_066507e98816e7 833-844
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_4ec75271147e03::t_5f2d5a339f9c21 21
+docs/json-schema.md
+  s_4ec75271147e03::t_1672f30f7f4b9b 270-277
+lib/mutineer/project.rb
+  s_4ec75271147e03::t_ed1bfd8052db11 20-21,157-258,1027-1030,1034,1196-1197,1205-1208
+lib/mutineer/redaction.rb
+  s_4ec75271147e03::t_def3d23a22d110 3-5,432,460-472
+lib/mutineer/version.rb
+  s_4ec75271147e03::t_3d936743fd3778 5
+test/daemon_backend_contract_test.rb
+  s_4ec75271147e03::t_720a7f6e4cd997 621-644
+test/fixtures/lambda_or_builder.rb
+  s_4ec75271147e03::t_7efc19ce0d877e 1-5
+test/fixtures/lambda_or_builder_test.rb
+  s_4ec75271147e03::t_30771eedef9b25 1-10
+test/project_test.rb
+  s_4ec75271147e03::t_7e16295f355736 1644-1685,1697-1707
+test/redaction_test.rb
+  s_4ec75271147e03::t_3af123fe6edef5 4,170-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a61898e66c213e1e3212c399272df9e6af59c450",
+  "prompts": {},
+  "sessions": {
+    "s_4ec75271147e03": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "s_4ec75271147e03",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_5c66750da768c6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1131ae56-9088-48c0-818f-73611f6c42cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
