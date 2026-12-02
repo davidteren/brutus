@@ -190,7 +190,7 @@ Issue #284 is the gate for the 2.0 release.
 - **The Action passes a glob in `test` and `extra-args` to the CLI.** Documented only.
   In 1.x bash expands it, and `**` matches one directory level.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
-  A pattern that matches a directory prints a warning that names it (#648).
+  A pattern that matches a directory prints a warning that names up to three such directories (#648).
   Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
 - **`since_paired_tests` is on by default.** Documented only.
   In 1.x a `--since` run uses every paired test.

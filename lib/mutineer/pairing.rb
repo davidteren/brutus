@@ -245,16 +245,19 @@ module Mutineer
       listed.filter_map { |match| glob_file(match, root, roots) }.sort_by(&:b)
     end
 
-    # The directories a `--test` glob matches. {expand_test} drops them, so
-    # the CLI warns about them (#648).
+    # The directories a `--test` glob matches with no matched path beneath
+    # them. {expand_test} drops directories, so the CLI warns about these
+    # (#648). A recursive glob such as `test/**/*` also matches the files
+    # inside, so its directories are not listed.
     #
     # @param pattern [String] glob as typed.
     # @param project_root [String] repository root for relative expansion.
-    # @return [Array<String>] matched directories, as Dir.glob gives them, sorted.
+    # @return [Array<String>] those directories, as Dir.glob gives them, sorted.
     def glob_directories(pattern, project_root:)
       root = File.expand_path(project_root)
       listed = File.absolute_path?(pattern) ? fs_glob(pattern) : fs_glob(pattern, base: root)
-      listed.select { |match| File.directory?(File.expand_path(match, root)) }.sort
+      dirs = listed.select { |match| File.directory?(File.expand_path(match, root)) }
+      dirs.reject { |dir| listed.any? { |match| match.start_with?("#{dir.chomp('/')}/") && match != dir } }.sort
     end
 
     # A directory match whose basename is a test name, as a stored path.

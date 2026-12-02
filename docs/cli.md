@@ -174,7 +174,7 @@ When a run with `since_paired_tests` under `--since` narrows its tests, it keeps
 A `tests:` glob that matches a directory expands that directory with the same
 name filter as a typed `--test` directory (`*_test.rb`, `*_spec.rb`, `test_*.rb`).
 A file the glob matches stays unfiltered. `--test` globs still drop directories,
-and the run warns and names each directory it drops (#648).
+and the run warns, names up to three directories it drops and counts the rest (#648).
 Coverage picks the tests for each mutant.
 A mapped test can thus also kill a mutant of another source in that run.
 A `--baseline` gate therefore needs the sources of the run that wrote the baseline, as [CI](ci.md#baseline) already says.

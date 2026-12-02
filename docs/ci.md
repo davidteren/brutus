@@ -221,7 +221,7 @@ If a directory is rejected, check that version.
 The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
 The CLI expands a glob in a `--test` value, and `**` matches every directory level.
 In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.
-A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns and names each such directory (issue #648): pass the directory or use `test/**/*_test.rb`.
+A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
 No input brings the bash expansion back: write a narrower pattern when the count on stderr (`--test <glob>: N test files`) is too high.
 Another pattern in `extra-args`, such as a source pattern, reaches the CLI as written and exits 2 with `no such file`: pass the files or the directory.
 A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).

@@ -20,7 +20,7 @@ inputs:
       Space-separated test files, directories or globs covering the sources.
       The CLI expands a glob, so `**` matches every directory level.
       A glob keeps files only: the tests in a directory that `test/*` matches
-      do not run, and the run warns and names that directory. Use
+      do not run, and the run warns and names up to three such directories. Use
       `test/**/*_test.rb` or pass the directory.
       A directory or a glob needs mutineer 1.9.0 or later. An older gem rejects it.
       Optional. When omitted, Mutineer pairs each source to its test

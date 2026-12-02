@@ -2854,6 +2854,10 @@ class CliTest < Minitest::Test
       assert_equal 0, deep_status.exitstatus, deep_err
       assert_includes deep_err, "[mutineer] --test test/**/*_test.rb: 3 test files\n"
       refute_includes deep_err, "also matches directories"
+      _, all_err, all_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/**/*", chdir: proj)
+      assert_equal 0, all_status.exitstatus, all_err
+      assert_includes all_err, "[mutineer] --test test/**/*: 3 test files\n"
+      refute_includes all_err, "also matches directories"
 
       _, dir_err, dir_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/a",
                                         "--test", "test/top_test.rb", chdir: proj)

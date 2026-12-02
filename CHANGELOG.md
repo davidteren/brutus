@@ -47,10 +47,10 @@ All notable changes to this project are documented here. The format is based on
    inside the test command for a path `RUBYLIB` cannot hold.
 10. Action users: the CLI now expands a `test` glob. `**` matches every
     directory level, and a pattern that matches a directory no longer runs
-    the tests in it (the run warns and names that directory). Check the test count on stderr (`--test <glob>: N test
+    the tests in it (the run warns and names up to three such directories). Check the test count on stderr (`--test <glob>: N test
     files`), and pass a directory or a narrower pattern when it is wrong. A
     source pattern in `extra-args` exits 2: pass the files or the directory.
-11. A `--since` run with no `--threshold` and no `--baseline` now runs only
+11. A `--since` run with no `--threshold` above 0 and no `--baseline` now runs only
     the tests paired with the changed sources. A mutant that only another
     test kills can show as `survived` or `no_coverage`. Pass
     `--no-since-paired-tests` (or `since_paired_tests: false`) to run every
@@ -103,12 +103,14 @@ All notable changes to this project are documented here. The format is based on
   `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in
   its path. 1.11 skipped it with a warning. The run now exits 2 before the
   test command starts, also under `--dry-run`: fix a mistyped path, or pass
-  `-I` inside the test command for a path `RUBYLIB` cannot hold.
+  `-I` inside the test command for a path `RUBYLIB` cannot hold. A library
+  call to `Mutineer::Runner.execute` with `test_command` raises
+  `ArgumentError` that names those entries (#645).
 - **Breaking (Action): a glob in `test` and `extra-args` reaches the CLI as typed (#406).**
   The `Run mutineer` step no longer lets bash expand a pattern. The CLI
   expands a `--test` glob, so `**` matches every directory level, and keeps
   files only: a pattern that matches a directory (`test/*`) no longer runs
-  the tests in it. The run warns and names each such directory (#648). Another pattern in `extra-args` reaches the CLI
+  the tests in it. The run warns, names up to three such directories and counts the rest (#648). Another pattern in `extra-args` reaches the CLI
   as written. A glob in `sources` is still expanded by bash at one level
   (#644). A gem older than 1.9.0 exits 2 with `no such file` for a `test`
   glob (#646).
