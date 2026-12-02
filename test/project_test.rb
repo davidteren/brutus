@@ -1896,6 +1896,64 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # #614, test the rule: a builder write inside a lambda, a block that is
+  # not a builder's or that has a `redo`, a loop body or a retried `begin`
+  # can run again, so reload does not keep it. A write that runs once at
+  # load, also in a class body, a builder's own block, a `for` collection,
+  # the `else` or `ensure` of a retried `begin`, or a `begin` whose only
+  # `retry` belongs to a nested rescue, is kept.
+  RERUN_WRITES = {
+    "P = Struct.new(:x)\n" => false,
+    "class A\n  P = Struct.new(:x)\nend\n" => false,
+    "Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend\n" => false,
+    "Q = Class.new do\n  P = Data.define(:x)\nend\n" => false,
+    "if ENV[\"X\"]\n  P = Struct.new(:x)\nend\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  nil\nend\n" => false,
+    "i = 0\nwhile i < 2\n  P = Struct.new(:x)\n  i += 1\nend\n" => true,
+    "until done?\n  P = Struct.new(:x)\nend\n" => true,
+    "P = Struct.new(:x) while more?\n" => true,
+    "begin\n  P = Struct.new(:x)\nend while more?\n" => true,
+    "for i in 1..2\n  P = Struct.new(:x)\nend\n" => true,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  retry if again?\nend\n" => true,
+    "(P = Struct.new(:x)) rescue nil\n" => false,
+    "(P = Struct.new(:x); raise if again?) rescue retry\n" => true,
+    "begin\n  P = Struct.new(:x)\nend rescue retry\n" => true,
+    "for i in [P = Struct.new(:x)]\nend\n" => false,
+    "while (P = Struct.new(:x)).nil?\nend\n" => true,
+    "until (P = Struct.new(:x))\nend\n" => true,
+    "(P = Struct.new(:x)) rescue (y rescue retry)\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  (retry rescue nil)\nend\n" => true,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    y\n  rescue StandardError\n    nil\n  else\n    retry\n  end\nend\n" => true,
+    "Q = Data.define(:y) do\n  P = Struct.new(:x)\n  redo if again?\nend\n" => true,
+    "begin\n  y\nrescue StandardError\n  retry if again?\nelse\n  P = Struct.new(:x)\nend\n" => false,
+    "begin\n  y\nrescue StandardError\n  retry if again?\nensure\n  P = Struct.new(:x)\nend\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    y\n  rescue StandardError\n    retry\n  end\nend\n" => false,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    retry\n  end\nend\n" => true,
+    "begin\n  P = Struct.new(:x)\nrescue StandardError\n  (y rescue nil)\nend\n" => false,
+    "Q = Struct.new(:y) do\n  P = Struct.new(:x)\n  redo if again?\nend\n" => true,
+    "F = -> { P = Struct.new(:x) }\n" => true,
+    "F = -> { P = Struct.new(:x) { def v = x } }\n" => true,
+    "F = ->(a) { A::P = Struct.new(:x) }\n" => true,
+    "F = lambda { P = Struct.new(:x) }\n" => true,
+    "F = proc do\n  P = Struct.new(:x)\nend\n" => true,
+    "[1].each { P = Struct.new(:x) }\n" => true,
+    "define_method(:m) { P = Struct.new(:x) }\n" => true,
+    "F = -> { Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend }\n" => true,
+    "F = -> { class A\n  P = Struct.new(:x)\nend }\n" => true,
+    "Struct.new(:y).tap { P = Struct.new(:x) }\n" => true,
+    "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true
+  }.freeze
+
+  def test_reload_does_not_keep_a_builder_constant_written_in_code_that_runs_again
+    RERUN_WRITES.each do |text, rerun|
+      program = Mutineer::Parser.parse_string(text).value
+      names = Mutineer::Project.unkept_constant_names(program)
+      assert_equal rerun, names.include?(:P), text
+      kept = Mutineer::JobPlan.keep_live_superclasses(text).match?(/ReloadGuards\.\w+\([^()]*, :P[,)]/)
+      assert_equal !rerun, kept, text
+    end
+  end
+
   # #528, P1 of the pre-PR review: the reload text reads the kept constants
   # from the original text. A mutant that removes the only `Point.members`
   # call inside a def must not make the reload keep a class whose block does
