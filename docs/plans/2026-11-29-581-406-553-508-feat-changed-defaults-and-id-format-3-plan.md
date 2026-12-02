@@ -472,7 +472,7 @@ Then the pre-PR gate of `RULES.md`, rule 6: the author self-check skill, `/ce-co
 
 The builder files each issue with its labels before the pull request is marked ready, and writes the number in the code or doc line that names the limit.
 
-| # | Limit | Follow-up issue to file |
+| # | Limit | Follow-up issue to file (20-E1 filed L5 #644, L6 #645, L8 #646, L10 #647, L11 #648) |
 |---|---|---|
 | L1 | A mutant id can still change when an operator starts to mutate a new kind of code, counts a skip that it did not count before, or changes its visit order. U4 fixes the case of a counted decline only. | "Mutant ids can still shift when an operator gains a candidate kind or changes its visit order": `enhancement`, `priority: low`, `risk: medium`, `backlog`. 20-E2. |
 | L2 | `mutineer triage` prints the ids of the report it reads. From a 1.x report it prints 1.x ids, which then get the old-id warning. | "`mutineer triage` does not check the id format of its report": `bug`, `priority: low`, `risk: low`, `backlog`. 20-E2. |
