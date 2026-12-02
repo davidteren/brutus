@@ -878,7 +878,8 @@ module Mutineer
       # Receiver-less class-body calls that become macro subjects (#397).
       # `validates_*_of` matches that prefix and suffix. `before_`, `after_` and
       # `around_` match {MACRO_CALLBACK_EVENTS}. The `after_*_commit` names are
-      # listed whole because their suffix is not one of those events.
+      # listed whole because their suffix is not one of those events. A macro
+      # not on this list is not mutated (#657).
       MACRO_CALLS = %i[
         validates validate validates_with validates_associated
         has_many has_one belongs_to has_and_belongs_to_many
@@ -1222,8 +1223,10 @@ module Mutineer
       # Records receiver-less macro calls among the direct statements of a
       # class body, a module body, or a concern `included` or `prepended` block.
       #
-      # A `class << self` body is not visited here. Calls inside a def are not
-      # direct statements of the class. {#macro_call?} drops unlisted names
+      # A `class << self` body, a `with_options` block and a condition are not
+      # visited here (#658). Calls inside a def are not direct statements of
+      # the class. A scope lambda or a callback block is not mutated inside
+      # (#656). {#macro_call?} drops unlisted names
       # such as `include` and `self.table_name=`.
       #
       # @param body [Prism::Node, nil] statement list, or one bare call.

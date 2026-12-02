@@ -393,6 +393,10 @@ module Mutineer
         # --test set to calibrate a timeout no mutant would use (#76).
         next [AggregateResult.new(ignored_results), source_map, extras] if jobs.empty?
 
+        notice = JobPlan.macro_notice(jobs.select { |_subject, mutation, _id| MutatorRegistry.macro?(mutation.operator.to_s) },
+                                    abs_tests, project_root: config.project_root)
+        warn notice if notice
+
         # Calibrate the per-mutant timeout from the clean run (a real suite far
         # outlasts the 10s in-process fork budget), and abort if it is not green.
         # 3x the clean run, floor 30s, ceiling 300s: a heuristic. The floor covers

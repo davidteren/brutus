@@ -10,6 +10,7 @@ require_relative "changed_lines"
 require_relative "mutator_registry"
 require_relative "mutant_id"
 require_relative "project_path"
+require_relative "pairing"
 require_relative "external_backend"
 require_relative "isolation"
 require_relative "test_runners"
@@ -23,6 +24,31 @@ module Mutineer
   # (score parity), and the require graph has no cycles (#75). Never require
   # runner.rb, daemon_backend.rb or cli.rb from here: each requires this file.
   module JobPlan
+    # The stderr line for a --test-command run with macro mutants (#397, R22).
+    # Only the run's test files judge a macro mutant, so a test elsewhere that
+    # checks the macro never runs against it.
+    #
+    # A --test-command run keeps a --test directory as typed, so the count
+    # expands each directory to its test files.
+    #
+    # @param macro_jobs [Array<Array>] the run's jobs whose operator is a macro operator.
+    # @param test_paths [Array<String>] the --test paths of the run: files or directories.
+    # @param project_root [String] repository root.
+    # @return [String, nil] the line, or nil when there is no macro job.
+    def self.macro_notice(macro_jobs, test_paths, project_root:)
+      return nil if macro_jobs.empty?
+
+      test_files = test_paths.flat_map do |path|
+        File.directory?(path) ? Pairing.expand_test(path, project_root: project_root) : [path]
+      end
+
+      names = MutatorRegistry::MACRO_NAMES & macro_jobs.map { |_subject, mutation, _id| mutation.operator.to_s }
+      mutants = macro_jobs.size == 1 ? "1 macro mutant" : "#{macro_jobs.size} macro mutants"
+      judges = test_files.size == 1 ? "the 1 test file of the run judges" : "the #{test_files.size} test files of the run judge"
+      "[mutineer] #{mutants} (#{names.join(', ')}): only #{judges} #{macro_jobs.size == 1 ? 'it' : 'them'}. " \
+        "A test file that is not in the run cannot kill a macro mutant, so keep --test wide."
+    end
+
     # Collect every (subject, mutation, id) up front so a backend can run them.
     # A mutant the user marked known-equivalent (inline disable-line comment or
     # .mutineer.yml ignore id) is classified :ignored here and NEVER run. It is

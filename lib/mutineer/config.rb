@@ -246,7 +246,8 @@ module Mutineer
 
     # Refuse the class-body macro operators on a backend that cannot place a
     # class-body edit (#397). Only `--test-command` runs each mutant in a new
-    # process that loads the edited file once.
+    # process that loads the edited file once. No flag turns a file's `rails:`
+    # off for one run, so the text says to drop that key (#660).
     #
     # @return [void]
     # @raise [Mutineer::ConfigError] when `operators` names a macro operator

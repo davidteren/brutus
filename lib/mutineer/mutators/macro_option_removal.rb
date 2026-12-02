@@ -25,6 +25,7 @@ module Mutineer
         validates_inclusion_of: %i[in within],
         validates_exclusion_of: %i[in within],
         validates_length_of: %i[in within maximum minimum is],
+        validates_size_of: %i[in within maximum minimum is],
         validates_comparison_of: %i[greater_than greater_than_or_equal_to equal_to
                                     less_than less_than_or_equal_to other_than]
       }.freeze
