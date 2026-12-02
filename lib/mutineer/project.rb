@@ -146,8 +146,10 @@ module Mutineer
     # block, a lambda the file stores in a variable, and a constant the file
     # names again (it may call the lambda while it loads) do not count, so
     # their `||=` stays {Subject#not_reloaded}; so does every one in a file
-    # with a {NAMING_CALLS} call, which can reach the lambda without its name.
-    # A call from another file while it loads is not seen here.
+    # with a {NAMING_CALLS} call or a symbol or string of one, which can reach
+    # the lambda without its name. A call from another file, or from boot code
+    # before the mutant load, is not seen here: that is the reload limit for
+    # state that other files set (docs/rails-setup.md).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -157,6 +159,8 @@ module Mutineer
       nodes = [program]
       while (node = nodes.pop)
         return [] if node.is_a?(Prism::CallNode) && NAMING_CALLS.include?(node.name)
+        return [] if (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) &&
+                     NAMING_CALLS.include?(node.unescaped.to_sym)
         if (node.is_a?(Prism::ConstantWriteNode) || node.is_a?(Prism::ConstantPathWriteNode)) &&
            node.value.is_a?(Prism::LambdaNode)
           stores << node
@@ -265,9 +269,11 @@ module Mutineer
     # The calls that run a method named by their first argument.
     SEND_CALLS = %i[send public_send __send__].freeze
 
-    # The calls that can read a constant or call a method by a computed name.
-    # A file with one may call a stored lambda while it loads ({deferred_or_writes}).
-    NAMING_CALLS = (%i[const_get] + SEND_CALLS + STRING_EVALS).freeze
+    # The calls that can reach a constant or call a method without naming it
+    # in the source. A file with one, or with a symbol or string of one
+    # (`method(:const_get)`), may call a stored lambda while it loads
+    # ({deferred_or_writes}).
+    NAMING_CALLS = (%i[const_get each_object] + SEND_CALLS + STRING_EVALS).freeze
 
     # The calls that return a method by name for a later `call`
     # (`k.method(:alias_method).call(...)`).

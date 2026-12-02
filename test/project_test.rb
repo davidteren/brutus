@@ -1650,7 +1650,11 @@ class ProjectTest < Minitest::Test
     m16: "f = -> { X ||= Struct.new(:a) do def m16; end end }\n",
     m17: "F = -> { X ||= Struct.new(:a) do def m17; end end }\nObject.const_get(:F).call\n",
     m18: "F = -> { X ||= Struct.new(:a) do def m18; end end }\nsend(:g)\n",
-    m19: "module M\n  F = -> { X ||= Struct.new(:a) do def m19; end end }\nend\nM::F.call\n"
+    m19: "module M\n  F = -> { X ||= Struct.new(:a) do def m19; end end }\nend\nM::F.call\n",
+    m20: "F = -> { X ||= Struct.new(:a) do def m20; end end }\nconstants.map(&Object.method(:const_get))\n",
+    m21: "F = -> { X ||= Struct.new(:a) do def m21; end end }\nObjectSpace.each_object(Proc) { 1 }\n",
+    m22: "F = -> { X ||= Struct.new(:a) do def m22; end end }\ng = \"public_send\"\n",
+    m23: "F = -> { X ||= Struct.new(:a) do def m23; end end }\ninstance_eval { 1 }\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`

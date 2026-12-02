@@ -266,9 +266,10 @@ inside the value of a constant set with `||=` (`Cell ||= Struct.new(:x) do ... e
 the statements of `unless defined?(Cell)` or `if !defined?(Cell)` (also as a modifier) when those statements
 write the constant `Cell` or open `class Cell` or `module Cell`. The first load set the constant, so the
 mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant and names
-nowhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`) runs only when a test calls the
-lambda, so its methods reload as usual (#615); a file with `const_get`, `send` or `eval` keeps them
-`unplaceable`. Names match by their last part, so `defined?(A::Cell)` matches a write of
+nowhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`) does not run while the file loads,
+so its methods reload as usual (#615); a file that can reach a constant or a method by a computed name
+(`const_get`, `send`, `eval`, `ObjectSpace.each_object`) keeps them `unplaceable`. A call of the lambda
+from another file or from boot code is not seen. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 `else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not

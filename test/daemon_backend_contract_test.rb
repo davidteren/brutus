@@ -618,6 +618,15 @@ class DaemonBackendContractTest < Minitest::Test
     assert results.first.subject.not_reloaded, "the cause is the #529 mark"
   end
 
+  # #615: a `||=` in a lambda the load only stores is not marked, so the
+  # daemon gets the request, as for any placeable mutant.
+  def test_a_def_in_an_or_constant_in_a_stored_lambda_reaches_the_daemon
+    path = File.expand_path("fixtures/lambda_or_builder.rb", __dir__)
+    subject = Mutineer::Project.discover([path], only: "LambdaOrPoint#value").first
+    refute subject.not_reloaded
+    refute subject.unplaceable?("reload")
+  end
+
   # #187: the daemon's map ships the lines that ran at boot, and a survivor on
   # one of them is ran_at_load, as in-process. --fail-fast stops on a survivor
   # only, so it runs on past these.
