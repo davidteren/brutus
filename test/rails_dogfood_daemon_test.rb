@@ -4,6 +4,7 @@ require_relative "test_helper"
 require "mutineer/config"
 require "mutineer/runner"
 require "mutineer/reporter"
+require "mutineer/cli"
 require "json"
 
 # #26/U9 — end-to-end dogfood of the daemon backend on the bundled Rails fixture app
@@ -73,6 +74,34 @@ class RailsDogfoodDaemonTest < Minitest::Test
     by_id = ->(aggregate) { aggregate.results.map { |result| [result.id, result.status] }.sort }
     assert_equal by_id.(serial), by_id.(parallel), "each mutant id has its --jobs 1 status (AE6)"
     assert_equal 0, parallel.errored_count
+    refute_match(/Mutineer runs one worker/, err)
+    slots.each { |path| assert File.exist?(path), "#{File.basename(path)} must exist" }
+  ensure
+    ENV.delete("MUTINEER_SECOND_DB")
+  end
+
+  # 20-D2 KTD6: the default daemon counts databases as a written --daemon
+  # does. Two SQLite files are both copied (#332), so the default daemon runs
+  # parallel workers and never takes the in-process fallback. A database no
+  # worker copies gives one daemon worker on both paths (worker_count_for).
+  def test_default_daemon_with_several_databases_stays_on_the_daemon
+    ENV["MUTINEER_SECOND_DB"] = "1"
+    slots = %w[test-1 extra-1].map { |name| File.join(APP, "storage", "#{name}.sqlite3") }
+    slots.each { |path| File.delete(path) if File.exist?(path) }
+    config = Mutineer::Config.resolve({
+      sources: [File.join(APP, "app/models/order.rb")], tests: [File.join(APP, "test/models/order_test.rb")],
+      project_root: APP, rails: true, jobs: 2
+    }, {})
+    assert config.daemon_by_default?
+
+    aggregate = nil
+    _out, err = capture_subprocess_io { aggregate, = Mutineer::CLI.collect_run(config) }
+
+    assert_equal 100.0, aggregate.mutation_score
+    assert config.daemon
+    assert_equal "reload", config.strategy
+    assert_equal 2, config.jobs
+    refute_includes err, "in-process fallback"
     refute_match(/Mutineer runs one worker/, err)
     slots.each { |path| assert File.exist?(path), "#{File.basename(path)} must exist" }
   ensure

@@ -104,11 +104,20 @@ module Mutineer
     # fewer test files than pairing found, from {Runner.execute} or
     # {DaemonBackend.execute}. Only the JSON report records it
     # (`summary.tests_narrowed`). Left out, it is false.
+    # `backend` ("daemon", "in_process" or "test_command") and `strategy`
+    # ("reload" or "redefine") name the path that made the verdicts (2.0): the
+    # same command can run on the daemon or take the in-process fallback, and
+    # the two strategies differ for some mutants. The JSON report writes
+    # `summary.backend` and `summary.strategy`, and the human and HTML reports
+    # print a `Backend:` row. Left out, JSON has null and no row prints.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
                baseline: nil, scoped: false, unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
-               callback_growth: nil, verbose: false, tests_narrowed: false)
+               callback_growth: nil, verbose: false, tests_narrowed: false,
+               backend: nil, strategy: nil)
       @copies = copies || {}
+      @backend = backend
+      @strategy = strategy
       @tests_narrowed = tests_narrowed
       @timing = timing
       @callback_growth = callback_growth
@@ -332,6 +341,11 @@ module Mutineer
           scoped: scoped,
           # Additive (1.12, #552): true when since_paired_tests cut the test list.
           tests_narrowed: @tests_narrowed == true,
+          # Additive (2.0): the path that made the verdicts, "daemon",
+          # "in_process" or "test_command", and its strategy. null when the
+          # caller did not say.
+          backend: @backend,
+          strategy: @strategy,
           # Additive (1.4, #126): ids hash the project-relative file path. A
           # baseline without this key stores old-format ids; Baseline.load
           # refuses it (2.0).
@@ -518,8 +532,9 @@ module Mutineer
         counts["no_mutants"] = unmutated
         counts["methods"] = subjects
       end
-      spans = counts.map { |k, v| "<span><strong>#{v}</strong> #{esc(k)}</span>" }.join("\n  ")
-      "<div class=\"counts\">\n  #{spans}\n</div>"
+      spans = counts.map { |k, v| "<span><strong>#{v}</strong> #{esc(k)}</span>" }
+      spans << "<span>Backend: <strong>#{esc(backend_text)}</strong></span>" if backend_text
+      "<div class=\"counts\">\n  #{spans.join("\n  ")}\n</div>"
     end
 
     # The per-source breakdown table.
@@ -1362,7 +1377,19 @@ module Mutineer
       # Repeats that were not run (#374). The ids are on `copies` in the JSON.
       out.puts format("Dropped:      %-6d  (repeats of a kept mutant; see --format json)", dropped_count)
       out.puts unpaired_line(scoped)
+      out.puts format("Backend:      %s", backend_text) if backend_text
       out.puts time_line if @timing
+    end
+
+    # The path that made the verdicts, for the human and HTML rows: for
+    # example `daemon (reload)`. nil when the caller named neither.
+    #
+    # @api private
+    # @return [String, nil]
+    def backend_text
+      return if @backend.nil? && @strategy.nil?
+
+      [@backend, @strategy && "(#{@strategy})"].compact.join(" ")
     end
 
     # The human `Time:` line (#495): total seconds, then each phase, `n/a` for

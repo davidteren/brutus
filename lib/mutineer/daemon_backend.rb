@@ -171,7 +171,10 @@ module Mutineer
 
     # Boot the first daemon, copy worker databases, then read the coverage map
     # from that same process. A boot failure still falls back to the full test
-    # set. A provisioning failure does not: it stops the run.
+    # set. A provisioning failure does not: it stops the run, before coverage,
+    # with the class the daemon's reply kind gives (DaemonClient#provision):
+    # WorkerDatabaseRefused (the CLI's in-process fallback may catch it),
+    # RunLockHeld, or DaemonBootError.
     #
     # @param config [Mutineer::Config]
     # @param abs_tests [Array<String>]
@@ -202,8 +205,10 @@ module Mutineer
 
       begin
         # Raises ConfigError when shared_databases lists the primary database.
-        worker_count = worker_count_for(client.databases, config.shared_databases, worker_count)
-        # Raises DaemonBootError. Callers must not score mutants after this.
+        worker_count = worker_count_for(client.databases, config.shared_databases, worker_count,
+                                        by_default: config.daemon_by_default?)
+        # Raises WorkerDatabaseRefused, RunLockHeld or DaemonBootError.
+        # Callers must not score mutants after this.
         client.provision(worker_count)
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -234,10 +239,22 @@ module Mutineer
     #   has no worker-DB adapter.
     # @param shared [Array<String>] the `shared_databases` config names.
     # @param worker_count [Integer] the workers requested.
+    # @param by_default [Boolean] the daemon is the `--rails` default, not a
+    #   written `--daemon`. With no worker-DB adapter it then runs one worker.
     # @return [Integer] the workers to start.
     # @raise [Mutineer::ConfigError] when `shared` lists the primary database.
-    def self.worker_count_for(databases, shared, worker_count)
-      return worker_count if databases.nil?
+    def self.worker_count_for(databases, shared, worker_count, by_default: false)
+      if databases.nil?
+        return worker_count unless by_default && worker_count > 1
+
+        # A default must not share one data store between workers. A written
+        # --daemon keeps N workers, as in 1.x. shortcut: that case has no
+        # isolation and no warning, #640.
+        warn "[mutineer] this app has no ActiveRecord database, so Mutineer cannot give each worker its own data. " \
+             "Mutineer runs one worker. Pass --daemon to run more workers only if the tests share no data store: " \
+             "Mutineer does not isolate one."
+        return 1
+      end
 
       primary = databases["primary"]
       if shared.include?(primary)

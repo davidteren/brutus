@@ -95,6 +95,13 @@ module Mutineer
 
     attr_reader :score
 
+    # The strategy (`reload` or `redefine`) of the run that recorded this
+    # baseline, from `summary.strategy` (2.0). nil for a report without the
+    # key, so for each 1.x baseline.
+    #
+    # @return [String, nil]
+    attr_reader :strategy
+
     # Builds a baseline from a JSON document.
     #
     # The baseline retains the survivor document, score, and scope marker from
@@ -112,6 +119,8 @@ module Mutineer
       # Strict literal true only: a malformed value (say the STRING "false" in a
       # hand-edited baseline) must not silently disable the score-drop gate.
       @scoped = doc.dig("summary", "scoped") == true
+      strategy = doc.dig("summary", "strategy")
+      @strategy = strategy.is_a?(String) ? strategy : nil
     end
 
     # Diff a current AggregateResult against this baseline by survivor id.

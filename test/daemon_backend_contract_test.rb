@@ -351,6 +351,52 @@ class DaemonBackendContractTest < Minitest::Test
                              "Mutineer runs one worker.").size
   end
 
+  # 20-D2: an in-memory database stops at provision, before coverage, for a
+  # default config and a written --daemon alike. The class the client raises
+  # (WorkerDatabaseRefused) reaches the CLI, which alone picks the in-process
+  # fallback or exit 3 (CLI.collect_run).
+  def test_an_in_memory_database_stops_the_daemon_before_coverage
+    detail = 'NotImplementedError: worker-DB isolation needs a file or named database (got ":memory:").'
+    [{}, { daemon: true }].each do |extra|
+      client = Object.new
+      client.instance_variable_set(:@covered, false)
+      def client.start = self
+      def client.quit = nil
+      def client.databases = { "names" => %w[primary], "primary" => "primary" }
+      def client.covered = @covered
+      client.define_singleton_method(:provision) { |_slots| raise Mutineer::WorkerDatabaseRefused, detail }
+      def client.coverage
+        @covered = true
+        { "map" => {}, "failed_test_files" => [] }
+      end
+      config = Mutineer::Config.resolve({ rails: true, tests: ["test/order_test.rb"], jobs: 2 }.merge(extra), {})
+      assert_equal extra.empty?, config.daemon_by_default?
+
+      error = assert_raises(Mutineer::WorkerDatabaseRefused) do
+        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+          Mutineer::DaemonBackend.send(:prepare_run, config, [], 2)
+        end
+      end
+      assert_equal detail, error.message
+      refute client.covered, "coverage must not run after a refusal (#{extra.inspect})"
+    end
+  end
+
+  # R12: with no worker-DB adapter, Mutineer cannot isolate the workers'
+  # data, so the default daemon runs one worker and says why. A written
+  # --daemon keeps the count, as in 1.x (#640).
+  def test_default_daemon_with_no_worker_database_adapter_runs_one_worker
+    counts = nil
+    _out, err = capture_io do
+      counts = [true, false].map { |by_default| Mutineer::DaemonBackend.send(:worker_count_for, nil, [], 4, by_default: by_default) }
+    end
+    assert_equal [1, 4], counts
+    assert_equal 1, err.scan("this app has no ActiveRecord database, so Mutineer cannot give each worker its own data. " \
+                             "Mutineer runs one worker.").size
+    _out, err = capture_io { Mutineer::DaemonBackend.send(:worker_count_for, nil, [], 1, by_default: true) }
+    assert_empty err
+  end
+
   # A failed lookup must not lift the guard: an uncounted database could be
   # shared without anyone listing it.
   def test_a_failed_database_lookup_keeps_one_worker

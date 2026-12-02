@@ -118,6 +118,96 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "mutineer: shared_databases lists primary"
   end
 
+  # --- 20-D2: the in-process fallback (CLI.collect_run) ---
+
+  # A Runner.execute stand-in that raises `error` on its first call and
+  # records the path of each call.
+  def runner_raising_once(error, calls)
+    lambda do |config|
+      calls << [config.daemon, config.jobs, config.strategy, config.daemon_by_default?]
+      raise error if calls.size == 1
+
+      [Mutineer::AggregateResult.new([]), {}, {}]
+    end
+  end
+
+  def default_daemon_config(extra = {})
+    Mutineer::Config.resolve({ rails: true, tests: ["test/order_test.rb"], jobs: 4 }.merge(extra), {})
+  end
+
+  def test_collect_run_runs_one_more_time_in_process
+    refusal = Mutineer::WorkerDatabaseRefused.new("NotImplementedError: worker-DB isolation needs a file or named database")
+    calls = []
+    config = default_daemon_config
+    _out, err = capture_io do
+      Mutineer::Runner.stub(:execute, runner_raising_once(refusal, calls)) { Mutineer::CLI.collect_run(config) }
+    end
+    assert_equal [[true, 4, "reload", true], [false, 1, "redefine", false]], calls
+    assert_equal 1, err.scan("This run uses the in-process fallback: one worker, in this process.").size
+    assert_includes err, "worker-DB isolation needs a file or named database"
+
+    calls = []
+    written = default_daemon_config(daemon: true)
+    Mutineer::Runner.stub(:execute, runner_raising_once(refusal, calls)) do
+      assert_raises(Mutineer::WorkerDatabaseRefused) { Mutineer::CLI.collect_run(written) }
+    end
+    assert_equal 1, calls.size
+  end
+
+  # KTD5: the fallback takes no lock, so a held lock must stop the run. Any
+  # other daemon error is not a refusal either.
+  def test_collect_run_does_not_fall_back_for_a_lock_or_an_unexpected_error
+    [Mutineer::RunLockHeld.new("another Mutineer run is using db"), Mutineer::DaemonBootError.new("boom")].each do |error|
+      calls = []
+      config = default_daemon_config
+      Mutineer::Runner.stub(:execute, runner_raising_once(error, calls)) do
+        assert_raises(error.class) { Mutineer::CLI.collect_run(config) }
+      end
+      assert_equal 1, calls.size, error.class.to_s
+      assert config.daemon, error.class.to_s
+    end
+  end
+
+  # R13: an exit 3 of a default-daemon run names --no-daemon, except for a
+  # held lock, whose message already says another run uses the database.
+  def test_a_default_daemon_boot_failure_names_no_daemon
+    hint = "the daemon is the default for a Minitest --rails run. Pass --no-daemon (or daemon: false) to run in-process."
+    cases = [
+      [default_daemon_config, Mutineer::DaemonBootError.new("daemon failed to boot"), true],
+      [default_daemon_config, Mutineer::RunLockHeld.new("another Mutineer run is using db"), false],
+      [default_daemon_config(daemon: true), Mutineer::DaemonBootError.new("daemon failed to boot"), false]
+    ]
+    cases.each do |config, error, named|
+      config.sources = ["app/models/order.rb"]
+      err = nil
+      Mutineer::CLI.stub(:validate!, nil) do
+        Mutineer::CLI.stub(:execute, ->(_config) { raise error }) do
+          _out, err = capture_io do
+            status = assert_raises(SystemExit) { Mutineer::CLI.run(config) }
+            assert_equal 3, status.status
+          end
+        end
+      end
+      assert_equal named, err.include?(hint), "#{error.class} #{config.daemon_by_default?}: #{err}"
+      assert_includes err, error.message
+    end
+  end
+
+  # R17: a baseline from the other strategy can show a survivor that the
+  # path made. A baseline with no recorded strategy (1.x) prints nothing.
+  def test_a_baseline_from_another_strategy_warns
+    config = default_daemon_config
+    text = "the baseline was recorded with redefine and this run uses reload"
+    { "redefine" => true, "reload" => false, nil => false }.each do |stored, warns|
+      summary = { "id_format" => 2 }
+      summary["strategy"] = stored if stored
+      baseline = Mutineer::Baseline.new("summary" => summary)
+      assert_equal stored, baseline.strategy
+      _out, err = capture_io { Mutineer::CLI.warn_baseline_strategy(baseline, config) }
+      assert_equal warns, err.include?(text), stored.inspect
+    end
+  end
+
   # #380: a spec directory is expanded before the daemon check, so the RSpec
   # rejection fires. The check exits before a daemon starts.
   def test_daemon_rejects_a_spec_directory_before_startup

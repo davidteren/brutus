@@ -8,6 +8,7 @@ require "mutineer/runner"
 require "mutineer/cli"
 require "open3"
 require "tmpdir"
+require "json"
 
 # Postgres worker databases. Skipped unless DB=postgres. The CI job sets that
 # and provides Postgres 16. These tests use the fixture app's pg client.
@@ -138,6 +139,7 @@ class DaemonPostgresTest < Minitest::Test
       require "pg"
       conn = PG.connect(#{pg_connect_literal("dbname: #{BASE.inspect}")})
       if conn.exec("SELECT 1 FROM pg_roles WHERE rolname = 'mutineer_no_createdb'").ntuples.positive?
+        conn.exec("REASSIGN OWNED BY mutineer_no_createdb TO CURRENT_USER")
         conn.exec("DROP OWNED BY mutineer_no_createdb CASCADE")
         conn.exec("DROP ROLE mutineer_no_createdb")
       end
@@ -165,6 +167,62 @@ class DaemonPostgresTest < Minitest::Test
       require "pg"
       conn = PG.connect(#{pg_connect_literal("dbname: #{BASE.inspect}")})
       if conn.exec("SELECT 1 FROM pg_roles WHERE rolname = 'mutineer_no_createdb'").ntuples.positive?
+        conn.exec("REASSIGN OWNED BY mutineer_no_createdb TO CURRENT_USER")
+        conn.exec("DROP OWNED BY mutineer_no_createdb CASCADE")
+        conn.exec("DROP ROLE mutineer_no_createdb")
+      end
+    RUBY
+  end
+
+  # 20-D2 (thread T19 of #245): the same role with the default daemon. The
+  # real PostgreSQL permission error has kind "refused", so the run takes
+  # the in-process fallback and scores. The fixture's test_helper loads the
+  # schema with `force: true`, so the role must own the tables for the
+  # in-process run. The tables go back to the current user afterwards, before
+  # DROP OWNED, which would drop them.
+  def test_a_role_without_createdb_uses_the_in_process_fallback_when_the_daemon_is_the_default
+    out, status = fixture_ruby(<<~RUBY)
+      require "pg"
+      conn = PG.connect(#{pg_connect_literal("dbname: #{BASE.inspect}")})
+      if conn.exec("SELECT 1 FROM pg_roles WHERE rolname = 'mutineer_no_createdb'").ntuples.positive?
+        conn.exec("REASSIGN OWNED BY mutineer_no_createdb TO CURRENT_USER")
+        conn.exec("DROP OWNED BY mutineer_no_createdb CASCADE")
+        conn.exec("DROP ROLE mutineer_no_createdb")
+      end
+      conn.exec("CREATE ROLE mutineer_no_createdb LOGIN NOSUPERUSER NOCREATEDB PASSWORD 'mutineer_no_createdb'")
+      conn.exec("GRANT CONNECT ON DATABASE postgres TO mutineer_no_createdb")
+      conn.exec("GRANT CONNECT ON DATABASE #{BASE} TO mutineer_no_createdb")
+      conn.exec("GRANT USAGE, CREATE ON SCHEMA public TO mutineer_no_createdb")
+      conn.exec("DROP TABLE IF EXISTS seeded_rows")
+      #{(0..7).map { |slot| Mutineer::RailsWorkerDb.postgres_worker_database(BASE, slot) }.inspect}.each do |name|
+        quoted = '"' + name.gsub('"', '""') + '"'
+        conn.exec("DROP DATABASE IF EXISTS " + quoted)
+      end
+      # A table's own sequences follow it.
+      conn.exec("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").each do |row|
+        quoted = '"' + row["tablename"].gsub('"', '""') + '"'
+        conn.exec("ALTER TABLE public." + quoted + " OWNER TO mutineer_no_createdb")
+      end
+    RUBY
+    assert status.success?, out
+
+    Dir.mktmpdir do |dir|
+      report = File.join(dir, "report.json")
+      out, status = run_resolved_cli(4, report, env: { "PGUSER" => "mutineer_no_createdb",
+                                                       "PGPASSWORD" => "mutineer_no_createdb" })
+      assert_equal 0, status.exitstatus, out
+      fallback = out.lines.grep(/This run uses the in-process fallback/)
+      assert_equal 1, fallback.size, out
+      assert_match(/permission denied/i, fallback.first)
+      summary = JSON.parse(File.read(report)).fetch("summary")
+      assert_equal %w[in_process redefine], summary.values_at("backend", "strategy")
+    end
+  ensure
+    fixture_ruby(<<~RUBY)
+      require "pg"
+      conn = PG.connect(#{pg_connect_literal("dbname: #{BASE.inspect}")})
+      if conn.exec("SELECT 1 FROM pg_roles WHERE rolname = 'mutineer_no_createdb'").ntuples.positive?
+        conn.exec("REASSIGN OWNED BY mutineer_no_createdb TO CURRENT_USER")
         conn.exec("DROP OWNED BY mutineer_no_createdb CASCADE")
         conn.exec("DROP ROLE mutineer_no_createdb")
       end
@@ -369,6 +427,21 @@ class DaemonPostgresTest < Minitest::Test
     Process.wait(pid)
   rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
     nil
+  end
+
+  # The CLI with a config resolved as the command line does with no daemon
+  # value, so the daemon is the --rails default. Writes a JSON report.
+  def run_resolved_cli(jobs, report, env: {})
+    script = <<~RUBY
+      require "mutineer"
+      config = Mutineer::Config.resolve({
+        sources: [#{ORDER.inspect}], tests: [#{TEST_FILE.inspect}], project_root: #{APP.inspect},
+        rails: true, jobs: #{jobs}, format: "json", output: #{report.inspect}
+      }, {})
+      abort "the daemon is not the default" unless config.daemon_by_default?
+      Mutineer::CLI.run(config)
+    RUBY
+    Open3.capture2e(fixture_run_env(env), "bundle", "exec", "ruby", "-Ilib", "-e", script, chdir: ROOT)
   end
 
   def run_cli(jobs, env: {}, boot: "config/environment", require_paths: [])

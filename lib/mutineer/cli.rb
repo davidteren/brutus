@@ -539,6 +539,11 @@ module Mutineer
       # it. A deliberate stop deserves a message, not a raw backtrace.
       # Exit 3: the run is not trustworthy.
       warn "mutineer: #{Redaction.text(e.message)}"
+      # A held lock already says another run uses the database: no hint.
+      if config.daemon_by_default? && !e.is_a?(Mutineer::RunLockHeld)
+        warn "mutineer: the daemon is the default for a Minitest --rails run. " \
+             "Pass --no-daemon (or daemon: false) to run in-process."
+      end
       exit 3
     rescue Mutineer::ProjectLoadError => e
       # A boot file, source or --require file failed to load. The message is
@@ -1156,6 +1161,43 @@ module Mutineer
       exit 2
     end
 
+    # Runs the mutants. When the default daemon could not set up worker
+    # databases because RailsWorkerDb refused (WorkerDatabaseRefused), the run
+    # takes the in-process fallback: one worker, in this process, and the app
+    # boots a second time. A written `--daemon` raises the error again (exit
+    # 3). A held lock (RunLockHeld) and any other daemon error never fall
+    # back: an in-process run takes no lock.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [Array] aggregate, source map, and run extras.
+    # @raise [Mutineer::DaemonBootError] when the daemon cannot run, except a
+    #   refusal under the default daemon.
+    def self.collect_run(config)
+      Runner.execute(config)
+    rescue WorkerDatabaseRefused => e
+      raise unless config.daemon_by_default?
+
+      warn "[mutineer] the daemon could not set up worker databases (#{Redaction.text(e.message)}). " \
+           "This run uses the in-process fallback: one worker, in this process. " \
+           "Pass --no-daemon to choose that path, or --daemon to stop the run on this failure."
+      config.use_in_process!
+      Runner.execute(config)
+    end
+
+    # The path that made the verdicts, for the report: "test_command",
+    # "daemon" or "in_process".
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration, after {collect_run}.
+    # @return [String]
+    def self.backend_name(config)
+      if config.test_command then "test_command"
+      elsif config.daemon then "daemon"
+      else "in_process"
+      end
+    end
+
     # Executes the run command.
     #
     # @param config [Mutineer::Config] run configuration.
@@ -1171,7 +1213,7 @@ module Mutineer
       unpaired, failures, unpaired_ids = JobPlan.unpaired_counts(config, operator_classes)
       warn_unpaired_count_failures(failures)
 
-      aggregate, source_map, extras = Runner.execute(config)
+      aggregate, source_map, extras = collect_run(config)
       # Pairing drops unpaired sources before collect_jobs. Their ids still
       # count, so a real run agrees with a dry run of the same files.
       # Matched before --since narrows the jobs, so an entry for a mutant
@@ -1191,12 +1233,14 @@ module Mutineer
       # scoped: its score covers a different denominator than a full-run baseline,
       # so only the new-survivor half of the gate applies (see Baseline#diff).
       delta = if config.baseline
-                Baseline.load(config.baseline).diff(aggregate, epsilon: config.baseline_epsilon,
-                                                               scoped: !config.since.nil?,
-                                                               partial: config.fail_fast || !config.only.nil?,
-                                                               sources: config.sources,
-                                                               operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
-                                                               project_root: config.project_root)
+                baseline = Baseline.load(config.baseline)
+                warn_baseline_strategy(baseline, config)
+                baseline.diff(aggregate, epsilon: config.baseline_epsilon,
+                              scoped: !config.since.nil?,
+                              partial: config.fail_fast || !config.only.nil?,
+                              sources: config.sources,
+                              operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
+                              project_root: config.project_root)
               end
       phases = extras.fetch(:timing, {})
       growth_rows = extras.fetch(:callback_growth, [])
@@ -1211,7 +1255,8 @@ module Mutineer
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
-                      tests_narrowed: extras.fetch(:tests_narrowed, false))
+                      tests_narrowed: extras.fetch(:tests_narrowed, false),
+                      backend: backend_name(config), strategy: config.strategy)
       # The empty-run rule counts the mutants of skipped unpaired sources too,
       # so a --since run whose only mutants are there is "nothing changed".
       empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)
@@ -1250,6 +1295,22 @@ module Mutineer
                       end
       empty_exit = aggregate.total.zero? && empty_run_fails?(config, empty_extras, unpaired) ? 3 : 0
       exit [reporter.exit_code(threshold: config.threshold), baseline_exit, empty_exit].max
+    end
+
+    # A baseline recorded on the other strategy can show a survivor that the
+    # path made, not the code (`redefine` and `reload` differ for some
+    # mutants). Say so. The exit code does not change. A baseline with no
+    # recorded strategy (each 1.x report) prints nothing.
+    #
+    # @api private
+    # @param baseline [Mutineer::Baseline]
+    # @param config [Mutineer::Config] run configuration, after {collect_run}.
+    # @return [void]
+    def self.warn_baseline_strategy(baseline, config)
+      return if baseline.strategy.nil? || baseline.strategy == config.strategy
+
+      warn "[mutineer] the baseline was recorded with #{baseline.strategy} and this run uses #{config.strategy}, " \
+           "so a new survivor can come from the path, not from the code."
     end
 
     # Why a run has no mutants. {warn_empty_run}, {empty_run_fails?} and the

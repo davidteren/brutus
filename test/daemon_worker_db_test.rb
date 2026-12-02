@@ -795,6 +795,30 @@ class DaemonWorkerDbTest < Minitest::Test
     stop_holder(holder)
   end
 
+  # KTD5: the in-process fallback takes no lock, so a held lock stops a
+  # default-daemon run too. Its message names neither the fallback nor
+  # --no-daemon: an in-process run beside the other run could change its verdicts.
+  def test_a_held_lock_never_falls_back
+    skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    holder = spawn_holder(<<~RUBY)
+      require "./config/environment"
+      require #{WORKER_DB.inspect}
+      Mutineer::RailsWorkerDb.prepare_worker!
+      $stdout.puts "READY"
+      $stdout.flush
+      sleep 180
+    RUBY
+    out, status = run_cli(2, default: true)
+    assert_equal 3, status.exitstatus, out
+    assert_includes out, "another Mutineer run is using #{SQLITE_BASE}"
+    refute_includes out, "in-process fallback"
+    refute_includes out, "--no-daemon"
+    refute_match(/mutation score/i, out)
+  ensure
+    stop_holder(holder)
+  end
+
   # A mutant fork closes its copy of the lock file. The parent's lock stays.
   def test_the_sqlite_lock_survives_a_fork_child_that_frees_its_copy
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
@@ -1017,16 +1041,19 @@ class DaemonWorkerDbTest < Minitest::Test
   end
 
   # Run the CLI on the fixture and return its combined output and status.
-  def run_cli(jobs, boot: "config/environment", env: {})
+  # `default: true` resolves the config as the command line does with no
+  # daemon value, so the daemon is the --rails default (20-D2).
+  def run_cli(jobs, boot: "config/environment", env: {}, default: false)
+    fields = "sources: [#{ORDER.inspect}], tests: [#{TEST.inspect}], project_root: #{APP.inspect}, " \
+             "boot: #{boot.inspect}, rails: true, jobs: #{jobs}"
+    build = if default
+              "Mutineer::Config.resolve({ #{fields} }, {})"
+            else
+              "Mutineer::Config.new(#{fields}, daemon: true, strategy: \"reload\", framework: \"minitest\")"
+            end
     script = <<~RUBY
       require "mutineer"
-      config = Mutineer::Config.new(
-        sources: [#{ORDER.inspect}],
-        tests: [#{TEST.inspect}],
-        project_root: #{APP.inspect},
-        boot: #{boot.inspect},
-        rails: true, daemon: true, strategy: "reload", framework: "minitest", jobs: #{jobs}
-      )
+      config = #{build}
       Mutineer::CLI.run(config)
     RUBY
     Open3.capture2e(fixture_run_env(env), "bundle", "exec", "ruby", "-Ilib", "-e", script, chdir: ROOT)
