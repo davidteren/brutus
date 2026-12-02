@@ -99,7 +99,8 @@ All notable changes to this project are documented here. The format is based on
   `timeout:` has no effect on the daemon (#639). Some verdicts differ between
   `redefine` and `reload`, so a score can change (#284). The 1.x notice
   "in Mutineer 2.0, --rails uses --daemon by default" is gone. A SQLite
-  primary with no file now stops the daemon before coverage, and the lock
+  primary with no file now stops the daemon before coverage, `reload` needs
+  a writable source directory (a read-only checkout needs `--no-daemon`), and the lock
   stop line names `Mutineer::RailsWorkerDb::RunLocked` instead of
   `RuntimeError`.
 - **Breaking: an untrustworthy run exits 3 (#244).** Exit 1 now means only

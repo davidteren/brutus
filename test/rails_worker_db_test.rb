@@ -611,7 +611,7 @@ class RailsWorkerDbTest < Minitest::Test
     conn = VersionMysql.new("5.7.44")
     error = provision_mysql_against(conn)
     assert_equal "could not provision app_test: MySQL 5.7.44 is not supported. " \
-                 "--daemon needs MySQL 8.0 or later. Pass --no-daemon (or daemon: false) to stay serial.",
+                 "The daemon needs MySQL 8.0 or later. Pass --no-daemon (or daemon: false) to stay serial.",
                  error.message
     assert conn.closed?
     assert(conn.queries.none? { |sql| sql.match?(/GET_LOCK|DROP DATABASE|CREATE DATABASE/) })
@@ -621,7 +621,7 @@ class RailsWorkerDbTest < Minitest::Test
     error = nil
     _out, err = capture_io { error = provision_mysql_against(VersionMysql.new("10.11.6-MariaDB")) }
     assert_equal "another Mutineer run is using app_test", error.message
-    assert_equal 1, err.scan("server version 10.11.6-MariaDB is not tested with --daemon").size
+    assert_equal 1, err.scan("server version 10.11.6-MariaDB is not tested with the daemon").size
   end
 
   def test_provision_mysql_warns_when_the_version_query_fails

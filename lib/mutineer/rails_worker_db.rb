@@ -1936,10 +1936,10 @@ module Mutineer
 
       case support
       when :not_supported
-        "MySQL #{version} is not supported. --daemon needs MySQL 8.0 or later. " \
+        "MySQL #{version} is not supported. The daemon needs MySQL 8.0 or later. " \
           "Pass --no-daemon (or daemon: false) to stay serial."
       when :not_tested
-        warn "[mutineer] server version #{version} is not tested with --daemon. " \
+        warn "[mutineer] server version #{version} is not tested with the daemon. " \
              "The run continues. If a result looks wrong, pass --no-daemon."
         nil
       when :unreadable
@@ -1951,7 +1951,7 @@ module Mutineer
                   "\"#{version}\""
                 end
         warn "[mutineer] could not read the MySQL server version (got #{shown}). " \
-             "The run continues. --daemon is tested on MySQL 8."
+             "The run continues. The daemon is tested on MySQL 8."
         nil
       end
     end
