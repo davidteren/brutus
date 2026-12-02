@@ -1,0 +1,23 @@
+docs/json-schema.md
+  s_327e023c9c0635::t_f092f57840ecab 273-275
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_327e023c9c0635::t_f092f57840ecab 21
+CHANGELOG.md
+  s_327e023c9c0635::t_f092f57840ecab 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fdbe0be84f7eff4dafab17a145d1383a3d36d2e3",
+  "prompts": {},
+  "sessions": {
+    "s_327e023c9c0635": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8ae4e50-23e8-4b31-b47c-564b9b026887",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
