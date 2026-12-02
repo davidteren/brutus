@@ -594,7 +594,7 @@ module Mutineer
       autopair!(config) unless config.dry_run
       # Pairing and --test expansion can change the framework, so the --rails
       # path is decided again, and the jobs warning prints once, for the final path.
-      Config.apply_rails_defaults!(config)
+      Config.apply_rails_defaults!(config) if config.rails_path_derived?
       warn_in_process_rails_jobs(config)
 
       # Daemon validation runs AFTER autopair so auto-inferred *_spec.rb tests
@@ -707,7 +707,7 @@ module Mutineer
       warn_unused_settings(config, config.daemon_by_default? ? "the default daemon" : "--daemon", %i[timeout])
       return if config.strategy == "reload"
 
-      # --rails defaults strategy to redefine; daemon always whole-file loads.
+      # A written --strategy redefine with --daemon: the daemon always whole-file loads.
       warn "[mutineer] --daemon uses --strategy reload " \
            "(redefine is not supported on the daemon path); forcing reload."
       config.strategy = "reload"
@@ -1182,6 +1182,8 @@ module Mutineer
            "This run uses the in-process fallback: one worker, in this process. " \
            "Pass --no-daemon to choose that path, or --daemon to stop the run on this failure."
       config.use_in_process!
+      # The daemon warning said a written timeout had no effect; in-process it does.
+      warn "[mutineer] #{config.origin(:timeout)} applies to this in-process run." if config.explicit?(:timeout)
       Runner.execute(config)
     end
 

@@ -145,6 +145,14 @@ class CliDaemonTest < Minitest::Test
     assert_equal [[true, 4, "reload", true], [false, 1, "redefine", false]], calls
     assert_equal 1, err.scan("This run uses the in-process fallback: one worker, in this process.").size
     assert_includes err, "worker-DB isolation needs a file or named database"
+    refute_includes err, "applies to this in-process run"
+
+    calls = []
+    timed = default_daemon_config(timeout: 30)
+    _out, err = capture_io do
+      Mutineer::Runner.stub(:execute, runner_raising_once(refusal, calls)) { Mutineer::CLI.collect_run(timed) }
+    end
+    assert_includes err, "[mutineer] --timeout applies to this in-process run."
 
     calls = []
     written = default_daemon_config(daemon: true)
@@ -202,7 +210,7 @@ class CliDaemonTest < Minitest::Test
       summary = { "id_format" => 2 }
       summary["strategy"] = stored if stored
       baseline = Mutineer::Baseline.new("summary" => summary)
-      assert_equal stored, baseline.strategy
+      stored ? assert_equal(stored, baseline.strategy) : assert_nil(baseline.strategy)
       _out, err = capture_io { Mutineer::CLI.warn_baseline_strategy(baseline, config) }
       assert_equal warns, err.include?(text), stored.inspect
     end

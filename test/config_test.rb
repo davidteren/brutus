@@ -918,6 +918,22 @@ class ConfigTest < Minitest::Test
     assert_equal "reload", cfg.strategy
   end
 
+  # A config built in code keeps the path it was given: CLI.validate! does
+  # not derive a default daemon for it (a refusal must exit 3, not fall back).
+  def test_validate_keeps_the_path_of_a_programmatic_config
+    [true, false].each do |daemon|
+      cfg = Config.new(rails: true, daemon: daemon, jobs: 2, framework: "minitest", strategy: "reload",
+                       sources: ["app/models/order.rb"], tests: ["test/models/order_test.rb"])
+      refute cfg.rails_path_derived?
+      Mutineer::CLI.stub(:validate_paths!, nil) do
+        capture_io { Mutineer::CLI.validate!(cfg) }
+      end
+      assert_equal daemon, cfg.daemon
+      refute cfg.daemon_by_default?
+      assert_equal 2, cfg.jobs
+    end
+  end
+
   # A config built in code writes no keys, so a daemon set there is not the default.
   def test_a_programmatic_daemon_config_is_not_the_default
     cfg = Config.new(rails: true, daemon: true)
