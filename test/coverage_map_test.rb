@@ -3454,4 +3454,172 @@ class CoverageMapTest < Minitest::Test
 
     assert_equal [paired, extra], map.order_tests(File.join(dir, source), [extra, paired])
   end
+
+  def test_a_def_with_two_owners_is_one_entry
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 4, 2, 20] => 1, [String, :a, 2, 4, 2, 20] => 3 } }
+    assert_equal [0, 4], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 4, 1], [2, 4, 3]] }
+    assert_equal [0, 4], map.send(:lines_with_called_defs, rows)
+  end
+
+  def test_two_defs_on_one_line_are_still_skipped
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0], methods: { [Object, :a, 1, 0, 1, 10] => 1, [Object, :b, 1, 12, 1, 20] => 1 } }
+    assert_equal [0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0], "methods" => [[1, 0, 1], [1, 12, 1]] }
+    assert_equal [0], map.send(:lines_with_called_defs, rows)
+  end
+
+  def test_live_owner_follows_the_name
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], strategy: "full_reload")
+    loaded = $LOADED_FEATURES.dup
+    Object.const_set(:FullReloadLiveProbe, Class.new)
+    live = FullReloadLiveProbe
+    nested = Class.new
+    live.const_set(:Child, nested)
+    gone_parent = Class.new
+    gone_parent.const_set(:Child, Class.new)
+    orphan = gone_parent::Child
+    Object.send(:remove_const, :FullReloadLiveProbe)
+    Object.const_set(:FullReloadLiveProbe, Class.new)
+    replaced = live
+    missing = Class.new
+    Object.const_set(:FullReloadMissingProbe, missing)
+    Object.send(:remove_const, :FullReloadMissingProbe)
+    File.write(path = File.join(Dir.tmpdir, "full_reload_autoload_probe.rb"), "class FullReloadAutoloadProbe; end\n")
+    Object.autoload(:FullReloadAutoloadProbe, path)
+    pending = Class.new
+    pending.define_singleton_method(:name) { "FullReloadAutoloadProbe" }
+    nameless = Class.new
+    rows = {
+      live_now: [FullReloadLiveProbe, true],
+      replaced: [replaced, false],
+      missing: [missing, false],
+      orphan: [orphan, false],
+      pending: [pending, false],
+      singleton_live: [FullReloadLiveProbe.singleton_class, true],
+      singleton_old: [replaced.singleton_class, false],
+      nameless: [nameless, true]
+    }
+    rows.each do |name, (owner, expected)|
+      assert_equal expected, map.send(:live_owner?, owner), name
+    end
+    assert_equal loaded, $LOADED_FEATURES
+  ensure
+    Object.send(:remove_const, :FullReloadLiveProbe) if defined?(FullReloadLiveProbe)
+    if Object.autoload?(:FullReloadAutoloadProbe)
+      Object.send(:remove_const, :FullReloadAutoloadProbe)
+    end
+  end
+
+  def test_another_strategy_counts_every_owner
+    Object.const_set(:FullReloadOldOwner, Class.new)
+    old = FullReloadOldOwner
+    Object.send(:remove_const, :FullReloadOldOwner)
+    Object.const_set(:FullReloadOldOwner, Class.new)
+    data = { lines: [0], methods: { [old, :a, 1, 0, 1, 8] => 4 } }
+    plain = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    full = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], strategy: "full_reload")
+    assert_equal [4], plain.send(:lines_with_called_defs, data)
+    assert_equal [0], full.send(:lines_with_called_defs, data)
+  ensure
+    Object.send(:remove_const, :FullReloadOldOwner) if defined?(FullReloadOldOwner)
+  end
+
+  def test_the_digest_differs_for_full_reload_only
+    args = { source_paths: [], test_paths: [] }
+    plain = Mutineer::CoverageMap.new(**args)
+    reload = Mutineer::CoverageMap.new(**args, strategy: "reload")
+    full = Mutineer::CoverageMap.new(**args, strategy: "full_reload")
+    assert_equal plain.send(:compute_digest), reload.send(:compute_digest)
+    refute_equal plain.send(:compute_digest), full.send(:compute_digest)
+  end
+
+  def test_a_cache_from_before_the_def_entry_rule_rebuilds_once
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_standalone_price(dir)
+      capture_io { standalone_price_map(dir, cache) }
+      path = File.join(cache, "coverage.json")
+      saved = JSON.parse(File.read(path))
+      assert_equal true, saved["def_entry"]
+      saved.delete("def_entry")
+      File.write(path, JSON.generate(saved))
+      rebuilt = nil
+      capture_io { rebuilt = standalone_price_map(dir, cache) }
+      assert rebuilt.phase_a_ran
+      third = nil
+      capture_io { third = standalone_price_map(dir, cache) }
+      refute third.phase_a_ran
+    end
+  end
+
+  def test_the_cache_keeps_the_stale_reach_map
+    Dir.mktmpdir do |dir|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir)
+      map.instance_variable_set(:@digest, "abc")
+      map.instance_variable_set(:@stale_reach, { "test/stale_note_test.rb" => ["app/models/stale_note.rb"] })
+      map.send(:save)
+      saved = JSON.parse(File.read(File.join(dir, "coverage.json")))
+      assert_equal ["app/models/stale_note.rb"], saved["stale_reach"]["test/stale_note_test.rb"]
+      fresh = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir)
+      fresh.send(:apply_cache, saved)
+      assert_equal ["app/models/stale_note.rb"], fresh.stale_reach["test/stale_note_test.rb"]
+    end
+  end
+
+  def test_a_recaptured_test_replaces_its_stale_reach_entry
+    Dir.mktmpdir do |dir|
+      gone = File.join(dir, "gone_test.rb")
+      recap = File.join(dir, "recap_test.rb")
+      kept = File.join(dir, "kept_test.rb")
+      source = File.join(dir, "stale_note.rb")
+      [gone, recap, kept, source].each { |path| File.write(path, "# fixture\n") }
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir,
+                                     strategy: "full_reload")
+      map.instance_variable_set(:@stale_reach, {
+        "gone_test.rb" => ["stale_note.rb"],
+        "kept_test.rb" => ["stale_note.rb"],
+        "recap_test.rb" => ["stale_note.rb"]
+      })
+      map.send(:drop_test, "gone_test.rb")
+      map.send(:record_stale_reach, recap, [])
+      map.send(:record_stale_reach, kept, [source])
+      assert_nil map.stale_reach["gone_test.rb"]
+      assert_nil map.stale_reach["recap_test.rb"]
+      assert_equal ["stale_note.rb"], map.stale_reach["kept_test.rb"]
+    end
+  end
+
+  def test_full_reload_drops_a_source_that_old_code_ran_in
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, "note.rb")
+      test = File.join(dir, "note_test.rb")
+      File.write(source, "class Note; def urgent? = true; end\n")
+      File.write(test, "class NoteTest < Minitest::Test; def test_ok; assert true; end; end\n")
+      Object.const_set(:FullReloadStaleNote, Class.new)
+      old = FullReloadStaleNote
+      Object.send(:remove_const, :FullReloadStaleNote)
+      Object.const_set(:FullReloadStaleNote, Class.new)
+      map = Mutineer::CoverageMap.new(source_paths: [source], test_paths: [test], project_root: dir,
+                                     strategy: "full_reload", cache_dir: dir)
+      calls = 0
+      payload = nil
+      Coverage.stub(:result, lambda { |**|
+        calls += 1
+        if calls == 1
+          {}
+        else
+          { source => { lines: [1], methods: { [old, :urgent?, 1, 0, 1, 10] => 1 } } }
+        end
+      }) do
+        payload = map.send(:fork_capture, test, [source], nil)
+      end
+      assert_equal({}, payload["coverage"])
+      assert_includes payload["stale_sources"], source
+    end
+  ensure
+    Object.send(:remove_const, :FullReloadStaleNote) if defined?(FullReloadStaleNote)
+  end
 end

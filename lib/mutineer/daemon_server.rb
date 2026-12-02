@@ -11,6 +11,7 @@ require_relative "database_urls"
 require_relative "output_filter"
 require_relative "child_cause"
 require_relative "source_bytes"
+require_relative "full_reload"
 
 module Mutineer
   # App-side daemon (persistent worker).
@@ -45,7 +46,9 @@ module Mutineer
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
   #               baseline, which the cache does not count as changed files, #595)
-  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","copied":["primary"],"unrouted":[]}}
+  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","copied":["primary"],"unrouted":[]},
+  #               "unmanaged_sources":[]}
+  #              ("unmanaged_sources" lists real paths the reloading autoloader does not manage, under full_reload; otherwise [])
   #              ("copied" names the configs each worker may copy: every SQLite file database on a SQLite primary with Rails 7.1 or later, else the primary; a name in shared_databases stays on its base file, #332)
   #              ("unrouted" labels each registered pool that a worker cannot point at its own copy, #337)
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
@@ -136,7 +139,8 @@ module Mutineer
         return if boot_line.nil? # client vanished before boot
 
         boot!(JSON.parse(boot_line.strip))
-        output.puts(JSON.generate("ready" => true, "ruby" => RUBY_VERSION, "databases" => databases))
+        output.puts(JSON.generate("ready" => true, "ruby" => RUBY_VERSION, "databases" => databases,
+                                  "unmanaged_sources" => Array(@unmanaged_sources)))
         output.flush
 
         input.each_line do |line|
@@ -244,11 +248,17 @@ module Mutineer
           require_relative "work_tree"
           @work_tree = WorkTree.record(Dir.pwd)
         end
+        @full_reload = cfg["strategy"] == "full_reload"
+        FullReload.enable_reloading! if @full_reload
         require File.expand_path(cfg["boot"]) if cfg["boot"]
         @zeitwerk_trace&.disable
         # The --require files, after the boot as in-process (Runner.execute), so
         # the coverage peek sees what they ran at load.
         Array(cfg["require_paths"]).each { |f| require File.expand_path(f) }
+        if @full_reload
+          FullReload.after_boot!
+          @unmanaged_sources = FullReload.unmanaged(Array(cfg["sources"]).select { |file| File.file?(file) })
+        end
         setup_worker_db(cfg) if cfg["rails"]
       rescue Exception => e # rubocop:disable Lint/RescueException
         # Boot failed (bad boot path, app error). Tell the client and exit so it
@@ -431,6 +441,7 @@ module Mutineer
           extra_load_paths: Array(@cfg["extra_load_paths"]),
           own_paths: Array(@cfg["own_paths"]), work_tree: @work_tree, # #595
           boot_path: @cfg["boot"], require_paths: Array(@cfg["require_paths"]),
+          strategy: @cfg["strategy"],
           framework: @framework, cache_dir: @cfg["cache_dir"] || File.join(root, ".mutineer"),
           capture_timeout: @cfg["capture_timeout"] || CoverageMap::DEFAULT_CAPTURE_TIMEOUT,
           verbose: @cfg["verbose"] == true # the capture warning shows the real error (#517)
@@ -445,7 +456,8 @@ module Mutineer
           # #495: the tool reports this as timing.clean_check_seconds.
           "clean_check_seconds" => cmap.clean_check_seconds,
           "load_lines" => cmap.load_lines.to_a,
-          "load_methods" => cmap.load_methods.to_a }
+          "load_methods" => cmap.load_methods.to_a,
+          "stale_reach" => cmap.stale_reach }
       rescue Exception => e # rubocop:disable Lint/RescueException
         error = describe_error(e)
         @errio.puts("[daemon] coverage build failed: #{error}")
@@ -478,9 +490,14 @@ module Mutineer
       def coverage_after_fork
         worker_db = @worker_db
         schema = @schema_path
+        full = @full_reload
         lambda do
           close_protocol
           worker_db&.after_fork(0, schema, seed: true)
+          if full
+            FullReload.reload!
+            worker_db&.route_again
+          end
         end
       end
 
@@ -527,6 +544,9 @@ module Mutineer
                 raise
               end
               apply_payload(req["payload"])
+              # A class body can call connects_to during the reload. Connect the
+              # first route again so the tests stay on the worker database.
+              @worker_db&.route_again if @full_reload
               # A reload can run the probed expression while the file loads.
               # Drop that write before tests, matching the in-process child (#345).
               # A request with no payload (a test stub) has nothing to clear.
@@ -700,7 +720,11 @@ module Mutineer
           f.binmode
           f.write(SourceBytes.for_file(payload.fetch("code")))
           f.flush
-          ConcernBlocks.load_mutant(payload.fetch("source_file"), f.path, hook_def: hook)
+          if @full_reload
+            FullReload.reload!(payload.fetch("source_file"), f.path)
+          else
+            ConcernBlocks.load_mutant(payload.fetch("source_file"), f.path, hook_def: hook)
+          end
         end
       end
 

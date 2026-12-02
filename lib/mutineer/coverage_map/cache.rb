@@ -54,7 +54,7 @@ module Mutineer
         cached && cached["digest"] == @digest && dependencies_match?(cached) &&
           cached.key?("load_methods") && cached.key?("timings") && well_formed_timings?(cached["timings"]) &&
           parallel_workers_match?(cached) && standalone_load_lines_current?(cached) &&
-          partial_cache?(cached)
+          cached.key?(DEF_ENTRY) && partial_cache?(cached)
       end
 
       # True when `timings` is nil or a Hash of finite, non-negative numbers, so a
@@ -95,6 +95,7 @@ module Mutineer
         @clean_timeouts = {}
         @clean_check_seconds = nil
         @loaded_dependencies = cached["dependencies"] || {}
+        @stale_reach = cached["stale_reach"].is_a?(Hash) ? cached["stale_reach"] : {}
       end
 
       # How to recapture part of `cached`, or nil when the run must capture
@@ -106,7 +107,7 @@ module Mutineer
       # @param cached [Hash, nil] parsed coverage.json.
       # @return [Hash, nil] `"removed"`, `"recapture"`, and `"changed_sources"`.
       def partial_plan(cached)
-        return nil unless cached.is_a?(Hash) && partial_cache?(cached)
+        return nil unless cached.is_a?(Hash) && partial_cache?(cached) && cached.key?(DEF_ENTRY)
         return nil unless cached.key?("load_methods") && cached.key?("timings") && well_formed_timings?(cached["timings"])
         return nil unless parallel_workers_match?(cached) && standalone_load_lines_current?(cached)
         return nil unless cached["run_inputs"] == run_inputs_digest
@@ -200,6 +201,7 @@ module Mutineer
         @map.each_value { |tests| tests.delete(rel) if tests.is_a?(Array) }
         @map.delete_if { |_key, tests| !tests.is_a?(Array) || tests.empty? }
         @timings.delete(rel)
+        @stale_reach.delete(rel)
       end
 
       # Puts every map entry in `@test_paths` order, which is the order a full

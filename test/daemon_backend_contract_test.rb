@@ -23,7 +23,9 @@ class DaemonBackendContractTest < Minitest::Test
   # #495: the daemon's clean check seconds reach the map from its coverage
   # reply. A reply without the key reads as nil, never 0.0.
   def test_coverage_reply_carries_clean_check_seconds
-    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    config = Struct.new(:project_root, :framework) do
+      def full_reload? = false
+    end.new(Dir.pwd, "minitest")
     reply = { "map" => { "a.rb:1" => ["t.rb"] }, "failed_test_files" => [], "clean_check_seconds" => 1.5 }
     map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config)
     assert_in_delta 1.5, map.clean_check_seconds
@@ -35,7 +37,9 @@ class DaemonBackendContractTest < Minitest::Test
   # A reply whose map is empty (no test covers the sources) still ran the
   # clean check, so its seconds reach the timing even though no map returns.
   def test_an_empty_coverage_reply_keeps_its_clean_check_seconds
-    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    config = Struct.new(:project_root, :framework) do
+      def full_reload? = false
+    end.new(Dir.pwd, "minitest")
     reply = { "map" => {}, "failed_test_files" => [], "clean_check_seconds" => 2.5 }
     timing = {}
     map = nil
@@ -945,6 +949,7 @@ class DaemonBackendContractTest < Minitest::Test
     def cmap.clean_check_seconds = 0.5
     def cmap.load_lines = []
     def cmap.load_methods = []
+    def cmap.stale_reach = {}
     reply = Coverage.stub(:running?, false) do
       Mutineer::CoverageMap.stub(:new, ->(**) { cmap }) { server.send(:build_coverage_map) }
     end
@@ -1749,7 +1754,7 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
-  private
+  public
 
   # @return [Integer] DaemonBackend.worker_count_for, a private helper.
   def worker_count_for(databases, shared, workers)
@@ -1768,6 +1773,162 @@ class DaemonBackendContractTest < Minitest::Test
       sleep @quit_delay
       @quits << @name
     end
+    client
+  end
+
+  def test_a_full_reload_payload_is_the_mutated_file_with_no_hook_def
+    with_jobs do |jobs, config, source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      subject = jobs.first[0]
+      hooked = Mutineer::Subject.new(file: subject.file, namespace: subject.namespace, name: subject.name,
+                                     singleton: subject.singleton, def_node: subject.def_node,
+                                     hook_block: true, reload_hook_call: Object.new)
+      sent = []
+      client = payload_client(sent)
+      Mutineer::DaemonBackend.send(:job_result, [hooked, jobs.first[1], "id"], 0, client, 0, config, nil, [],
+                                   source_map)
+      code = sent.first["code"]
+      refute_includes code, "store_hook_def"
+      refute_includes code, "ReloadGuards"
+      refute sent.first.key?("hook_def")
+    end
+  end
+
+  def test_full_reload_sends_a_def_that_reload_cannot_place
+    with_jobs do |jobs, config, source_map|
+      subject = jobs.first[0]
+      blocked = Mutineer::Subject.new(file: subject.file, namespace: subject.namespace, name: subject.name,
+                                      singleton: subject.singleton, def_node: subject.def_node,
+                                      in_superclass_block: true)
+      job = [blocked, jobs.first[1], "id"]
+      config.strategy = "reload"
+      refused = Object.new
+      def refused.request(**) = raise("reload must not send an unplaceable def")
+      result = Mutineer::DaemonBackend.send(:job_result, job, 0, refused, 0, config, nil, [], source_map)
+      assert_predicate result, :unplaceable?
+
+      config.strategy = "full_reload"
+      config.daemon = true
+      sent = []
+      result = Mutineer::DaemonBackend.send(:job_result, job, 0, payload_client(sent), 0, config, nil, [], source_map)
+      assert_predicate result, :killed?
+      assert_equal 1, sent.size
+    end
+  end
+
+  def test_full_reload_keeps_the_reach_probe
+    with_jobs do |jobs, config, source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root)
+      def map.tests_for(*) = []
+      sent = []
+      Mutineer::JobPlan.stub(:coverage_selection, [:maybe, ["test/order_test.rb"]]) do
+        Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, payload_client(sent), 0, config, map, [], source_map)
+      end
+      assert sent.first["reach_path"]
+      assert sent.first["reach_key"]
+    end
+  end
+
+  def test_an_unmanaged_source_is_unplaceable_without_a_request
+    with_jobs do |jobs, config, source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      real = File.realpath(jobs.first[0].file)
+      client = Object.new
+      def client.request(**) = raise("an unmanaged source must not run")
+      client.define_singleton_method(:unmanaged_sources) { [real] }
+      result = Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, client, 0, config, nil, [], source_map)
+      assert_predicate result, :unplaceable?
+    end
+  end
+
+  def test_unmanaged_sources_warn_once_with_a_count
+    with_jobs do |_jobs, config, _source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      reply = { "map" => { "a.rb:1" => ["t.rb"] }, "failed_test_files" => [] }
+      one = Object.new
+      one.define_singleton_method(:coverage) { reply }
+      one.define_singleton_method(:unmanaged_sources) { ["/app/lib/fixture_rounding.rb"] }
+      _out, err = capture_io do
+        Mutineer::DaemonBackend.send(:coverage_map_from_client, one, config)
+      end
+      assert_equal 1, err.scan("not managed by the Rails autoloader").size
+      assert_includes err, "1 source is not managed"
+      assert_includes err, "fixture_rounding.rb"
+      assert_includes err, "each daemon boots with class reloading on"
+
+      four = Object.new
+      four.define_singleton_method(:coverage) { reply }
+      four.define_singleton_method(:unmanaged_sources) { %w[/a.rb /b.rb /c.rb /d.rb] }
+      _out, err = capture_io do
+        Mutineer::DaemonBackend.send(:coverage_map_from_client, four, config)
+      end
+      assert_includes err, "4 sources are not managed"
+      assert_includes err, "and 1 more"
+      refute_includes err, "/d.rb"
+    end
+  end
+
+  def test_a_full_reload_run_keeps_an_empty_daemon_map_as_a_real_map
+    with_jobs do |jobs, config, source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      reply = { "map" => {}, "failed_test_files" => [], "clean_check_seconds" => 1.0 }
+      client = Object.new
+      client.define_singleton_method(:coverage) { reply }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      map = nil
+      _out, err = capture_io do
+        map = Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config)
+      end
+      refute_nil map
+      refute_predicate map, :fallback?
+      assert_includes err, "no test ran a line of the sources after the reload"
+      never = Object.new
+      def never.request(**) = raise("no covering test must not run")
+      def never.unmanaged_sources = []
+      result = Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, never, 0, config, map, [], source_map)
+      assert_predicate result, :no_coverage?
+    end
+  end
+
+  def test_stale_reach_warns_once_with_counts
+    with_jobs do |_jobs, config, _source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      reply = {
+        "map" => { "a.rb:1" => ["t.rb"] }, "failed_test_files" => [],
+        "stale_reach" => { "test/models/stale_note_test.rb" => ["app/models/stale_note.rb"],
+                           "test/models/stale_mixed_test.rb" => ["app/models/stale_note.rb"] }
+      }
+      client = Object.new
+      client.define_singleton_method(:coverage) { reply }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      _out, err = capture_io { Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config) }
+      assert_equal 1, err.scan("class from before the reload").size
+      assert_includes err, "2 test files ran code of 1 source"
+      assert_includes err, "app/models/stale_note.rb"
+    end
+  end
+
+  def test_boot_config_carries_the_strategy
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, strategy: "full_reload",
+                                  framework: "minitest", rails: true)
+    assert_equal "full_reload", Mutineer::DaemonBackend.boot_config(config, [])[:strategy]
+  end
+
+  def payload_client(sent)
+    client = Object.new
+    client.define_singleton_method(:request) do |payload:, **|
+      sent << payload
+      "killed"
+    end
+    client.define_singleton_method(:last_cause) { nil }
+    client.define_singleton_method(:unmanaged_sources) { [] }
     client
   end
 

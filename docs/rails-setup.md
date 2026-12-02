@@ -33,7 +33,7 @@ RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --test 'test
 | `--boot FILE` | Boots another entry point. |
 | Tests | A real run in boot mode requires a conventionally found test, a matching `tests:` map entry, or `--test`. A dry run needs no `--test`, with or without `--rails` or `--boot`, and its human listing counts mutants in sources with no paired test (`--format json` omits that count). Mutants run only tests covering their line. |
 | Coverage | Captured in a fork of the booted app, then cached. |
-| Default strategy | `reload` for a Minitest run, which uses the daemon. `redefine` for an in-process run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`), unless `--strategy` is written. |
+| Default strategy | `reload` for a Minitest run, which uses the daemon. `redefine` for an in-process run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`), unless `--strategy` is written. `full_reload` is opt-in and needs the daemon. |
 | `redefine` | Reloads the mutated method and each directly enclosing method, not the whole file. |
 | Methods nested in blocks | A method inside a block such as `define_method` can falsely survive. Use `--strategy reload`. |
 
@@ -68,7 +68,7 @@ Examples include constant-building calls, `to_prepare` initializers, and source 
 | A `ran_at_load` mutant survived its tests first | The JSON report marks it `tested: true` and counts it in `summary.ran_at_load_tested`. It can be a missing test or a kill that this run cannot see. Check it before you write a test: run its method with `--only Class#method` and a `--test-command` that boots the app, such as `--test-command "bundle exec rails test %{files}"`. `--test-command` refuses a boot file (`--rails`, `--boot`, or a `rails:` or `boot:` key in `.mutineer.yml`), because the test command boots the app itself. It also refuses `--strategy redefine`. Leave those out of that run. |
 | A mutant is killed | The kill counts. |
 | Strategy is `reload` | Repeats the mutated file's class body, but not initializers or other files. Survivors on these lines remain untrusted. |
-| A class runs a callback twice after a reload | Reload keeps both copies of a callback when it cannot tell which old copy a new one repeats, for example the same `before_save(&:stamp)` in a concern and in the class body. The run then prints one warning that starts with `[mutineer] after a reload,` and gives the number of classes, then one line for each class and file. A test that counts callback runs or errors can kill mutants of that file falsely. The warning changes no score and no exit code. `--format json` lists the same classes in `summary.callback_growth`. To check those kills, run the file with `--no-daemon --strategy redefine` or with `--test-command`. |
+| A class runs a callback twice after a reload | Reload keeps both copies of a callback when it cannot tell which old copy a new one repeats, for example the same `before_save(&:stamp)` in a concern and in the class body. The run then prints one warning that starts with `[mutineer] after a reload,` and gives the number of classes, then one line for each class and file. A test that counts callback runs or errors can kill mutants of that file falsely. The warning changes no score and no exit code. `--format json` lists the same classes in `summary.callback_growth`. To check those kills, run the file with `--no-daemon --strategy redefine`, with `--test-command`, or with `--strategy full_reload` (see Full reload below). `callback_growth` is `[]` under `full_reload`. |
 | A verdict is needed | Use `--test-command` to boot a fresh process per mutant. |
 | The caller loaded before the mutant | `reload` updates the macro method and does not run the class that already called it. Those mutants stay `ran_at_load`. Re-running that class body is [#389](https://github.com/davidteren/mutineer/issues/389). |
 | The macro and the class that calls it are both sources | An in-process `--rails` run with the default `redefine` strategy loads the class of each method in the sources before the mutants, also with eager load off and with `--only` (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596)). A class that defines no method still loads after the mutant. The class then keeps the blocks that the macro stored. A survivor that only such a stored block runs is `ran_at_load`. `--daemon` with eager load off loads the class after the mutant and can kill these mutants ([#507](https://github.com/davidteren/mutineer/issues/507)). |
@@ -123,6 +123,18 @@ Bootsnap.setup(
 | --- | --- |
 | `redis-client`, used by `redis` 5 | Reconnects automatically. No Mutineer setup is needed. |
 | `redis` 4.x | Raises `Redis::InheritedError`. Open the connection after boot or reconnect in an after-fork hook. |
+
+### Full reload (opt-in)
+
+`--strategy full_reload` reloads the Rails app for each mutant, on a Minitest `--daemon` run. The default stays `reload`.
+
+1. Use it when the run prints the warning that starts with `[mutineer] after a reload,`, when many mutants are `unplaceable` under `--daemon`, or when mutants `error` because a class body ran twice.
+2. The command is `mutineer run app/models --rails --daemon --strategy full_reload`. `--no-daemon`, `--test-command` and RSpec exit 2.
+3. Each daemon boots with class reloading on and loads every class. On Fizzy that adds about 0.5 seconds to each fork, and each coverage capture reloads once.
+4. State set at boot belongs in `config.to_prepare`. A red check stops the run and says: `This run uses --strategy full_reload, so each check reloads the app first. If these tests pass without --strategy full_reload, the app sets state at boot outside config.to_prepare and the reload loses it. Move that setup into config.to_prepare, or run without --strategy full_reload.`
+5. A mutant is `no_coverage` on a file that has tests when those tests called a class kept from boot. The run prints one line that counts those tests and sources and says to set the reference in `config.to_prepare`. A class with no name cannot be checked that way, so a test that reaches a source only through such a class can still get credit (limit L1).
+6. A source the reloading autoloader does not manage, and a def behind a guard the reload does not run again, are `unplaceable`.
+7. Limits: Minitest and the daemon only; the app's Ruby must be MRI 3.2 or later; `ran_at_load` is unchanged; a second role such as `reading:` keeps the shared database; an older Zeitwerk, with no `cpath_expected_at`, reports `error` instead of `unplaceable`.
 
 ### Faster, parallel-safe Rails (the `--daemon` backend)
 
@@ -422,7 +434,7 @@ When Bundler prints `RubyVersionMismatch`, Mutineer reports that cause instead o
 | Speed | Reboots the app for every mutant. No shared boot. |
 | Test selection | Runs the full `--test` set for every mutant, without coverage narrowing. |
 | Parallelism | Runs serially by default and forces `--jobs` to 1; a wrapper can reset `PARALLEL_WORKERS` to re-enable Rails test workers. |
-| Strategy | Supports only `reload`. Rejects `--strategy redefine`. |
+| Strategy | Supports only `reload`. Rejects `--strategy redefine` and `--strategy full_reload`. |
 | Smoke check | Aborts before mutation if the unmutated suite fails. |
 | Load paths | Gets the `load_path` directories in `RUBYLIB`, and not your own `RUBYOPT` or `RUBYLIB`. When the clean run cannot load a file, the smoke check names the file. With a `load_path`, or a load variable of yours, it also names the likely cause: a wrapper that unsets `RUBYLIB`, a Ruby that the command starts in a container, or a load variable that Mutineer did not pass. |
 | Score comparison | Uncovered mutants count as survivors. Do not compare with in-process scores. Mutineer prints this warning every run. |

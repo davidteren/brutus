@@ -192,4 +192,37 @@ class CliDaemonTest < Minitest::Test
       assert_empty out
     end
   end
+
+  def test_full_reload_with_the_daemon_is_kept
+    _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--strategy", "full_reload")
+    refute_includes err, "forcing reload"
+    refute_equal 0, status.exitstatus
+  end
+
+  def test_full_reload_without_the_daemon_exits_2
+    _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--rails", "--no-daemon", "--strategy", "full_reload")
+    assert_equal 2, status.exitstatus
+    assert_equal 1, err.scan("mutineer:").size, err
+    assert_includes err, "--strategy full_reload needs --daemon"
+  end
+
+  def test_full_reload_with_test_command_exits_2
+    _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--strategy", "full_reload",
+                              "--test-command", "ruby %{files}")
+    assert_equal 2, status.exitstatus
+    assert_includes err, "--test-command cannot be combined with --strategy full_reload"
+  end
+
+  def test_a_dry_run_checks_full_reload
+    _, err, status = mutineer("run", "x.rb", "--strategy", "full_reload", "--no-daemon", "--dry-run")
+    assert_equal 2, status.exitstatus
+    assert_includes err, "--strategy full_reload needs --daemon"
+  end
+
+  def test_full_reload_with_rspec_keeps_the_daemon_rejection
+    _, err, status = mutineer("run", "x.rb", "--test", "t_spec.rb", "--daemon", "--rails",
+                              "--framework", "rspec", "--strategy", "full_reload")
+    assert_equal 2, status.exitstatus
+    assert_includes err, "supports only --framework minitest"
+  end
 end

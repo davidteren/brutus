@@ -1,0 +1,303 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "mutineer/config"
+require "mutineer/runner"
+
+# Daemon proof for --strategy full_reload (#389, #479). The fixture app has
+# its own bundle. The daemon child uses that Gemfile.
+class RailsFullReloadDaemonTest < Minitest::Test
+  APP = File.expand_path("fixtures/rails_app", __dir__)
+  KEPT_SOURCES = %w[
+    app/models/stamped_note.rb app/models/block_note.rb app/models/ranged_note.rb
+    app/models/object_note.rb app/models/anonymous_note.rb app/models/once_note.rb
+  ].freeze
+  KEPT_TESTS = %w[
+    test/models/kept/stamped_note_count_test.rb test/models/kept/block_note_test.rb
+    test/models/kept/ranged_note_test.rb test/models/kept/object_note_test.rb
+    test/models/kept/anonymous_note_test.rb test/models/kept/once_note_test.rb
+  ].freeze
+  KEPT_CLASSES = %w[StampedNote BlockNote RangedNote ObjectNote AnonymousNote OnceNote].freeze
+  SHARED = %w[order postage parcel shipment billing/fee].freeze
+
+  def test_each_kept_callback_case_runs_once_under_full_reload
+    aggregate, _ignored, extras = run_app(KEPT_SOURCES, KEPT_TESTS)
+
+    assert_equal 0, aggregate.killed_count
+    assert_equal 0, aggregate.errored_count
+    assert_equal [], extras[:callback_growth]
+    KEPT_SOURCES.each do |path|
+      rows = for_file(aggregate, path)
+      refute_empty rows, path
+      if path.end_with?("ranged_note.rb")
+        assert rows.all?(&:ran_at_load?), rows.map(&:status).tally.inspect
+        assert rows.all?(&:tested_at_load?), "floor ran at load and a test called it"
+      else
+        assert rows.all?(&:survived?), rows.map(&:status).tally.inspect
+      end
+    end
+  end
+
+  def test_reload_still_names_each_kept_callback_class
+    _aggregate, _ignored, extras = run_app(KEPT_SOURCES, KEPT_TESTS, strategy: "reload")
+
+    names = extras[:callback_growth].map(&:first)
+    KEPT_CLASSES.each { |name| assert_includes names, name }
+  end
+
+  def test_a_fresh_process_says_survived_for_each_kept_callback_case
+    aggregate = fresh_process(KEPT_SOURCES, KEPT_TESTS)
+
+    assert aggregate.results.all?(&:survived?), aggregate.results.map(&:status).tally.inspect
+    assert aggregate.results.none?(&:skipped?)
+  end
+
+  def test_full_reload_matches_reload_on_the_shared_models
+    sources = SHARED.map { |name| "app/models/#{name}.rb" }
+    tests = SHARED.map { |name| "test/models/#{name}_test.rb" }
+    with_env("MUTINEER_EAGER_LOAD" => "1") do
+      one = two = full_one = full_two = nil
+      capture_subprocess_io do
+        one, = run_app(sources, tests, strategy: "reload", jobs: 1)
+        two, = run_app(sources, tests, strategy: "reload", jobs: 2)
+        full_one, = run_app(sources, tests, jobs: 1)
+        full_two, = run_app(sources, tests, jobs: 2)
+      end
+      assert_equal ids(one), ids(two)
+      assert_equal ids(one), ids(full_one)
+      assert_equal ids(one), ids(full_two)
+    end
+  end
+
+  def test_full_reload_kills_a_hook_block_def_that_reload_cannot_place
+    source = ["app/models/concerns/loudness.rb"]
+    test = ["test/models/loud_note_test.rb"]
+    reloaded = full = nil
+    capture_subprocess_io do
+      reloaded, = run_app(source, test, strategy: "reload")
+      full, = run_app(source, test)
+    end
+
+    assert reloaded.results.all?(&:unplaceable?), reloaded.results.map(&:status).tally.inspect
+    assert full.results.all?(&:killed?), full.results.map(&:status).tally.inspect
+  end
+
+  def test_full_reload_places_a_superclass_block_def_and_a_load_time_skip
+    sources = %w[app/models/superclass_block_note.rb app/models/load_skip_note.rb]
+    tests = %w[test/models/superclass_block_note_test.rb test/models/load_skip_note_test.rb]
+    fresh = fresh_process(sources, tests)
+    full = reloaded = nil
+    capture_subprocess_io do
+      full, = run_app(sources, tests)
+      reloaded, = run_app(sources, tests, strategy: "reload")
+    end
+
+    # A line the reload runs again has no verdict yet: a fresh process kills it and
+    # full_reload records ran_at_load (limit L2, #389). Every other mutant matches.
+    fresh_status = fresh.results.to_h { |result| [result.id, result.status] }
+    full.results.each do |result|
+      if result.ran_at_load?
+        assert_equal :killed, fresh_status[result.id], result.id
+      else
+        assert_equal fresh_status[result.id], result.status, result.id
+      end
+    end
+    assert full.results.none?(&:unplaceable?)
+    assert reloaded.results.any?(&:unplaceable?)
+  end
+
+  def test_full_reload_does_not_mark_a_define_callbacks_def_unplaceable
+    source = ["app/models/helper_chain_note.rb"]
+    test = ["test/models/helper_chain_note_test.rb"]
+    reloaded = full = nil
+    capture_subprocess_io do
+      reloaded, = run_app(source, test, strategy: "reload")
+      full, = run_app(source, test)
+    end
+
+    reload_notes = named(reloaded, "note_callbacks")
+    full_notes = named(full, "note_callbacks")
+    refute_empty reload_notes
+    assert reload_notes.all?(&:unplaceable?)
+    refute_empty full_notes
+    assert full_notes.none?(&:unplaceable?)
+    assert full_notes.none?(&:error?)
+    assert full_notes.all?(&:ran_at_load?)
+  end
+
+  def test_an_app_that_loses_state_on_reload_stops_the_run
+    error = nil
+    with_env("MUTINEER_RELOAD_UNSAFE" => "1") do
+      error = assert_raises(Mutineer::SmokeCheckError) do
+        capture_subprocess_io { run_app(["app/models/stale_note.rb"], ["test/models/stale_note_test.rb"]) }
+      end
+    end
+
+    assert_includes error.message, "stale_note_test.rb"
+    assert_includes error.message, "full_reload"
+    assert_includes error.message, "to_prepare"
+  end
+
+  def test_a_reload_that_raises_stops_the_run
+    error = nil
+    with_env("MUTINEER_RELOAD_RAISES" => "1") do
+      error = assert_raises(Mutineer::SmokeCheckError) do
+        capture_subprocess_io { run_app(["app/models/order.rb"], ["test/models/order_test.rb"]) }
+      end
+    end
+
+    assert_includes error.message, "full_reload"
+  end
+
+  def test_a_test_that_ran_the_old_class_gets_no_credit
+    Dir.mktmpdir do |cache|
+      with_env("MUTINEER_STALE_REGISTRY" => "1") do
+        %w[test/models/stale_note_test.rb test/models/stale_mixed_test.rb].each do |test|
+          aggregate = nil
+          _out, err = capture_subprocess_io do
+            aggregate, = run_app(["app/models/stale_note.rb"], [test], cache: cache, verbose: true)
+          end
+          assert aggregate.results.all?(&:no_coverage?), aggregate.results.map(&:status).tally.inspect
+          assert aggregate.results.none?(&:survived?)
+          assert_includes err, File.basename(test)
+          assert_includes err, "stale_note.rb"
+        end
+        _out, err = capture_subprocess_io do
+          run_app(["app/models/stale_note.rb"], ["test/models/stale_note_test.rb"], cache: cache, verbose: true)
+        end
+        assert_includes err, "stale_note_test.rb"
+        assert_includes err, "stale_note.rb"
+      end
+    end
+  end
+
+  def test_a_source_the_autoloader_does_not_manage_is_unplaceable
+    aggregate = nil
+    _out, err = capture_subprocess_io do
+      aggregate, = run_app(["lib/fixture_rounding.rb"], ["test/models/fixture_rounding_test.rb"])
+    end
+
+    assert aggregate.results.all?(&:unplaceable?), aggregate.results.map(&:status).tally.inspect
+    assert_includes err, "fixture_rounding.rb"
+  end
+
+  def test_a_source_that_rails_does_not_eager_load_is_scored
+    aggregate = nil
+    with_env("MUTINEER_AUTOLOAD_ONLY" => "1") do
+      _out, err = capture_subprocess_io do
+        aggregate, = run_app(["extras/extra_rule.rb"], ["test/models/extra_rule_test.rb"])
+      end
+      assert_equal 0, aggregate.errored_count, err
+    end
+
+    assert aggregate.results.any?(&:killed?), aggregate.results.map(&:status).tally.inspect
+    assert aggregate.results.none?(&:error?)
+  end
+
+  def test_the_worker_database_survives_connects_to
+    log = nil
+    with_env("MUTINEER_CONNECTS_TO" => "writing") do
+      Dir.mktmpdir do |dir|
+        log = File.join(dir, "routes")
+        with_env("MUTINEER_ROUTE_LOG" => log) do
+          capture_subprocess_io { run_app(["app/models/order.rb"], ["test/models/route_probe_test.rb"], jobs: 2) }
+        end
+        lines = File.readlines(log, chomp: true)
+        refute_empty lines
+        lines.each { |line| assert_includes %w[test-0.sqlite3 test-1.sqlite3], line }
+      end
+    end
+    refute File.exist?(File.join(APP, "storage", "test-0-0.sqlite3"))
+  end
+
+  def test_a_full_reload_boot_refuses_when_reloading_stays_off
+    error = nil
+    with_env("MUTINEER_RELOAD_OFF" => "1") do
+      error = assert_raises(Mutineer::DaemonBootError) do
+        capture_subprocess_io { run_app(["app/models/order.rb"], ["test/models/order_test.rb"]) }
+      end
+    end
+
+    assert_match(/reloading is off/, error.message)
+    assert_includes error.message, "cache_classes"
+    assert_includes error.message, "run without --strategy full_reload"
+  end
+
+  def test_a_one_line_hook_def_with_two_includers_is_scored
+    source = ["app/models/concerns/shared_loud.rb"]
+    test = ["test/models/shared_loud_test.rb"]
+    with_env("MUTINEER_EAGER_LOAD" => "1") do
+      reloaded = full = nil
+      capture_subprocess_io do
+        reloaded, = run_app(source, test, strategy: "reload")
+        full, = run_app(source, test)
+      end
+      [reloaded, full].each do |aggregate|
+        assert aggregate.results.any?(&:killed?), aggregate.results.map(&:status).tally.inspect
+        assert aggregate.results.none?(&:no_coverage?)
+      end
+    end
+  end
+
+  # Runs the daemon on the fixture app. `strategy` defaults to full_reload.
+  #
+  # @return [Array] Runner.execute's aggregate, ignored list and extras.
+  def run_app(sources, tests, strategy: "full_reload", jobs: 1, cache: nil, verbose: false)
+    Dir.mktmpdir do |dir|
+      config = Mutineer::Config.new(
+        sources: sources.map { |path| File.join(APP, path) },
+        tests: tests.map { |path| File.join(APP, path) },
+        project_root: APP, boot: "config/environment",
+        rails: true, daemon: true, strategy: strategy, framework: "minitest", jobs: jobs,
+        cache_dir: cache || dir, verbose: verbose
+      )
+      return Mutineer::Runner.execute(config)
+    end
+  end
+
+  # A fresh process for each mutant, through the app's own bundle.
+  #
+  # @return [Mutineer::AggregateResult]
+  def fresh_process(sources, tests)
+    config = Mutineer::Config.new(
+      sources: sources.map { |path| File.join(APP, path) },
+      tests: tests.map { |path| File.join(APP, path) },
+      project_root: APP, jobs: 1,
+      cache_dir: File.join(APP, "tmp", "mutineer-full-reload-fresh"),
+      test_command: "bundle exec ruby -Itest -e 'ARGV.each { |f| require File.expand_path(f) }' %{files}"
+    )
+    aggregate = nil
+    Dir.chdir(APP) do
+      aggregate, = Bundler.with_unbundled_env do
+        prior = ENV.delete("DB")
+        begin
+          Mutineer::Runner.execute(config)
+        ensure
+          ENV["DB"] = prior unless prior.nil?
+        end
+      end
+    end
+    aggregate
+  end
+
+  def for_file(aggregate, path)
+    base = File.basename(path)
+    aggregate.results.select { |result| result.subject&.file&.end_with?(base) }
+  end
+
+  def named(aggregate, name)
+    aggregate.results.select { |result| result.subject&.name.to_s == name }
+  end
+
+  def ids(aggregate)
+    aggregate.results.map { |result| [result.id, result.status] }.sort
+  end
+
+  def with_env(pairs)
+    prior = pairs.keys.to_h { |key| [key, ENV[key]] }
+    pairs.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+    yield
+  ensure
+    prior.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+  end
+end

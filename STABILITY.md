@@ -183,6 +183,7 @@ Issue #284 is the gate for the 2.0 release.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
   A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.
+- **`--strategy` accepts `full_reload`.** The default stays `reload`. `full_reload` is opt-in, daemon and Minitest only, and reloads the Rails app for each mutant. No config-file key changes.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.

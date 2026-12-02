@@ -1075,6 +1075,26 @@ class ConfigTest < Minitest::Test
     assert_empty err
   end
 
+  def test_strategy_accepts_full_reload
+    config = Mutineer::Config.new(strategy: "full_reload", daemon: true)
+    assert_equal "full_reload", config.strategy
+    assert_predicate config, :full_reload?
+  end
+
+  def test_full_reload_predicate
+    assert_predicate Mutineer::Config.new(strategy: "full_reload"), :full_reload?
+    refute_predicate Mutineer::Config.new(strategy: "reload"), :full_reload?
+    refute_predicate Mutineer::Config.new(strategy: "redefine"), :full_reload?
+  end
+
+  def test_check_full_reload_raises_without_the_daemon
+    config = Mutineer::Config.new(strategy: "full_reload", daemon: false)
+    error = assert_raises(Mutineer::ConfigError) { config.check_full_reload! }
+    assert_equal "--strategy full_reload needs --daemon (it reloads the app in each daemon fork)", error.message
+    refute_includes error.message, "mutineer:"
+    assert_nil Mutineer::Config.new(strategy: "full_reload", daemon: true).check_full_reload!
+  end
+
   private
 
   def with_config(yaml)

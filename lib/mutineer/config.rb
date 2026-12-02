@@ -70,7 +70,7 @@ module Mutineer
     ConfigOption.new(field: :test_map, type: :test_map, yaml_key: "tests"),
     ConfigOption.new(field: :coverage_from, type: :string, flag: "--coverage-from"),
     ConfigOption.new(field: :format, type: :enum, flag: "--format", values: %w[human json html]),
-    ConfigOption.new(field: :strategy, type: :enum, flag: "--strategy", values: %w[reload redefine],
+    ConfigOption.new(field: :strategy, type: :enum, flag: "--strategy", values: %w[reload redefine full_reload],
                      aliases: STRATEGY_ALIASES),
     ConfigOption.new(field: :output, type: :string, flag: "--output"),
     ConfigOption.new(field: :baseline_epsilon, type: :nonneg_float, flag: "--baseline-epsilon"),
@@ -184,6 +184,26 @@ module Mutineer
     # @return [Boolean]
     def daemon_by_default?
       @daemon_by_default == true
+    end
+
+    # True when this run reloads the Rails app for each mutant.
+    #
+    # @return [Boolean]
+    def full_reload?
+      strategy == "full_reload"
+    end
+
+    # Refuse `full_reload` outside the daemon. The CLI and {Runner.execute}
+    # both call this: a dry run does not reach the runner, and a library call
+    # does not reach the CLI.
+    #
+    # @return [void]
+    # @raise [Mutineer::ConfigError] when `full_reload` has no daemon.
+    def check_full_reload!
+      return unless full_reload?
+      return if daemon
+
+      raise ConfigError, "--strategy full_reload needs --daemon (it reloads the app in each daemon fork)"
     end
 
     # Turn the default daemon on: the `reload` strategy unless the user wrote
@@ -381,8 +401,8 @@ module Mutineer
     # The setting that keeps a `--rails` run in-process, or nil when the
     # default daemon applies. In this order: a written `daemon: false`
     # (`--no-daemon`), RSpec tests, `--matrix` and `--coverage-from` (both work
-    # in-process only), a written `--strategy redefine` (the daemon runs only
-    # `reload`), and `--dry-run` (it runs no tests). `--fail-fast` is not here:
+    # in-process only), a written `--strategy redefine` (the daemon runs
+    # `reload` or `full_reload`), and `--dry-run` (it runs no tests). `--fail-fast` is not here:
     # the daemon runs it with one worker.
     #
     # @param config [Mutineer::Config]

@@ -96,6 +96,7 @@ module Mutineer
       previous_parallel_workers = ENV["PARALLEL_WORKERS"]
       # Before boot, coverage or a daemon. The ensure below puts PARALLEL_WORKERS back (#397).
       config.check_macro_operators!
+      config.check_full_reload!
       RailsRunEnv.pin_process!
       # The CLI installs the filter first and owns it for the report that
       # follows this method. A library caller owns it for the run itself.
@@ -122,7 +123,7 @@ module Mutineer
       # payloads (Prism), so branch before any in-process boot.
       # #479: each reload child logs a class whose callback count grew, and
       # the run returns them once each in extras[:callback_growth].
-      checks_growth = config.daemon || config.strategy == "reload"
+      checks_growth = !config.full_reload? && (config.daemon || config.strategy == "reload")
       growth_log = JobPlan.create_callback_growth_log if checks_growth
       ReloadGuards.callback_growth_log = growth_log
 

@@ -236,12 +236,15 @@ module Mutineer
     # @param framework [String, nil] the run's framework (nil is Minitest, as in
     #   {TestRunners.for}). The message names the seed: an order-dependent
     #   suite can pass in a random order and fail in the pinned one (#282).
+    # @param full_reload [Boolean] add the reload-safety note after each file list.
     # @return [void]
     # @raise [Mutineer::SmokeCheckError] when any captured test failed clean,
     #   or when no test recorded coverage and a capture failed.
-    def self.abort_if_unclean!(coverage_map, framework: nil)
+    def self.abort_if_unclean!(coverage_map, framework: nil, full_reload: false)
+      note = full_reload ? FULL_RELOAD_UNCLEAN : ""
       if coverage_map.map.empty? && coverage_map.failed_test_files.any?
-        raise SmokeCheckError, "no test recorded coverage, and capture failed for #{coverage_map.failed_test_files.join(', ')}"
+        files = coverage_map.failed_test_files.join(", ")
+        raise SmokeCheckError, "no test recorded coverage, and capture failed for #{files}#{full_reload ? '.' : ''}#{note}"
       end
 
       files = coverage_map.failed_clean_tests
@@ -261,8 +264,16 @@ module Mutineer
       also = timeouts.empty? ? "" : " Also, #{clean_timeout_message(timeouts)}"
       detail = clean_failure_detail(coverage_map, files)
       raise SmokeCheckError,
-            "#{ExternalBackend.generic_env_hint}. Failed: #{files.join(', ')}.#{seed_hint}#{also}#{detail}"
+            "#{ExternalBackend.generic_env_hint}. Failed: #{files.join(', ')}.#{note}#{seed_hint}#{also}#{detail}"
     end
+
+    # Text added after the file list when a full_reload check is red. The
+    # reload ran first, so a suite that is green without the strategy lost
+    # state that the boot set outside `config.to_prepare`.
+    FULL_RELOAD_UNCLEAN = " This run uses --strategy full_reload, so each check reloads the app first. " \
+                          "If these tests pass without --strategy full_reload, the app sets state at boot " \
+                          "outside config.to_prepare and the reload loses it. Move that setup into " \
+                          "config.to_prepare, or run without --strategy full_reload."
 
     # Says which clean checks hit their deadline and how to raise it. It names
     # the longest deadline that passed: the combined check's deadline can be

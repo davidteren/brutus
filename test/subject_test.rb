@@ -69,5 +69,29 @@ class SubjectTest < Minitest::Test
     assert_equal "Card.has_many(:entropies)", subject.qualified_name
     assert subject.unplaceable?("reload")
     assert subject.unplaceable?("redefine")
+    refute subject.unplaceable?("full_reload")
+  end
+
+  def test_full_reload_places_each_reload_cause_but_not_reloaded
+    build = lambda do |**flags|
+      Mutineer::Subject.new(file: "f.rb", namespace: ["Billing"], name: :tag, singleton: false,
+                            def_node: def_node("def tag; end"), **flags)
+    end
+    rows = {
+      hook_block: true,
+      in_superclass_block: true,
+      calls_define_callbacks: true,
+      makes_load_time_skip: true,
+      not_reloaded: true
+    }
+    rows.each do |cause, flag|
+      subject = build.call(cause => flag)
+      if cause == :not_reloaded
+        assert subject.unplaceable?("full_reload"), cause
+      else
+        refute subject.unplaceable?("full_reload"), cause
+      end
+      assert subject.unplaceable?("reload"), cause
+    end
   end
 end

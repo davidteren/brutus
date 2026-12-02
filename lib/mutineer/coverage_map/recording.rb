@@ -273,14 +273,51 @@ module Mutineer
       # @return [Array<Array(Integer, Integer)>] `[start_line, count]` pairs.
       def method_call_entries(methods)
         if methods.is_a?(Hash)
-          methods.map { |key, count| [key[2], count.to_i] }
+          rows = @full_reload ? methods.select { |key, _| live_owner?(key[0]) } : methods
+          rows.group_by { |key, _| [key[2], key[3]] }
+              .map { |(line, _), group| [line, group.sum { |_, count| count.to_i }] }
         else
-          Array(methods).filter_map do |row|
+          rows = Array(methods).filter_map do |row|
             next unless row.is_a?(Array) && row.size >= 3 && row[0].is_a?(Integer) && row[2].is_a?(Numeric)
 
-            [row[0], row[2].to_i]
+            [row[0], row[1], row[2].to_i]
           end
+          rows.group_by { |line, column, _| [line, column] }
+              .map { |(line, _), group| [line, group.sum { |_, _, count| count }] }
         end
+      end
+
+      # True when `owner` is the module its name finds now. A name that finds
+      # nothing, a pending autoload, or a different module is not live. A
+      # module with no name is live: it cannot be checked. A singleton class
+      # is checked through {Class#attached_object}. The walk loads no file.
+      #
+      # @api private
+      # @param owner [Object]
+      # @return [Boolean]
+      def live_owner?(owner)
+        owner = owner.attached_object if owner.singleton_class? && owner.respond_to?(:attached_object)
+        return true unless owner.is_a?(Module) && owner.name
+
+        found = owner.name.split("::").inject(Object) do |mod, name|
+          break nil if !mod.is_a?(Module) || mod.autoload?(name, false) || !mod.const_defined?(name, false)
+
+          mod.const_get(name, false)
+        end
+        found.equal?(owner)
+      rescue NameError, TypeError
+        false
+      end
+
+      # True when a test called a method whose owner is a class from before the reload.
+      #
+      # @api private
+      # @param methods [Hash, nil] `Coverage` method counts.
+      # @return [Boolean]
+      def stale_owner_ran?(methods)
+        return false unless methods.is_a?(Hash)
+
+        methods.any? { |key, count| count.to_i.positive? && !live_owner?(key[0]) }
       end
 
       # One file's load-time coverage in the shape {#record_load} reads: the line

@@ -341,6 +341,8 @@ module Mutineer
     # @return [Mutineer::CoverageMap, nil]
     def self.coverage_map_from_client(client, config, timing = {}, narrowed: false)
       data = client.coverage
+      full = config.respond_to?(:full_reload?) && config.full_reload?
+      warn_full_reload(client, config, data) if full
       # #495: read it here, so a reply with an empty map keeps it too.
       timing[:clean_check_seconds] = data["clean_check_seconds"] if data.is_a?(Hash)
       # A red unmutated suite must abort, even when the shipped map is empty.
@@ -354,22 +356,29 @@ module Mutineer
             failed_clean_tests: data["failed_clean_tests"],
             failed_clean_details: data["failed_clean_details"] || {},
             clean_timeouts: data["clean_timeouts"] || {}
-          ), framework: config.framework)
+          ), framework: config.framework, full_reload: full)
         rescue SmokeCheckError => e
           # After the cut of the failure report, so the note is never cut off (#500).
           raise SmokeCheckError, DaemonClient.with_load_env_hint(e.message)
         end
       end
 
-      if narrowed && data.is_a?(Hash) && data["map"] == {} && data["error"].nil?
+      if (narrowed || full) && data.is_a?(Hash) && data["map"] == {} && data["error"].nil?
         empty = CoverageMap.from_data(map: {}, failed_test_files: data["failed_test_files"] || [],
                                       project_root: config.project_root, load_lines: data["load_lines"] || [],
                                       load_methods: data["load_methods"] || [],
                                       clean_check_seconds: data["clean_check_seconds"])
         # As in process: no coverage and a failed capture stops the run.
-        JobPlan.abort_if_unclean!(empty, framework: config.framework)
-        warn "[mutineer] --since: the test files since_paired_tests kept cover no source line, so every mutant " \
-             "that did not run at load scores no_coverage. Run without --since-paired-tests to check."
+        JobPlan.abort_if_unclean!(empty, framework: config.framework, full_reload: full)
+        if narrowed
+          warn "[mutineer] --since: the test files since_paired_tests kept cover no source line, so every mutant " \
+               "that did not run at load scores no_coverage. Run without --since-paired-tests to check."
+        end
+        if full
+          warn "[mutineer] full_reload: no test ran a line of the sources after the reload, so every mutant " \
+               "that did not run at load scores no_coverage. Read the line above about classes from before the " \
+               "reload, or run without --strategy full_reload to compare."
+        end
         return empty
       end
 
@@ -396,6 +405,102 @@ module Mutineer
       warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
       nil
     end
+
+    # One line that the daemon reloads, one line for sources the autoloader
+    # does not manage, and one line for tests that reached a class from before
+    # the reload. Each prints once, from the coverage reply.
+    #
+    # @api private
+    # @param client [Mutineer::DaemonClient]
+    # @param config [Mutineer::Config]
+    # @param data [Hash, nil] the coverage reply.
+    # @return [void]
+    def self.warn_full_reload(client, config, data)
+      warn "[mutineer] --strategy full_reload: each daemon boots with class reloading on and loads every class."
+      warn_unmanaged_sources(client)
+      warn_stale_reach(data.is_a?(Hash) ? data["stale_reach"] : nil, verbose: config.verbose)
+    end
+    private_class_method :warn_full_reload
+
+    # Stderr note for sources the reloading autoloader does not manage.
+    #
+    # @api private
+    # @param client [Mutineer::DaemonClient]
+    # @return [void]
+    def self.warn_unmanaged_sources(client)
+      list = client.respond_to?(:unmanaged_sources) ? Array(client.unmanaged_sources) : []
+      return if list.empty?
+
+      noun = list.size == 1 ? "source is" : "sources are"
+      whose = list.size == 1 ? "its mutants are" : "their mutants are"
+      pronoun = list.size == 1 ? "it" : "them"
+      shown = list.first(3).map { |path| escape_warn(path) }
+      text = shown.join(", ")
+      text = "#{text} and #{list.size - shown.size} more" if list.size > shown.size
+      warn "[mutineer] full_reload: #{list.size} #{noun} not managed by the Rails autoloader that reloads, " \
+           "so #{whose} unplaceable and do not run: #{text}. Use --strategy reload or --test-command for #{pronoun}."
+    end
+    private_class_method :warn_unmanaged_sources
+
+    # Stderr note for tests that ran a class from before the reload.
+    #
+    # @api private
+    # @param reach [Hash, nil] test path to source paths.
+    # @param verbose [Boolean] list each source with its tests.
+    # @return [void]
+    def self.warn_stale_reach(reach, verbose:)
+      return unless reach.is_a?(Hash) && !reach.empty?
+
+      tests = reach.keys
+      sources = reach.values.flatten.uniq
+      test_noun = tests.size == 1 ? "test file" : "test files"
+      source_noun = sources.size == 1 ? "source" : "sources"
+      credit = sources.size == 1 ? "that source" : "those sources"
+      whose = sources.size == 1 ? "its" : "their"
+      shown = sources.first(3).map { |path| escape_warn(path) }
+      text = shown.join(", ")
+      text = "#{text} and #{sources.size - shown.size} more" if sources.size > shown.size
+      warn "[mutineer] full_reload: #{tests.size} #{test_noun} ran code of #{sources.size} #{source_noun} " \
+           "through a class from before the reload (a reference that the app keeps from boot). " \
+           "Those tests get no credit for #{credit}, so #{whose} mutants can score no_coverage. " \
+           "Set the reference in config.to_prepare. Sources: #{text}"
+      return unless verbose
+
+      sources.each do |source|
+        owners = reach.select { |_test, files| Array(files).include?(source) }.keys
+        warn "[mutineer]   #{escape_warn(source)} (#{owners.map { |path| escape_warn(path) }.join(', ')})"
+      end
+    end
+    private_class_method :warn_stale_reach
+
+    # Escape a path the way {CLI.warn_callback_growth} escapes a class name.
+    #
+    # @api private
+    # @param text [String]
+    # @return [String]
+    def self.escape_warn(text)
+      text.to_s.inspect[1...-1]
+    end
+    private_class_method :escape_warn
+
+    # True when the reloading autoloader does not manage the subject's file.
+    #
+    # @api private
+    # @param client [Mutineer::DaemonClient]
+    # @param subject [Mutineer::Subject]
+    # @param config [Mutineer::Config]
+    # @return [Boolean]
+    def self.unmanaged_source?(client, subject, config)
+      return false unless config.full_reload? && client.respond_to?(:unmanaged_sources)
+
+      list = Array(client.unmanaged_sources)
+      return false if list.empty?
+
+      list.include?(File.realpath(File.expand_path(subject.file, config.project_root)))
+    rescue SystemCallError
+      false
+    end
+    private_class_method :unmanaged_source?
 
     # Stderr note when daemon coverage is unavailable (every kept test per mutant).
     #
@@ -587,7 +692,8 @@ module Mutineer
           Result.skipped
         elsif sel && sel[0] == :verdict
           sel[1]
-        elsif subject.unplaceable?("reload") # the daemon always reloads the whole file
+        elsif subject.unplaceable?(config.full_reload? ? "full_reload" : "reload") ||
+              unmanaged_source?(client, subject, config)
           # A :maybe mutant that cannot be placed stays no_coverage, as in-process.
           sel && sel[0] == :maybe ? Result.no_coverage : Result.unplaceable
         else
@@ -599,14 +705,22 @@ module Mutineer
           begin
             # The same text as in-process (Runner.run): a hook-block def placed
             # (#297), a live superclass kept (#492, #512, #503).
-            code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source,
-                                                 reach_path: sentinel&.path, reach_key: reach_key)
+            code, hook_def =
+              if config.full_reload?
+                [ReachProbe.wrap_mutation(mutated, mutation, sentinel&.path, reach_key), nil]
+              else
+                JobPlan.reload_code(mutated, mutation, subject, source,
+                                    reach_path: sentinel&.path, reach_key: reach_key)
+              end
             payload = { "code" => code, "source_file" => File.expand_path(subject.file, config.project_root) }
             if hook_def
               payload["hook_def"] = hook_def.to_h { |key, value| [key.to_s, key == :name ? value.to_s : value] }
             end
             # #479: Runner.execute set the log for this run; the child appends to it.
-            payload["callback_growth_log"] = ReloadGuards.callback_growth_log if ReloadGuards.callback_growth_log
+            # full_reload builds each class once, so it does not log growth.
+            if ReloadGuards.callback_growth_log && !config.full_reload?
+              payload["callback_growth_log"] = ReloadGuards.callback_growth_log
+            end
             # The daemon clears these after load and before tests (#345).
             if sentinel
               payload["reach_path"] = sentinel.path
@@ -675,6 +789,7 @@ module Mutineer
         own_paths: JobPlan.own_paths(config).map { |path| FsPath.read(path) }.select { |path| WorkTree.json_name(path).equal?(path) },
         source_dirs: JobPlan.source_dirs(config), # so the daemon can sweep orphan mutant temps
         framework: config.framework,
+        strategy: config.strategy,
         rails: config.rails,
         # Databases the workers share. A parallel worker fails a mutant whose
         # tests used one. One worker shares nothing, so it gets no names.

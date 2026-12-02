@@ -11,6 +11,71 @@ require "tmpdir"
 # gets a fast check here; the AR-backed routing is proven end-to-end in
 # test/daemon_worker_db_test.rb (daemon suite, under the fixture app bundle).
 class RailsWorkerDbTest < Minitest::Test
+  def test_route_again_reconnects_the_declared_config_when_the_database_moved
+    with_route_again(current: "test.sqlite3", stored: "test-0.sqlite3") do |calls, target|
+      assert_equal [target], calls
+      assert_equal "test-0.sqlite3", target.database
+    end
+  end
+
+  def test_route_again_does_nothing_when_the_declared_config_is_current
+    with_route_again(current: "test-0.sqlite3", stored: "test-0.sqlite3") do |calls, _target|
+      assert_empty calls
+    end
+  end
+
+  def test_route_again_replaces_an_inline_pool_that_names_the_worker_database
+    with_route_again(current: "test-0.sqlite3", stored: "test-0.sqlite3", inline: true) do |calls, target|
+      assert_equal [target], calls
+      assert_equal "test-0.sqlite3", target.database
+    end
+  end
+
+  def with_route_again(current:, stored:, inline: false)
+    db = Mutineer::RailsWorkerDb
+    calls = []
+    hash_config = Class.new do
+      attr_accessor :database, :name
+
+      def replica? = false
+
+      def _database=(value)
+        @database = value
+      end
+    end
+    target = hash_config.new
+    target.database = "base.sqlite3"
+    target.name = "primary"
+    current_config = if inline
+                       Object.new.tap { |item| item.define_singleton_method(:database) { current } }
+                     else
+                       target.tap { |item| item.database = current }
+                     end
+    base = Class.new do
+      define_singleton_method(:establish_connection) { |config| calls << config }
+      define_singleton_method(:remove_connection) { nil }
+      define_singleton_method(:connection_db_config) { current_config }
+      define_singleton_method(:connection) do
+        Object.new.tap { |conn| conn.define_singleton_method(:execute) { |_sql| 1 } }
+      end
+    end
+    Object.send(:remove_const, :ActiveRecord) if defined?(ActiveRecord)
+    Object.const_set(:ActiveRecord, Module.new)
+    ActiveRecord.const_set(:Base, base)
+    ActiveRecord.const_set(:DatabaseConfigurations, Module.new)
+    ActiveRecord::DatabaseConfigurations.const_set(:HashConfig, hash_config)
+    db.instance_variable_set(:@routed_config, { adapter: "sqlite3", database: stored })
+    db.stub(:available?, true) do
+      db.stub(:test_configs, [target]) do
+        db.stub(:primary_database_name, "primary") { db.route_again }
+      end
+    end
+    yield calls, target
+  ensure
+    db.instance_variable_set(:@routed_config, nil)
+    Object.send(:remove_const, :ActiveRecord) if defined?(ActiveRecord)
+  end
+
   def test_worker_database_path_inserts_worker_before_extension
     assert_equal "storage/test-0.sqlite3",
                  Mutineer::RailsWorkerDb.worker_database_path("storage/test.sqlite3", 0)

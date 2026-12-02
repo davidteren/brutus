@@ -78,7 +78,7 @@ inputs:
     required: false
     default: ""
   strategy:
-    description: "reload (whole-file) or redefine (surgical)."
+    description: "reload (whole file), redefine (one method) or full_reload (a Rails app with the daemon: reloads the app for each mutant)."
     required: false
     default: ""
   jobs:

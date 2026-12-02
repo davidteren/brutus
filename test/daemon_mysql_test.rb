@@ -8,6 +8,7 @@ require "mutineer/runner"
 require "mutineer/cli"
 require "open3"
 require "tmpdir"
+require "fileutils"
 
 # MySQL worker databases. Skipped unless DB=mysql. The CI job sets that and
 # provides MySQL 8. These tests use the fixture app's mysql2 client.
@@ -452,6 +453,36 @@ class DaemonMysqlTest < Minitest::Test
     RUBY
     Open3.capture2e(fixture_run_env(env), "bundle", "exec", "ruby", "-Ilib", "-e", script,
                     chdir: ROOT)
+  end
+
+  def test_full_reload_matches_reload_on_order
+    reloaded = full = nil
+    capture_subprocess_io do
+      reloaded = Mutineer::Runner.execute(config_for(1)).first
+      full = Mutineer::Runner.execute(config_for(1).tap { |config| config.strategy = "full_reload" }).first
+    end
+    assert_equal statuses(reloaded), statuses(full)
+    assert_operator full.killed_count, :>, 0
+    assert_equal 0, full.errored_count
+  end
+
+  def test_full_reload_connects_to_uses_the_worker_database
+    log = File.join(APP, "tmp", "mysql-routes-#{Process.pid}")
+    FileUtils.rm_f(log)
+    ENV["MUTINEER_CONNECTS_TO"] = "writing"
+    ENV["MUTINEER_ROUTE_LOG"] = log
+    config = config_for(2)
+    config.strategy = "full_reload"
+    config.tests = [File.join(APP, "test/models/route_probe_test.rb")]
+    capture_subprocess_io { Mutineer::Runner.execute(config) }
+    expected = [0, 1].map { |slot| Mutineer::RailsWorkerDb.mysql_worker_database(BASE, slot) }
+    lines = File.readlines(log, chomp: true)
+    refute_empty lines
+    lines.each { |line| assert_includes expected, line }
+  ensure
+    ENV.delete("MUTINEER_CONNECTS_TO")
+    ENV.delete("MUTINEER_ROUTE_LOG")
+    FileUtils.rm_f(log) if log
   end
 
 end

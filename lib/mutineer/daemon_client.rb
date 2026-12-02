@@ -121,6 +121,13 @@ module Mutineer
     # @return [Hash, nil]
     attr_reader :databases
 
+    # Real paths of sources the reloading autoloader does not manage. An empty
+    # array for a strategy other than `full_reload`, and when the ready reply
+    # omits the key.
+    #
+    # @return [Array<String>]
+    attr_reader :unmanaged_sources
+
     # Why the last {#request} answered `"error"`: the redacted `Class: message`
     # line from the daemon's child (#388), or `daemon crashed` / `daemon
     # stopped answering` when no reply came. nil when the reply carried no
@@ -533,6 +540,7 @@ module Mutineer
         raise klass, "daemon failed to boot under the app bundle: #{detail}"
       end
       @databases = ready["databases"]
+      @unmanaged_sources = Array(ready["unmanaged_sources"])
     end
 
     # Respawn after a crash, up to MAX_RESTARTS, then hard-fail loudly.

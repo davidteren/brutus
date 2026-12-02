@@ -901,6 +901,57 @@ class RunnerTest < Minitest::Test
     refute fto?(boom)
   end
 
+  def test_execute_refuses_full_reload_without_the_daemon
+    config = Mutineer::Config.new(sources: ["x.rb"], tests: ["t.rb"], strategy: "full_reload",
+                                  daemon: false, project_root: Dir.pwd, jobs: 1)
+    Mutineer::RailsRunEnv.stub(:pin_process!, -> { flunk("the daemon must not start") }) do
+      error = assert_raises(Mutineer::ConfigError) { Mutineer::Runner.execute(config) }
+      assert_includes error.message, "--strategy full_reload needs --daemon"
+    end
+  end
+
+  def test_a_full_reload_run_checks_no_callback_growth
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, "order.rb")
+      File.write(source, "class Order; def total(a, b) = a + b; end\n")
+      config = Mutineer::Config.new(sources: [source], tests: [], strategy: "full_reload", daemon: true,
+                                    project_root: dir, jobs: 1, cache_dir: dir)
+      called = false
+      result = nil
+      Mutineer::JobPlan.stub(:create_callback_growth_log, -> { called = true }) do
+        Mutineer::DaemonBackend.stub(:execute, ->(*) { [Mutineer::AggregateResult.new([]), {}, {}] }) do
+          capture_io { result = Mutineer::Runner.execute(config) }
+        end
+      end
+      refute called
+      assert_equal [], result[2][:callback_growth]
+    end
+  end
+
+  def test_the_unclean_message_names_full_reload_after_the_file_list
+    failed = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: ["test/a_test.rb"], project_root: ROOT)
+    message = assert_raises(Mutineer::SmokeCheckError) do
+      Mutineer::JobPlan.abort_if_unclean!(failed, full_reload: true)
+    end.message
+    assert_includes message, "capture failed for test/a_test.rb. This run uses --strategy full_reload"
+    assert_includes message, "config.to_prepare"
+
+    red = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], failed_clean_tests: ["test/a_test.rb"],
+                                          project_root: ROOT)
+    message = assert_raises(Mutineer::SmokeCheckError) do
+      Mutineer::JobPlan.abort_if_unclean!(red, full_reload: true)
+    end.message
+    assert_includes message, "Failed: test/a_test.rb. This run uses --strategy full_reload"
+  end
+
+  def test_another_strategy_keeps_the_message
+    map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], failed_clean_tests: ["test/a_test.rb"],
+                                          project_root: ROOT)
+    message = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(map) }.message
+    refute_includes message, "full_reload"
+    assert_includes message, "Failed: test/a_test.rb."
+  end
+
   def test_abort_if_unclean_raises_when_no_test_recorded_coverage
     map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: ["test/calc_test.rb"], project_root: ROOT)
     err = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(map) }

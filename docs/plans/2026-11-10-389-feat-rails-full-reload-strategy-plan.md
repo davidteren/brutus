@@ -1,5 +1,6 @@
 ---
 title: Full-reload strategy for Rails daemon runs - Plan
+superseded: Superseded by the plan of 2026-11-29.
 type: feat
 date: 2026-11-10
 issues: [389]
@@ -9,6 +10,8 @@ execution: code
 ---
 
 # Full-reload strategy for Rails daemon runs - Plan
+
+Superseded by the plan of 2026-11-29.
 
 ## Goal Capsule
 
