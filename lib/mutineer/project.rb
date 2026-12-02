@@ -176,8 +176,11 @@ module Mutineer
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child)] }
       end
-      stores.reject { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
-            .flat_map { |store| or_writes(store.value) }
+      # One named store fails the whole file: the walk skipped the calls in
+      # every stored body, and a named one may run at load (`case 1 when G`).
+      return [] if stores.any? { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
+
+      stores.flat_map { |store| or_writes(store.value) }
     end
 
     # The calls a file may make outside its stored lambdas and still have

@@ -1675,7 +1675,11 @@ class ProjectTest < Minitest::Test
     m41: "case 1\nwhen (F = ->(_) { X ||= Struct.new(:a) do def m41; end end })\nend\n",
     m42: "H = (F = ->(_) { X ||= Struct.new(:a) do def m42; end end })\ncase 1\nin H\nend\n",
     m43: "F = ->(*) { X ||= Struct.new(:a) do def m43; end end }\nG = ->(_) { F.call }\ncase 1\nwhen G\nend\n",
-    m44: "F = -> { X ||= Struct.new(:a) do def m44; end end }\nclass Proc\n  alias freeze call\nend\n"
+    m44: "F = -> { X ||= Struct.new(:a) do def m44; end end }\nclass Proc\n  alias freeze call\nend\n",
+    m45: "F = -> { X ||= Struct.new(:a) do def m45; end end }\nG = ->(_) { Object.const_get(:F).call }\n" \
+         "case 1\nwhen G\nend\n",
+    m46: "F = -> { X ||= Struct.new(:a) do def m46; end end }\nG = ->(_) { Object.const_get(:F).call }\n" \
+         "Y = G\ncase 1\nin Y\nend\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
