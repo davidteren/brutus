@@ -1,0 +1,29 @@
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_5d77ff44e75f4d 509-510,576-577
+lib/mutineer/config.rb
+  s_86a462b1b4a1b2::t_a6d9f68ebb59bd 247-266
+lib/mutineer/runner.rb
+  s_86a462b1b4a1b2::t_f9836ecac7a201 86-87,97-98
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_84304fe90cb65e 160-217
+test/config_test.rb
+  s_86a462b1b4a1b2::t_b77e65d6d15d5b 336-362
+test/runner_test.rb
+  s_86a462b1b4a1b2::t_7ed52d24f583de 1990-2018
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf2a7f50d1b3aafccca58db5a24f6b1c1f682b9b",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
