@@ -267,7 +267,14 @@ Reload also does not place a method that a second load of its file does not defi
 inside the value of a constant set with `||=` (`Cell ||= Struct.new(:x) do ... end`), and a method inside
 the statements of `unless defined?(Cell)` or `if !defined?(Cell)` (also as a modifier) when those statements
 write the constant `Cell` or open `class Cell` or `module Cell`. The first load set the constant, so the
-mutant text there never runs. Names match by their last part, so `defined?(A::Cell)` matches a write of
+mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant, in a file
+that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
+reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
+outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
+boot code is not seen: that call sets the constant first, so the mutated class
+is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
+`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 `else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not

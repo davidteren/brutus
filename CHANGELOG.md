@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reload keeps a class builder when a `redo` restarts only an inner block (#643).**
+  Since 1.11.0, any `redo` in a class-builder block made `--strategy reload` and `--daemon` treat that constant as code that runs again, so each load built a new class. A `redo` in a method, a nested block, a lambda or a loop restarts that one, not the builder. A subclass or an instance in another file then kept the old class, and a mutant in the builder scored `survived` with no message. Reload now keeps the class unless the `redo` restarts the builder block itself: one in the block's own statements, in a class or module body inside it, in a parameter default, in a def's receiver, or in a `for` collection. `--strategy redefine` and `--test-command` already ran that mutant. After the upgrade, `survived` can fall and `killed` can rise for such a file, so a score, a `--threshold` result and a `--baseline` new-survivor list can change. The 1.11.0 note for this rule says "the body of a `for` loop"; the index is rerun code too, and has been since that release.
+
+## [1.11.0] - 2026-12-02
+
 ### Added
 
 - **`--test-command` gets the `load_path` directories in `RUBYLIB` (#535).**
@@ -44,6 +51,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **`--test-command` starts on an app that locks another `uri` version (#611).**
+  Mutineer loads its output redaction into each test command Ruby before the app sets up Bundler. That code loaded the `uri` gem, so Ruby took the newest installed `uri`, and an app whose lockfile pins an older one stopped with `You have already activated uri ...` before any mutant ran. Fizzy, a Rails 8 app, showed it. The redaction code now loads no gem. This was broken since 1.9.0.
 - **A worker database setup closes its session when the first run-lock request raises (#587).**
   If a lost connection or a server restart made that request raise, the session stayed open and the client's raw error ended the setup. For PostgreSQL and MySQL, setup now closes the session and reports `could not provision <db> from <db>: <cause>`. A worker daemon whose first shared lock request raises at boot also closes its session, and the client's error still ends it unchanged. If closing the session raises too, the lock error is the one reported. No verdict was wrong before: the run stopped with an error.
 - **`--test-command` with `%{files}` inside a longer word exits 2 (#600).**
@@ -85,6 +94,7 @@ All notable changes to this project are documented here. The format is based on
   A mutant in a method there was never loaded and scored `survived`.
   Such a method is now `unplaceable` under reload, counted in `summary.unplaceable`. `--strategy redefine` and `--test-command` run it.
   The guard rule applies only when the guarded code writes the tested constant or opens that class or module. Names match by their last part.
+  A `||=` inside a `->` lambda that the file stores in a constant, in a file that names none of its stored lambdas anywhere else, such as `FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`, does not run while the file loads, so its methods reload as usual (#615). This holds only when the write is a statement whose value nothing reads (not the last statement of a body, block or `begin`, and not inside an expression such as `when (FACTORY = -> { ... })`), and the file's code outside its stored lambdas makes no method call other than `require`, `require_relative`, `attr_*`, a visibility call, `private_constant`, `freeze` or a class builder (`Struct.new`, `Data.define`, `Class.new`). Any other call, an `alias`, or a name of any stored lambda anywhere else in the file could reach a lambda while the file loads, so such a method stays `unplaceable`, as does one in a `lambda` or `proc` block or in a lambda held in a variable. Another file or boot code that calls the lambda before the mutant load is not seen, as for other state that other files set: that call sets the constant first, so the mutated class is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or `--test-command` for an app that calls such a lambda at boot.
   After the upgrade, `survived` can fall and `unplaceable` can rise for such a file, so a score and a `--threshold` result can change.
   The shapes are in 0 of 47,030 Ruby files of 744 gems and in 0 of 482 files of the Fizzy sample app and Mutineer's `lib/`.
   Still open: other guards, such as `return if defined?(Cell)` at the top of a file (#573).
@@ -102,7 +112,7 @@ All notable changes to this project are documented here. The format is based on
   A block with no parameter, made of method definitions on the class or `self` (not `def Other.m`, and not a hook such as `method_added` or `inherited`), constant assignments that read nothing of the class and build no new object, `attr_reader`, `attr_writer`, `attr_accessor`, visibility calls and nested `class` or `module` statements, runs again on that class, so its methods get real verdicts. This includes the methods that 1.10.0 marked `unplaceable` for a superclass constant (#503).
   A block with any other statement, such as `alias_method`, `include` or `delegate`, does not run again, and its methods are `unplaceable` under reload (#576). `--strategy redefine` runs them.
   A constant is not kept when the file assigns it twice, or may change it in a way that is not safe to repeat. That holds when the file names it anywhere other than in `Point.new`, `Point[...]`, `Point::NAME`, `Class.new(Point)`, a superclass, or a `class Point` statement whose body the block rule above accepts. So `Point.freeze`, `Alias = Point`, or a `class Point` or `class Point::Inner` statement with `alias_method` stop the reload from keeping it, and so does, anywhere in the file, a call such as `x.class_eval`, `x.alias_method`, `x.define_method`, `x.include`, `x.prepend` or `x.extend`, a `send` with a computed method name, an `eval`, `instance_eval`, `class_eval` or `module_eval` with a string, or a `class << expr` statement with an unsafe body whose expression is not a constant or `self`, because a kept class would get that change a second time and an `alias_method` chain would make the method call itself. Reload then builds that class again on each load, as before #528.
-  A constant is not kept either when the file assigns it in code that can run again, at any depth: a lambda, a block other than the block of a class builder (or such a block that its own `redo` restarts, not a `redo` inside a def, block, lambda or loop in it, other than in a parameter default, a def's receiver or a `for` collection, #643), the condition or body of a `while` or `until` loop, the index or body of a `for` loop, or the body and rescue of a `begin` or a `rescue` modifier whose own rescue has a `retry`, such as `FACTORY = -> { Point = Struct.new(:x) }`. That code builds a new class on each run, and a kept class made each run after the first return the first one, so a test that compared two calls failed for every mutant (#614). Such a constant keeps its text, as before #528. None of the 858 kept constants in the gem corpus is assigned in such code. A block that runs once while the file loads, such as `tap`, counts too (#622).
+  A constant is not kept either when the file assigns it in code that can run again, at any depth: a lambda, a block other than the block of a class builder (or such a block with a `redo`), the condition or body of a `while` or `until` loop, the body of a `for` loop, or the body and rescue of a `begin` or a `rescue` modifier whose own rescue has a `retry`, such as `FACTORY = -> { Point = Struct.new(:x) }`. That code builds a new class on each run, and a kept class made each run after the first return the first one, so a test that compared two calls failed for every mutant (#614). Such a constant keeps its text, as before #528. None of the 858 kept constants in the gem corpus is assigned in such code. A block that runs once while the file loads, such as `tap`, counts too (#622).
   When a class statement of the same file inherits from such a constant, which 1.10.0 kept (#503), each mutant of the file that loads now scores `error` with "superclass mismatch" (#527, #575). In the gem corpus, 16 files have this shape, in two gems (RuboCop's `variable_force/branch.rb` calls `Base.classes`).
   After the upgrade, `survived`, `killed` and `unplaceable` can each rise or fall for such a file, so a score, a `--threshold` result and a `--baseline` new-survivor list can change.
   858 such constants are kept in 47,030 Ruby files of 744 gems, and 303 of their 330 blocks run again. Reload does not keep 399 other such constants, which the same files may change.
@@ -3032,6 +3042,7 @@ Rails hardening + CI batch (issues #8–#13), all verified Rails-free.
 - `.mutineer.yml` configuration (CLI > config > default precedence).
 - Byte-correct source handling for multibyte (UTF-8) sources.
 
+[1.11.0]: https://github.com/davidteren/mutineer/releases/tag/v1.11.0
 [1.10.0]: https://github.com/davidteren/mutineer/releases/tag/v1.10.0
 [1.9.0]: https://github.com/davidteren/mutineer/releases/tag/v1.9.0
 [1.8.2]: https://github.com/davidteren/mutineer/releases/tag/v1.8.2
