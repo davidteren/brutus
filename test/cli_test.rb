@@ -19,10 +19,11 @@ class CliTest < Minitest::Test
 
   # An isolated project dir with the calculator fixtures copied in, so the run is
   # real but the .mutineer cache lands in the temp dir, never the repo.
-  # The [mutineer] old-format ignore warnings in a stderr capture.
+  # The [mutineer] old-format ignore warnings in a stderr capture (2.0: an
+  # old id matches nothing, and the warning names `mutineer migrate`).
   # The unmatched-entry warning starts the same way and is not one of these.
   def legacy_warnings(err)
-    err.lines.grep(/\A\[mutineer\] ignore entry .* old id format/)
+    err.lines.grep(/\A\[mutineer\] ignore entry .* is an old-format id/)
   end
 
   # The [mutineer] warning for an ignore entry that matched no mutant (#377).
@@ -1940,32 +1941,58 @@ class CliTest < Minitest::Test
     assert_match(/Equivalent#double/, out, "the non-suppressed mutation is still listed")
   end
 
-  # #126: an old-format ignore entry still suppresses its mutant, and the run
-  # warns once, naming the new id and scoping the list to this run.
-  def test_old_format_ignore_entry_warns_with_the_new_id
+  # 2.0 (#244 KTD3): an old-format ignore entry suppresses nothing. The run
+  # warns once and names `mutineer migrate`; the entry is in unmatched_ignores.
+  def test_old_format_ignore_entry_does_not_suppress_and_warns
     with_project do |proj|
       old, new = calculator_ids(proj)
       File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old}\n")
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                                "--operators", "arithmetic", "--jobs", "1", chdir: proj)
-      assert_equal 0, status.exitstatus, err
-      warnings = legacy_warnings(err)
-      assert_equal 1, warnings.size, err
-      assert_includes warnings.first, old
-      assert_includes warnings.first, new
-      assert_match(/only mutants in this run's sources and operators/, warnings.first)
-      assert_match(/every source/, warnings.first)
-      assert_match(/[Rr]eplace/, warnings.first)
-
-      # The JSON report counts the entry, so the Action can annotate it.
       out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                   "--operators", "arithmetic", "--jobs", "1", "--format", "json",
                                   chdir: proj)
       assert_equal 0, status.exitstatus, err
-      assert_equal({ "ignore" => 1, "baseline" => 0 }, JSON.parse(out)["summary"]["legacy_id_matches"])
-      # A matching old id is in use. It is not also an unmatched entry.
-      assert_equal [], JSON.parse(out)["summary"]["unmatched_ignores"]
+      warnings = legacy_warnings(err)
+      assert_equal 1, warnings.size, err
+      assert_equal "[mutineer] ignore entry #{old} is an old-format id. Mutineer 2.0 does not match old ids, " \
+                   "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+                   "of this run to rewrite it.\n", warnings.first
+      doc = JSON.parse(out)
+      assert_equal 0, doc["summary"]["ignored"]
+      assert_includes doc["killed"].map { |row| row["id"] }, new
+      assert_equal [old], doc["summary"]["unmatched_ignores"]
+      refute doc["summary"].key?("legacy_id_matches")
       assert_empty unmatched_warnings(err)
+    end
+  end
+
+  # An old id in a mapping matches nothing either (D1), and warns the same way.
+  def test_an_old_ignore_mapping_suppresses_nothing_and_warns
+    with_project do |proj|
+      old, = calculator_ids(proj)
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - id: #{old}\n    reason: same value\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--operators", "arithmetic", "--jobs", "1", "--format", "json",
+                                  chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 0, JSON.parse(out)["summary"]["ignored"]
+      assert_equal 1, legacy_warnings(err).size, err
+    end
+  end
+
+  # R10: under --only the stale-entry check is off, but an old id that hits a
+  # mutant of the run still warns: that is a fact about this run.
+  def test_only_run_still_warns_about_an_old_ignore_id
+    with_project do |proj|
+      old, = calculator_ids(proj)
+      stale = "0123456789ab"
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old}\n  - #{stale}\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--only", "Calculator#add", "--operators", "arithmetic", "--jobs", "1",
+                                  "--format", "json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, legacy_warnings(err).size, err
+      assert_empty unmatched_warnings(err)
+      assert_equal [old], JSON.parse(out)["summary"]["unmatched_ignores"]
     end
   end
 
@@ -2069,8 +2096,9 @@ class CliTest < Minitest::Test
 
   # #377: pairing drops a requested source that has no test, but its ignore
   # entries are still in use. A real run and a dry run of the same files
-  # list the same unmatched ids. An old-format id in that source still warns
-  # as an old id, not as unmatched.
+  # list the same unmatched ids. An old-format id in that source matches
+  # nothing (2.0): it is listed, and it gets the old-id warning, not the
+  # stale-entry one.
   def test_an_unpaired_source_ignore_is_not_unmatched
     Dir.mktmpdir("mutineer-unpaired") do |proj|
       FileUtils.mkdir_p(File.join(proj, "lib"))
@@ -2105,7 +2133,7 @@ class CliTest < Minitest::Test
       out, err, status = mutineer("run", "lib/a.rb", "lib/b.rb", "--jobs", "1", "--format", "json", chdir: proj)
       assert_equal 0, status.exitstatus, err
       assert_includes err, "no test found by convention for lib/b.rb"
-      assert_equal [stale], JSON.parse(out)["summary"]["unmatched_ignores"]
+      assert_equal [old_id, stale], JSON.parse(out)["summary"]["unmatched_ignores"]
       assert_equal [stale], unmatched_warnings(err).map { |line| line[/[0-9a-f]{12}/] }
       assert_equal 1, legacy_warnings(err).size
       assert_includes legacy_warnings(err).first, old_id
@@ -2113,7 +2141,7 @@ class CliTest < Minitest::Test
 
       dry_out, dry_err, dry = mutineer("run", "lib/a.rb", "lib/b.rb", "--dry-run", "--format", "json", chdir: proj)
       assert_equal 0, dry.exitstatus, dry_err
-      assert_equal [stale], JSON.parse(dry_out)["summary"]["unmatched_ignores"]
+      assert_equal [old_id, stale], JSON.parse(dry_out)["summary"]["unmatched_ignores"]
       assert_equal unmatched_warnings(err), unmatched_warnings(dry_err)
       assert_includes legacy_warnings(dry_err).join, old_id
     end
@@ -2157,7 +2185,7 @@ class CliTest < Minitest::Test
       config = Mutineer::Config.new(sources: [path], project_root: root, operators: ops,
                                     ignore: [stale, dropped_id, old_id, stale])
       extras = Mutineer::JobPlan.collect_jobs(config, classes).last
-      assert_equal [stale], Mutineer::CLI.unmatched_ignore_ids(config, extras)
+      assert_equal [stale, old_id], Mutineer::CLI.unmatched_ignore_ids(config, extras)
       narrowed = Mutineer::Config.new(sources: [path], project_root: root, operators: ops,
                                       ignore: [stale, dropped_id], only: "Str#other")
       assert_equal [], Mutineer::CLI.unmatched_ignore_ids(narrowed, extras)
@@ -2181,7 +2209,7 @@ class CliTest < Minitest::Test
 
   # --dry-run --since prints the same old-format warnings as a real run. No
   # ignored count is compared: a real run does not narrow ignored results.
-  def test_dry_run_with_since_prints_the_same_legacy_warnings
+  def test_dry_run_with_since_prints_the_same_old_id_warning
     with_project do |proj|
       [%w[init -q], %w[config user.email t@t], %w[config user.name t],
        %w[add .], %w[commit -qm base]].each do |args|
@@ -2197,6 +2225,19 @@ class CliTest < Minitest::Test
       assert_equal 0, run.exitstatus, run_err
       refute_empty legacy_warnings(dry_err)
       assert_equal legacy_warnings(run_err), legacy_warnings(dry_err)
+    end
+  end
+
+  # --fail-fast stops at the first survivor, but ids are matched before the
+  # run, so an old id still warns once.
+  def test_fail_fast_still_warns_about_a_bare_old_ignore_id
+    with_project do |proj|
+      old, = calculator_ids(proj)
+      File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old}\n")
+      _, err, = mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb", "--fail-fast",
+                         "--operators", "arithmetic", chdir: proj)
+      assert_equal 1, legacy_warnings(err).size, err
+      assert_empty unmatched_warnings(err)
     end
   end
 
@@ -3045,7 +3086,7 @@ class CliTest < Minitest::Test
   def test_dry_run_allows_output_same_file_as_baseline_without_writing_it
     with_project do |proj|
       baseline = File.join(proj, "base.json")
-      before = JSON.generate("schema_version" => "1.8", "survivors" => [])
+      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => 2 }, "survivors" => [])
       File.write(baseline, before)
       File.write(File.join(proj, ".mutineer.yml"), "baseline: base.json\n")
 
@@ -3063,7 +3104,7 @@ class CliTest < Minitest::Test
   def test_json_dry_run_rejects_output_same_file_as_baseline
     with_project do |proj|
       baseline = File.join(proj, "base.json")
-      before = JSON.generate("schema_version" => "1.8", "survivors" => [])
+      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => 2 }, "survivors" => [])
       File.write(baseline, before)
       File.symlink("base.json", File.join(proj, "link.json"))
 
@@ -3400,11 +3441,6 @@ class CliTest < Minitest::Test
     end
   end
 
-  # The [mutineer] regenerate-baseline warnings in a stderr capture.
-  def baseline_warnings(err)
-    err.lines.grep(/\A\[mutineer\] the baseline/)
-  end
-
   # Rewrites a --format json report as 1.2.0 wrote it: no summary.id_format, and
   # each survivor stored under its old-format id (no file path in the hash).
   def downgrade_baseline(proj, path)
@@ -3416,11 +3452,10 @@ class CliTest < Minitest::Test
     File.write(path, JSON.generate(doc))
   end
 
-  # #126 AE3 end to end, on the in-process and the external (--test-command)
-  # backend: a baseline in the old id format gives zero new and zero fixed
-  # survivors, one warning, and legacy_id_matches.baseline in the report. The
-  # same baseline in the new format gives no warning.
-  def test_old_format_baseline_matches_on_every_backend
+  # 2.0 (#244 U4): a baseline with no summary.id_format stores old-format ids,
+  # which 2.0 does not match. It exits 2 before the run, on every backend. The
+  # same baseline in the new format runs.
+  def test_baseline_without_id_format_exits_two
     [[], ["--test-command", "true %{files}"]].each do |backend|
       with_project do |proj|
         run = ->(*extra) do
@@ -3429,27 +3464,17 @@ class CliTest < Minitest::Test
         end
         _, err, first = run.("--output", "base.json")
         assert_equal 0, first.exitstatus, err
-        survived = JSON.parse(File.read(File.join(proj, "base.json")))["survivors"].size
-        refute_equal 0, survived
 
         out, err, status = run.("--baseline", "base.json")
         assert_equal 0, status.exitstatus, err
-        assert_empty baseline_warnings(err)
-        assert_equal({ "ignore" => 0, "baseline" => 0 }, JSON.parse(out)["summary"]["legacy_id_matches"])
+        refute JSON.parse(out)["summary"].key?("legacy_id_matches")
 
         downgrade_baseline(proj, File.join(proj, "base.json"))
         out, err, status = run.("--baseline", "base.json")
-        assert_equal 0, status.exitstatus, err
-        doc = JSON.parse(out)
-        assert_empty doc["baseline"]["new_survivors"], "backend #{backend.inspect}"
-        assert_empty doc["baseline"]["fixed_survivors"], "backend #{backend.inspect}"
-        assert_equal({ "ignore" => 0, "baseline" => survived }, doc["summary"]["legacy_id_matches"])
-        warnings = baseline_warnings(err)
-        assert_equal 1, warnings.size, err
-        assert_match(/old id format/, warnings.first)
-        assert_match(/old ids and files/, warnings.first)
-        assert_match(/--format json/, warnings.first)
-        assert_match(/every gate/, warnings.first)
+        assert_equal 2, status.exitstatus, "backend #{backend.inspect}: #{err}"
+        assert_equal "", out
+        assert_includes err, "base.json has no summary.id_format, so it stores old-format ids, which " \
+                             "Mutineer 2.0 does not match. Generate a new baseline with --format json."
       end
     end
   end
@@ -3515,48 +3540,22 @@ class CliTest < Minitest::Test
   end
 
   def test_unmatched_ignore_warning_has_the_full_text
-    _, err = capture_io { Mutineer::CLI.warn_unmatched_ignores(%w[0123456789ab]) }
+    _, err = capture_io { Mutineer::CLI.warn_unmatched_ignores(%w[0123456789ab], Set.new) }
     assert_equal "[mutineer] ignore entry 0123456789ab matched no mutant in this run's sources and operators. " \
                  "If those cover its code, the entry is stale: remove it.\n",
                  err
   end
 
-  def test_old_ignore_warning_has_the_full_text
-    matches = { "aaaaaaaaaaaa" => [{ id: "bbbbbbbbbbbb", file: "a.rb", subject: "A#m" }] }
-    _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(matches) }
-    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa uses the old id format, which did not include the " \
-                 "file path. It matched these new ids: bbbbbbbbbbbb (a.rb, A#m). This list covers only mutants in " \
-                 "this run's sources and operators; a run over every source gives the complete " \
-                 "replacement. Replace aaaaaaaaaaaa with the new ids in your ignore list. To update the file, " \
-                 "run `mutineer migrate`. #{Mutineer::BECOMES_ERROR_IN_2_0}.\n",
-                 err
-  end
-
-  def test_over_match_ignore_warning_has_the_full_text
-    matches = {
-      "aaaaaaaaaaaa" => [
-        { id: "bbbbbbbbbbbb", file: "a.rb", subject: "A#m" },
-        { id: "cccccccccccc", file: "b.rb", subject: "A#m" }
-      ]
-    }
-    _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(matches) }
-    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa uses the old id format, which did not include the " \
-                 "file path. It matched these new ids: bbbbbbbbbbbb (a.rb, A#m), cccccccccccc (b.rb, A#m). " \
-                 "This list covers only mutants in this run's sources and operators; a run over every source " \
-                 "gives the complete replacement. aaaaaaaaaaaa over-matched: the old format could not tell these " \
-                 "mutants apart. Replace aaaaaaaaaaaa and keep only the ids for the mutant you meant to ignore, " \
-                 "not all of them. To update the file, run `mutineer migrate`. #{Mutineer::BECOMES_ERROR_IN_2_0}.\n",
-                 err
-  end
-
-  def test_old_baseline_warning_has_the_full_text
-    _, err = capture_io { Mutineer::CLI.warn_legacy_baseline }
-    assert_equal "[mutineer] the baseline uses the old id format, which did not include the file " \
-                 "path, so survivors were matched on their old ids and files. Please generate a new " \
-                 "baseline with `--format json`, but only after every gate that reads it runs this " \
-                 "mutineer version or later. #{Mutineer::BECOMES_ERROR_IN_2_0}.\n",
-                 err
-    assert_includes err, "generate a new baseline with `--format json`"
+  # An id that is no old id keeps the #377 text and does not name migrate.
+  def test_unmatched_ignore_warning_names_migrate_only_for_an_old_id
+    _, err = capture_io do
+      Mutineer::CLI.warn_unmatched_ignores(%w[aaaaaaaaaaaa 0123456789ab], Set["aaaaaaaaaaaa"])
+    end
+    lines = err.lines
+    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa is an old-format id. Mutineer 2.0 does not match old ids, " \
+                 "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+                 "of this run to rewrite it.\n", lines[0]
+    refute_includes lines[1], "migrate"
   end
 
   def test_migrate_rewrites_old_ids_and_keeps_comments_and_key_order
@@ -3663,23 +3662,39 @@ class CliTest < Minitest::Test
     end
   end
 
-  def test_migrate_then_run_ignores_the_same_mutants_without_a_legacy_warning
+  # 2.0: the old id ignores nothing and warns; after `migrate` the new id
+  # ignores the mutant the old id named, with no warning.
+  def test_migrate_then_run_ignores_the_mutant_the_old_id_did_not
     with_project do |proj|
       old1, new1 = arithmetic_id_pairs(proj).first
       File.write(File.join(proj, ".mutineer.yml"), "ignore:\n  - #{old1}\noperators:\n  - arithmetic\n")
       before, err, status = ignored_ids(proj)
       assert_equal 0, status.exitstatus, err
-      assert_equal [new1], before
+      assert_empty before
       refute_empty legacy_warnings(err)
       assert_includes err, "mutineer migrate"
-      assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
 
       _out, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
       assert_equal 0, status.exitstatus, err
 
       after, err, status = ignored_ids(proj)
       assert_equal 0, status.exitstatus, err
-      assert_equal before, after
+      assert_equal [new1], after
+      assert_empty legacy_warnings(err)
+    end
+  end
+
+  # A mapping keeps its reason through migrate, and the run then ignores it.
+  def test_migrate_rewrites_an_ignore_mapping_and_the_run_still_ignores_it
+    with_project do |proj|
+      old1, new1 = arithmetic_id_pairs(proj).first
+      File.write(File.join(proj, ".mutineer.yml"),
+                 "ignore:\n  - id: #{old1}\n    reason: same value\noperators:\n  - arithmetic\n")
+      _out, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      after, err, status = ignored_ids(proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal [new1], after
       assert_empty legacy_warnings(err)
     end
   end
@@ -4061,7 +4076,7 @@ class CliTest < Minitest::Test
         end
       RUBY
       File.write(File.join(proj, "base.json"), JSON.generate("schema_version" => Mutineer::Reporter::SCHEMA_VERSION,
-                                                             "survivors" => []))
+                                                             "summary" => { "id_format" => 2 }, "survivors" => []))
       File.write(File.join(proj, ".mutineer.yml"), yaml)
       [%w[init -q], %w[config user.email t@t], %w[config user.name t], %w[add .], %w[commit -qm base]].each do |args|
         assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), args.join(" ")

@@ -28,7 +28,7 @@ module FizzySample
 
   # Integer hashes in `summary`, compared by inner key so a count that moves
   # between operators fails even when the total stays the same.
-  NESTED = %w[declined_by_operator legacy_id_matches].freeze
+  NESTED = %w[declined_by_operator].freeze
 
   # Lines of run.log printed when a run fails.
   LOG_TAIL = 40

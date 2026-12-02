@@ -181,11 +181,9 @@ run_step case9 STUB_EXIT=0 OUTPUT="$SCRATCH/case9/out.json"
 [ -s "$SCRATCH/case9/out.json" ] && echo "  OK: caller output delivered" || echo "  FAIL: caller output missing"
 grep -A1 'report<<' "$SCRATCH/case9/gh-output.txt" | grep -q "case9/out.json" && echo "  OK: report output names caller path" || echo "  FAIL: report output wrong"
 
-echo; echo "== 10: report counts old-format id matches (expects one old-format id warning) =="
+echo; echo "== 10: a report with 1.x old-format id counts (2.0: no old-format id annotation) =="
 run_step case10 STUB_REPORT="$SCRATCH/report-legacy.json"
-grep 'title=Old-format mutant ids' "$SCRATCH/case10/stdout.txt"
-[ "$(grep -c 'title=Old-format mutant ids' "$SCRATCH/case10/stdout.txt")" = "1" ] && echo "  OK: one old-format id warning" || echo "  FAIL: expected exactly one old-format id warning"
-grep -q 'title=Old-format mutant ids' "$SCRATCH/case1/stdout.txt" && echo "  FAIL: old-format id warning without legacy_id_matches" || echo "  OK: no old-format id warning when the report has no counts"
+grep -q 'title=Old-format mutant ids' "$SCRATCH/case10/stdout.txt" && echo "  FAIL: 2.0 Action still annotates old-format ids" || echo "  OK: no old-format id annotation"
 
 echo; echo "== 11: exit 1 with output and baseline as the same file (expects exit 2, file unchanged) =="
 mkdir -p .mutineer

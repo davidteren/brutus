@@ -1139,16 +1139,14 @@ module Mutineer
 
       aggregate, source_map, extras = Runner.execute(config)
       # Pairing drops unpaired sources before collect_jobs. Their ids still
-      # count, so a real run agrees with a dry run of the same files. The
-      # baseline keeps the paired id map: an unpaired mutant is not a survivor.
-      legacy_matches = merged_legacy_matches(extras[:legacy_ignore_matches], unpaired_ids[:legacy_ignore_matches])
-      warn_legacy_ignore_matches(legacy_matches)
+      # count, so a real run agrees with a dry run of the same files.
       # Matched before --since narrows the jobs, so an entry for a mutant
-      # outside the diff is not listed. --only returns an empty list.
+      # outside the diff is not listed. Under --only the list holds only
+      # old-format ids that hit a mutant of the run.
       known = { id_map: extras[:id_map].merge(unpaired_ids[:id_map]),
                 dropped_id_map: extras[:dropped_id_map].merge(unpaired_ids[:dropped_id_map]) }
       unmatched_ignores = unmatched_ignore_ids(config, known)
-      warn_unmatched_ignores(unmatched_ignores)
+      warn_unmatched_ignores(unmatched_ignores, old_ids(known))
       matrix = KillMatrix.new(aggregate.results) if config.matrix
       reporter = Reporter.new(aggregate, source_map, matrix: matrix, unpaired: unpaired,
                               fail_fast: config.fail_fast)
@@ -1164,14 +1162,8 @@ module Mutineer
                                                                partial: config.fail_fast || !config.only.nil?,
                                                                sources: config.sources,
                                                                operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
-                                                               id_map: extras[:id_map],
                                                                project_root: config.project_root)
               end
-      warn_legacy_baseline if delta&.legacy_matches&.positive?
-
-      # ignore counts old-format entries (one warning each), not the ids they matched.
-      legacy_id_matches = { ignore: legacy_matches.size,
-                            baseline: delta ? delta.legacy_matches : 0 }
       phases = extras.fetch(:timing, {})
       growth_rows = extras.fetch(:callback_growth, [])
       timing = { total_seconds: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started,
@@ -1179,7 +1171,7 @@ module Mutineer
                  clean_check_seconds: phases[:clean_check_seconds], mutants_seconds: phases[:mutants_seconds] }
       reporter.report(out: $stdout, err: $stderr, threshold: config.threshold,
                       format: config.format, output: config.output, baseline: delta,
-                      scoped: !config.since.nil?, legacy_id_matches: legacy_id_matches,
+                      scoped: !config.since.nil?,
                       unmatched_ignores: unmatched_ignores,
                       declined: extras.fetch(:declined, {}), subjects: extras.fetch(:subjects, 0),
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
@@ -1361,50 +1353,43 @@ module Mutineer
     end
 
     # `ignore:` ids that match no mutant in this run's sources and operators.
-    # The set is the new ids and old-format ids from {JobPlan.collect_jobs}
-    # (`id_map` and `dropped_id_map`), including sources pairing skipped
-    # ({JobPlan.unpaired_counts}), so a dropped repeat of an edit counts as
-    # matched (#275) and an old-format id that still matches is not listed
-    # (the legacy warning names it). Matching happens before `--since` narrows
-    # the jobs, so an entry for a mutant outside the diff is not listed.
-    # `--only` returns an empty list: methods are narrowed before matching, so
-    # a miss there would not mean the entry is stale. File order, each id once.
+    # Only current ids match (2.0): the set is the new ids from
+    # {JobPlan.collect_jobs} (the keys of `id_map` and `dropped_id_map`),
+    # including sources pairing skipped ({JobPlan.unpaired_counts}), so a
+    # dropped repeat of an edit counts as matched (#275). An old-format id is
+    # unmatched. Matching happens before `--since` narrows the jobs, so an
+    # entry for a mutant outside the diff is not listed. Under `--only` the
+    # list holds only old-format ids that hit a mutant of the run: methods are
+    # narrowed before matching, so any other miss would not mean the entry is
+    # stale. File order, each id once.
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the {JobPlan.collect_jobs} extras (`:id_map`,
     #   `:dropped_id_map`).
     # @return [Array<String>] unmatched ids.
     def self.unmatched_ignore_ids(config, extras)
-      return [] if config.only
-
       known = {}
-      [extras[:id_map], extras[:dropped_id_map]].each do |map|
-        map&.each do |new_id, old_id|
-          known[new_id] = true
-          known[old_id] = true
-        end
-      end
+      [extras[:id_map], extras[:dropped_id_map]].each { |map| map&.each_key { |id| known[id] = true } }
+      old = config.only ? old_ids(extras) : nil
       seen = {}
       Array(config.ignore).each_with_object([]) do |id, out|
-        next if known[id] || seen[id]
+        next if known[id] || seen[id] || (old && !old.include?(id))
 
         seen[id] = true
         out << id
       end
     end
 
-    # Old-format ignore matches from the paired run plus sources pairing
-    # skipped. Arrays are copied, so the paired extras stay unchanged.
+    # The old-format ids of the mutants in this run (the values of `id_map`
+    # and `dropped_id_map`). An `ignore:` entry equal to one of them is an old
+    # id that 2.0 no longer matches.
     #
-    # @param paired [Hash{String => Array}] old id => hits from the paired run.
-    # @param unpaired [Hash{String => Array}] the same from unpaired sources.
-    # @return [Hash{String => Array}]
-    def self.merged_legacy_matches(paired, unpaired)
-      merged = paired.to_h { |old, hits| [old, hits.dup] }
-      unpaired.each do |old, hits|
-        (merged[old] ||= []).concat(hits)
+    # @param extras [Hash] the {JobPlan.collect_jobs} extras.
+    # @return [Set<String>]
+    def self.old_ids(extras)
+      [extras[:id_map], extras[:dropped_id_map]].each_with_object(Set.new) do |map, set|
+        map&.each_value { |id| set << id }
       end
-      merged
     end
 
     # Warns when a reload left a class with more callbacks than it had (#479):
@@ -1431,58 +1416,26 @@ module Mutineer
       rows.each { |name, file| warn "[mutineer]   #{name.inspect[1...-1]} (#{file.inspect[1...-1]})" }
     end
 
-    # Warns once per `ignore:` entry that matched no mutant (#377). The text
-    # says the list covers only this run, so a run of some files does not
-    # claim an entry is stale in the rest of the project. The exit code does
-    # not change. `--only` passes an empty list ({unmatched_ignore_ids}).
+    # Warns once per `ignore:` entry that matched no mutant (#377). An entry
+    # that is the old-format id of a mutant in this run gets the `mutineer
+    # migrate` text: 2.0 does not match old ids. Any other text says the list
+    # covers only this run, so a run of some files does not claim an entry is
+    # stale in the rest of the project. The exit code does not change.
     #
     # @param ids [Array<String>] unmatched ids, in file order.
+    # @param old_ids [Set<String>] the old-format ids of this run's mutants ({old_ids}).
     # @return [void]
-    def self.warn_unmatched_ignores(ids)
+    def self.warn_unmatched_ignores(ids, old_ids)
       ids.each do |id|
-        warn "[mutineer] ignore entry #{id} matched no mutant in this run's sources and operators. " \
-             "If those cover its code, the entry is stale: remove it."
+        if old_ids.include?(id)
+          warn "[mutineer] ignore entry #{id} is an old-format id. Mutineer 2.0 does not match old ids, " \
+               "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+               "of this run to rewrite it."
+        else
+          warn "[mutineer] ignore entry #{id} matched no mutant in this run's sources and operators. " \
+               "If those cover its code, the entry is stale: remove it."
+        end
       end
-    end
-
-    # Warns once per old-format `ignore:` entry (#126), naming each new id it
-    # matched with that mutant's file and subject. mutineer cannot tell a full
-    # run from a narrowed one, so the text always says the list covers only this
-    # run's mutants. An entry that matched more than one distinct mutant (in
-    # other files, or same-named methods in one file) over-matched: the old id
-    # could not tell them apart, so replacing it with every new id would keep
-    # suppressing the mutants it hid by accident.
-    #
-    # @param matches [Hash{String => Array<Hash{Symbol => String}>}] old-format
-    #   entry => one `{id:, file:, subject:}` hash per matched mutant.
-    # @return [void]
-    def self.warn_legacy_ignore_matches(matches)
-      matches.each do |old, hits|
-        listed = hits.map { |h| "#{h[:id]} (#{h[:file]}, #{h[:subject]})" }.join(", ")
-        advice = if hits.map { |h| h[:id] }.uniq.size > 1
-                   "#{old} over-matched: the old format could not tell these mutants apart. " \
-                     "Replace #{old} and keep only the ids for the mutant you meant to ignore, not all of them."
-                 else
-                   "Replace #{old} with the new ids in your ignore list."
-                 end
-        warn "[mutineer] ignore entry #{old} uses the old id format, which did not include the " \
-             "file path. It matched these new ids: #{listed}. This list covers only mutants in " \
-             "this run's sources and operators; a run over every source gives the complete " \
-             "replacement. #{advice} To update the file, run `mutineer migrate`. " \
-             "#{BECOMES_ERROR_IN_2_0}."
-      end
-    end
-
-    # Warns once that the --baseline file stores old-format ids (#126), so the
-    # diff fell back to matching on them. Called only when a survivor matched
-    # through an old id alone.
-    #
-    # @return [void]
-    def self.warn_legacy_baseline
-      warn "[mutineer] the baseline uses the old id format, which did not include the file " \
-           "path, so survivors were matched on their old ids and files. Please generate a new " \
-           "baseline with `--format json`, but only after every gate that reads it runs this " \
-           "mutineer version or later. #{BECOMES_ERROR_IN_2_0}."
     end
 
     # Runs dry-run mode. Reuses JobPlan.collect_jobs (+ scope_since) so the
@@ -1495,9 +1448,8 @@ module Mutineer
     def self.dry_run(config)
       operator_classes = MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
       jobs, ignored_results, source_map, extras = JobPlan.collect_jobs(config, operator_classes)
-      warn_legacy_ignore_matches(extras[:legacy_ignore_matches])
       unmatched_ignores = unmatched_ignore_ids(config, extras)
-      warn_unmatched_ignores(unmatched_ignores)
+      warn_unmatched_ignores(unmatched_ignores, old_ids(extras))
       # A real run drops the sources pairing skips; the dry run lists them.
       unpaired_files = dry_run_unpaired_sources(config)
       in_unpaired = lambda do |file|

@@ -211,56 +211,60 @@ class EquivalentMutantTest < Minitest::Test
     refute Mutineer::JobPlan.suppressed?(:arithmetic, 1, %w[abc123 old], {}, Set["other"])
   end
 
-  def test_suppressed_by_legacy_ignore_id
-    assert Mutineer::JobPlan.suppressed?(:arithmetic, 1, %w[abc123 old], {}, Set["old"])
+  # 2.0: only the current id suppresses (#244 KTD3).
+  def test_suppressed_ignores_an_old_format_id
+    refute Mutineer::JobPlan.suppressed?(:arithmetic, 1, "abc123", {}, Set["old"])
   end
 
-  # --- #126: old-format ignore entries keep working, reported as data ---
+  # --- 2.0: an old-format ignore entry matches nothing (#126, #244) ---
 
   # One method in a class reopened in two files: the old id formula ignores the
   # path, so both files' first mutant share one old-format id.
   COLLIDING = "class Shared\n  def f(a) = a + 1\nend\n"
 
-  def test_new_format_entry_suppresses_one_mutant_without_legacy_match
+  def test_new_format_entry_suppresses_one_mutant
     with_colliding_files do |root|
       new_a = new_id(root, "a.rb")
       _, ignored, _, extras = collect(root, %w[a.rb b.rb], ignore: [new_a])
       assert_equal [new_a], ignored.map(&:id)
-      assert_empty extras[:legacy_ignore_matches]
+      refute extras.key?(:legacy_ignore_matches)
     end
   end
 
-  def test_old_format_entry_suppresses_its_mutant_and_reports_the_new_id
+  def test_old_format_entry_suppresses_nothing
     with_colliding_files do |root|
       old = legacy_id(root, "a.rb")
-      _, ignored, _, extras = collect(root, %w[a.rb], ignore: [old])
-      assert_equal [new_id(root, "a.rb")], ignored.map(&:id)
-      assert_equal({ old => [match(root, "a.rb")] }, extras[:legacy_ignore_matches])
+      jobs, ignored, = collect(root, %w[a.rb], ignore: [old])
+      assert_empty ignored
+      assert_includes jobs.map { |j| j[2] }, new_id(root, "a.rb")
     end
   end
 
-  def test_colliding_old_format_entry_suppresses_both_and_lists_both_new_ids
+  def test_old_id_does_not_ignore_either_colliding_declaration
     with_colliding_files do |root|
       old = legacy_id(root, "a.rb")
       assert_equal old, legacy_id(root, "b.rb"), "precondition: the old ids collide"
-      expected = [new_id(root, "a.rb"), new_id(root, "b.rb")]
-      refute_equal expected[0], expected[1]
-
-      _, ignored, _, extras = collect(root, %w[a.rb b.rb], ignore: [old])
-      assert_equal expected, ignored.map(&:id)
-      assert_equal({ old => [match(root, "a.rb"), match(root, "b.rb")] }, extras[:legacy_ignore_matches])
+      _, ignored, = collect(root, %w[a.rb b.rb], ignore: [old])
+      assert_empty ignored
     end
   end
 
-  # The old entry still over-matches b.rb even when a.rb's new id is listed, so
-  # it must be reported for migration, not silently kept.
-  def test_old_entry_listed_beside_its_new_id_is_still_reported
+  # D1: an old id in a mapping (with a reason) matches nothing either.
+  def test_an_old_mapping_id_suppresses_neither_colliding_mutant
     with_colliding_files do |root|
       old = legacy_id(root, "a.rb")
+      _, ignored, = collect(root, %w[a.rb b.rb], ignore: [old], ignore_reasons: { old => "same value" })
+      assert_empty ignored
+    end
+  end
+
+  # A current id in a mapping suppresses its own mutant only, not the other file's.
+  def test_a_mapping_id_that_is_already_current_does_not_suppress_the_other_file
+    with_colliding_files do |root|
       new_a = new_id(root, "a.rb")
-      _, ignored, _, extras = collect(root, %w[a.rb b.rb], ignore: [new_a, old])
-      assert_equal [new_a, new_id(root, "b.rb")], ignored.map(&:id)
-      assert_equal({ old => [match(root, "a.rb"), match(root, "b.rb")] }, extras[:legacy_ignore_matches])
+      _, ignored, = collect(root, %w[a.rb b.rb], ignore: [new_a], ignore_reasons: { new_a => "same value" })
+      assert_equal [new_a], ignored.map(&:id)
+      assert_equal "same value", ignored.first.reason
     end
   end
 
@@ -291,12 +295,11 @@ class EquivalentMutantTest < Minitest::Test
     end
   end
 
-  def test_entry_matching_nothing_is_not_a_legacy_match
+  def test_entry_matching_nothing_suppresses_nothing
     with_colliding_files do |root|
-      jobs, ignored, _, extras = collect(root, %w[a.rb b.rb], ignore: ["0123456789ab"])
+      jobs, ignored, = collect(root, %w[a.rb b.rb], ignore: ["0123456789ab"])
       assert_empty ignored
       refute_empty jobs
-      assert_empty extras[:legacy_ignore_matches]
     end
   end
 
@@ -304,36 +307,23 @@ class EquivalentMutantTest < Minitest::Test
     with_colliding_files do |root|
       old = legacy_id(root, "a.rb")
       jobs, ignored, _, extras = collect(root, %w[a.rb b.rb], ignore: [old])
+      assert_empty ignored
       ids = jobs.map { |j| j[2] } + ignored.map(&:id)
       assert_equal ids.sort, extras[:id_map].keys.sort
       assert_equal old, extras[:id_map][new_id(root, "b.rb")]
     end
   end
 
-  # An old entry that matched mutants in two files over-matched: the warning
-  # names each new id with its file and subject, and says to keep only the ids
-  # of the mutant that was meant to be ignored.
-  def test_warning_for_an_entry_matching_two_files_names_both_and_warns_of_over_match
+  # The old-id warning names `mutineer migrate` for an entry that is the
+  # old-format id of a mutant in the run (#244 U4).
+  def test_old_id_warning_names_migrate
     with_colliding_files do |root|
       old = legacy_id(root, "a.rb")
       _, _, _, extras = collect(root, %w[a.rb b.rb], ignore: [old])
-      _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(extras[:legacy_ignore_matches]) }
-      assert_includes err, "#{new_id(root, 'a.rb')} (a.rb, Shared#f)"
-      assert_includes err, "#{new_id(root, 'b.rb')} (b.rb, Shared#f)"
-      assert_match(/over-matched: the old format could not tell these mutants apart/, err)
-      assert_match(/keep only the ids for the mutant you meant to ignore/, err)
-      refute_match(/Replace #{old} with the new ids/, err)
-    end
-  end
-
-  def test_warning_for_an_entry_matching_one_file_has_no_over_match_wording
-    with_colliding_files do |root|
-      old = legacy_id(root, "a.rb")
-      _, _, _, extras = collect(root, %w[a.rb], ignore: [old])
-      _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(extras[:legacy_ignore_matches]) }
-      assert_includes err, "#{new_id(root, 'a.rb')} (a.rb, Shared#f)"
-      refute_match(/over-match/, err)
-      assert_match(/Replace #{old} with the new ids/, err)
+      _, err = capture_io { Mutineer::CLI.warn_unmatched_ignores([old], Mutineer::CLI.old_ids(extras)) }
+      assert_equal "[mutineer] ignore entry #{old} is an old-format id. Mutineer 2.0 does not match old ids, " \
+                   "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
+                   "of this run to rewrite it.\n", err
     end
   end
 
@@ -443,18 +433,18 @@ class EquivalentMutantTest < Minitest::Test
     end
   end
 
-  def test_same_file_collision_gets_the_keep_only_what_you_meant_advice
+  # An old id shared by two declarations in one file ignores neither (2.0).
+  def test_same_file_collision_old_id_ignores_neither_declaration
     Dir.mktmpdir("mutineer-ids") do |root|
       File.write(File.join(root, "dsl.rb"), SAME_FILE_TWICE)
       path = File.join(root, "dsl.rb")
       subject = Mutineer::Project.discover([path]).first
       source = File.read(path)
       old = Mutineer::MutantId.legacy_for(subject, Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first, source)
-      _, _, _, extras = collect(root, %w[dsl.rb], ignore: [old])
-      assert_equal 2, extras[:legacy_ignore_matches][old].map { |h| h[:id] }.uniq.size
-      _, err = capture_io { Mutineer::CLI.warn_legacy_ignore_matches(extras[:legacy_ignore_matches]) }
-      assert_match(/over-matched/, err)
-      assert_match(/keep only the ids for the mutant you meant/, err)
+      jobs, ignored, _, extras = collect(root, %w[dsl.rb], ignore: [old])
+      assert_empty ignored
+      assert_equal 2, jobs.size
+      assert_equal [old], extras[:id_map].values.uniq
     end
   end
 
@@ -487,11 +477,6 @@ class EquivalentMutantTest < Minitest::Test
 
   def new_id(root, file)
     Mutineer::MutantId.for(*first_mutant(root, file), path: file)
-  end
-
-  # The legacy_ignore_matches entry for the first mutant of `file`.
-  def match(root, file)
-    { id: new_id(root, file), file: file, subject: "Shared#f" }
   end
 
   def render_json(agg, source_map)

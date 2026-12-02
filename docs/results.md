@@ -121,7 +121,7 @@ Duplicate names can occur with two top-level `def index` definitions in separate
 
 The project root is the run directory, or the Action's `working-directory`. Use the same root for stable ids.
 
-A current-format `ignore:` entry stays in the file when its mutant's id changes. It then usually matches nothing, but after an operator starts or stops declining a swap it can match a different mutant. If the entry has a reason, that reason still reads as if it applied. An old-format entry that still matches a mutant is not one of these: the old-id warning names it.
+A current-format `ignore:` entry stays in the file when its mutant's id changes. It then usually matches nothing, but after an operator starts or stops declining a swap it can match a different mutant. If the entry has a reason, that reason still reads as if it applied. An old-format entry that equals the old id of a mutant in the run gets the old-id warning instead, which names `mutineer migrate`.
 
 `run` warns once for each such entry and still exits 0:
 
@@ -129,32 +129,27 @@ A current-format `ignore:` entry stays in the file when its mutant's id changes.
 [mutineer] ignore entry 0123456789ab matched no mutant in this run's sources and operators. If those cover its code, the entry is stale: remove it.
 ```
 
-The warning covers only that run's sources and operators. A run of some files warns about an entry whose mutant is in a file you did not pass. That entry may still match a full run. A source you did pass, and that pairing skipped because it has no test, still counts: its entries are not called unmatched, and `run` agrees with `run --dry-run` of the same files. `--since` does not add a warning: ignores are matched before the diff narrows the run, so an entry for a mutant outside the diff stays quiet. `--only` skips the warning, because it narrows methods before matching.
+The warning covers only that run's sources and operators. A run of some files warns about an entry whose mutant is in a file you did not pass. That entry may still match a full run. A source you did pass, and that pairing skipped because it has no test, still counts: its entries are not called unmatched, and `run` agrees with `run --dry-run` of the same files. `--since` does not add a warning: ignores are matched before the diff narrows the run, so an entry for a mutant outside the diff stays quiet. `--only` skips the stale-entry warning, because it narrows methods before matching. It still warns about an old-format id that hits a mutant of the run.
 
-The JSON report lists the ids in `summary.unmatched_ignores`, in file order, each id once. Under `--only` the list is empty. An empty list there does not mean every entry matched. `--dry-run` prints the same warning, and `--dry-run --format json` lists the same ids.
+The JSON report lists the ids in `summary.unmatched_ignores`, in file order, each id once. Under `--only` the list holds only old-format ids that hit a mutant of the run. An empty list there does not mean every entry matched. `--dry-run` prints the same warning, and `--dry-run --format json` lists the same ids.
 
 `mutineer migrate --dry-run` over every source lists entries that match nothing and exits 1. It writes nothing. A CI job can rely on that exit code in 1.x and after 2.0. Use the same sources and `--operators` as a full `run`. A dropped repeat of an edit still counts as matched, so it is not listed.
 
-**Migrating from ids without the file path.** Before 1.3, ids omitted file paths, allowing collisions between files (issue #126). Old ids work until 2.0, with warnings.
+**Migrating from ids without the file path.** Before 1.3, ids omitted file paths, allowing collisions between files (issue #126). 1.x matched old ids with warnings. In 2.0 an old id matches nothing: bare or in a mapping, in `ignore:` or in a baseline.
 
 | Setting | Compatibility and action |
 | --- | --- |
-| `ignore:` | Old entries still suppress mutants. Warnings list new ids, files, and methods for each entry. |
-| One match | Replace the old entry with the new id. |
+| `ignore:` | An old entry suppresses nothing. The run warns once for each old entry that equals the old id of a mutant in the run, and names `mutineer migrate`. |
+| One match | `mutineer migrate` replaces the old entry with the new id. |
 | Multiple matches | The old entry also hid unintended mutants. Keep only intended ids, including across same-named methods or different files. |
-| Full migration list | Run every source and operator set you use, including Tier-2 (additional operators) `--operators`. Warnings cover only that run. |
+| Full migration list | Run `migrate` with every source and operator set you use, including Tier-2 (additional operators) `--operators`. |
 | `mutineer migrate` | Writes every matching new id for bare-id entries. A mapping entry that matches several mutants is not rewritten; split it by hand. Delete unintended ids. See [Migrate old ignore ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#migrate-old-ignore-ids). |
-| `--baseline` | Matches survivors by old id and file. Stored absolute paths outside the project root match by old id alone. |
-| Baseline replacement | Generate with `--format json` when prompted. `migrate` does not rewrite baselines. |
-
-Generate a new baseline only after every reader uses 1.3 or later. Older versions treat every new-format survivor as new. The Action uses `version:`, or `Gemfile.lock` with `use-bundler: true`. Your CI job uses `Gemfile.lock`.
+| `--baseline` | A baseline with no `summary.id_format` exits 2. Generate a new one with `--format json`. `migrate` does not rewrite baselines. |
 
 | JSON field | Meaning |
 | --- | --- |
 | `summary.id_format` | `2` identifies the new format |
-| `summary.legacy_id_matches.ignore` | Count of matched old-format ignore entries |
-| `summary.legacy_id_matches.baseline` | Count of survivors matched only through an old baseline id |
-| `summary.unmatched_ignores` | Ids of `ignore:` entries that matched no mutant in this run. Empty under `--only`, which does not mean every entry matched |
+| `summary.unmatched_ignores` | Ids of `ignore:` entries that matched no mutant in this run, old-format ids included. Under `--only`, only old-format ids that hit a mutant of the run, so an empty list does not mean every entry matched |
 
 Mutineer searches parent directories for `.mutineer.yml`. A config above the run directory triggers an ignore-id warning, except in your home directory. The warning names the correct run directory.
 

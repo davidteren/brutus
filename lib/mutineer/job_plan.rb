@@ -32,15 +32,11 @@ module Mutineer
     # the parent can reattach it after the run. Shared by the in-process,
     # external, and daemon backends so job selection can never drift.
     #
-    # Each mutant also gets its old-format id ({MutantId.legacy_for}), so an ignore
-    # entry stored before ids carried the path still suppresses it. Prints nothing:
-    # the extras hash returns, as data, `legacy_ignore_matches` (each old-format
-    # ignore entry that matched a mutant through its old-format id => one
-    # `{id:, file:, subject:}` hash per matched mutant, in collection order: its
-    # new id, its project-relative file and its subject's qualified name;
-    # recorded even when a new id is also listed, since the old entry still
-    # over-matches other files), `id_map` (every reported mutant's new id =>
-    # its old-format id), `dropped_id_map` (the same for each dropped repeat of
+    # Only the current id suppresses a mutant (2.0): an old-format ignore entry
+    # matches nothing. Each mutant still gets its old-format id
+    # ({MutantId.legacy_for}) for `mutineer migrate` and the old-id warning.
+    # Prints nothing: the extras hash returns, as data, `id_map` (every
+    # reported mutant's new id => its old-format id), `dropped_id_map` (the same for each dropped repeat of
     # an edit: its id is still current for `mutineer migrate`), `copies` (each
     # kept mutant's id => the ids dropped as repeats of that edit, in drop
     # order, #374) and `declined`
@@ -70,8 +66,7 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration.
     # @param operator_classes [Array<Class>] resolved operators.
     # @return [Array(Array, Array<Result>, Hash<String,String>, Hash{Symbol => Hash})]
-    #   jobs, ignored, source_map, and extras (`:legacy_ignore_matches`,
-    #   `:id_map`, `:dropped_id_map`, `:copies`, `:declined`, `:subjects`,
+    #   jobs, ignored, source_map, and extras (`:id_map`, `:dropped_id_map`, `:copies`, `:declined`, `:subjects`,
     #   `:unmutated_subjects`).
     def self.collect_jobs(config, operator_classes)
       # Registry order, so a repeat across operators keeps the registry-first
@@ -91,7 +86,6 @@ module Mutineer
       ignore_reasons = config.ignore_reasons || {}
       jobs = []
       ignored_results = []
-      legacy_ignore_matches = {}
       id_map = {}
       dropped_id_map = {}
       # Kept id => dropped ids. Separate from dropped_id_map, which migrate
@@ -138,13 +132,7 @@ module Mutineer
         mutations.each_with_index do |mutation, i|
           id = ids[i]
           legacy = legacy_ids[i]
-          ignored = suppressed?(mutation.operator, lines[i], [id, legacy], disabled, ignore_set)
-          # An old entry still over-matches other files even when the new id is
-          # listed too, so every old-entry match is reported for migration,
-          # including a dropped copy's.
-          if ignore_set.include?(legacy)
-            (legacy_ignore_matches[legacy] ||= []) << { id: id, file: id_path, subject: subject.qualified_name }
-          end
+          ignored = suppressed?(mutation.operator, lines[i], id, disabled, ignore_set)
           bucket = seen[ignored ? :ignored : :run]
           if (kept_id = bucket[keys[i]])
             dropped_id_map[id] = legacy
@@ -155,7 +143,7 @@ module Mutineer
 
           id_map[id] = legacy
           if ignored
-            reason = suppression_reason(mutation.operator, lines[i], [id, legacy], disabled, ignore_reasons)
+            reason = suppression_reason(mutation.operator, lines[i], id, disabled, ignore_reasons)
             ignored_results << Result.ignored.with(subject: subject, mutation: mutation, id: id, reason: reason)
           else
             jobs << [subject, mutation, id]
@@ -165,8 +153,7 @@ module Mutineer
       declined = declined.select { |_, count| count.positive? }.sort.to_h
       infos = subjects.values
       unmutated = public_unmutated(infos)
-      [jobs, ignored_results, source_map, { legacy_ignore_matches: legacy_ignore_matches, id_map: id_map,
-                                            dropped_id_map: dropped_id_map, copies: copies, declined: declined,
+      [jobs, ignored_results, source_map, { id_map: id_map, dropped_id_map: dropped_id_map, copies: copies, declined: declined,
                                             subjects: infos.size, unmutated_subjects: unmutated,
                                             subject_ranges: infos }]
     end
@@ -946,12 +933,11 @@ module Mutineer
     end
 
     # True when this mutant is suppressed: its line bears a disable-line marker
-    # (bare, or scoped to its operator), OR its new or old-format id is in the
-    # config ignore list. Checked at job-build time so a suppressed mutant is
-    # never forked.
+    # (bare, or scoped to its operator), OR its current id is in the config
+    # ignore list (an old-format id matches nothing in 2.0). Checked at
+    # job-build time so a suppressed mutant is never forked.
     #
-    # @param ids [Array<String>, String] the mutant's new id and its old-format
-    #   id, or a single id (the pre-#126 call shape).
+    # @param ids [String, Array<String>] the mutant's current id.
     def self.suppressed?(operator, line, ids, disabled, ignore_set)
       return true if Array(ids).any? { |id| ignore_set.include?(id) }
 
@@ -967,7 +953,7 @@ module Mutineer
     #
     # @param operator [Symbol] the mutant's operator.
     # @param line [Integer] the mutant's line.
-    # @param ids [Array<String>] the new id and the old-format id.
+    # @param ids [String, Array<String>] the mutant's current id.
     # @param disabled [Hash] the file's suppress map.
     # @param ignore_reasons [Hash{String => String}] id => reason.
     # @return [String, nil]
@@ -1002,7 +988,7 @@ module Mutineer
     # @param operator_classes [Array<Class>] resolved operators.
     # @return [Array(Hash{String => Integer, nil}, Array<Hash>, Hash)]
     #   file => count, in source order; `{file:, error:}` failures; and
-    #   `{id_map:, dropped_id_map:, legacy_ignore_matches:}` for those sources.
+    #   `{id_map:, dropped_id_map:}` for those sources.
     def self.unpaired_counts(config, operator_classes)
       counts = {}
       failures = []
@@ -1012,7 +998,6 @@ module Mutineer
       pending_files = []
       id_map = {}
       dropped_id_map = {}
-      legacy_ignore_matches = {}
 
       config.unpaired_sources.each do |file|
         copy = config.dup
@@ -1026,9 +1011,6 @@ module Mutineer
         end
         id_map.merge!(file_extras[:id_map])
         dropped_id_map.merge!(file_extras[:dropped_id_map])
-        file_extras[:legacy_ignore_matches].each do |old, hits|
-          (legacy_ignore_matches[old] ||= []).concat(hits)
-        end
 
         if jobs.empty? || !config.since
           counts[file] = jobs.size
@@ -1042,8 +1024,7 @@ module Mutineer
       end
 
       apply_unpaired_since!(counts, pending_jobs, pending_ignored, pending_map, pending_files, config) if config.since
-      [counts, failures, { id_map: id_map, dropped_id_map: dropped_id_map,
-                           legacy_ignore_matches: legacy_ignore_matches }]
+      [counts, failures, { id_map: id_map, dropped_id_map: dropped_id_map }]
     end
 
     # Replaces pending unpaired counts with the jobs `--since` keeps.

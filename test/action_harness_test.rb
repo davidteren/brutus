@@ -9,7 +9,7 @@ require "open3"
 # PR-base resolution chain (event-payload sha, branch-tip fallback,
 # pull_request_target guard, since: none), report freshness vs staleness,
 # summary/annotation rendering (workflow-command escaping included), the
-# extra-args --format/--output guard, the old-format id warning (#126), and a
+# extra-args --format/--output guard, no old-format id annotation (2.0), and a
 # failing run whose output and baseline are the same file (#160). The stub
 # answers `mutineer config` with the real CLI, a fixed value, or as an older
 # release without that command (#394). One table of unusual path names runs
@@ -79,8 +79,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: old report has no unpaired line"
     assert_includes out, "OK: scoped unpaired line names changed lines"
     assert_includes out, "OK: no errors on passing run"
-    assert_includes out, "OK: one old-format id warning"
-    assert_includes out, "OK: no old-format id warning when the report has no counts"
+    assert_includes out, "OK: no old-format id annotation"
     assert_includes out, "OK: same-file baseline kept"
     assert_includes out, "OK: same file rejected before running"
     assert_includes out, "OK: same-file message names the CLI"
@@ -128,8 +127,6 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case26h version escaped"
     assert_includes out, "OK: case26i version escaped"
     assert_includes out, "OK: case27 sets exit-code=3"
-    assert_includes out, "Old ignore entries matched: 2.", "old-format ignore count missing"
-    assert_includes out, "Baseline survivors matched only by an old id: 3.", "old-format baseline count missing"
     assert_includes out, "::error file=lib/we%2Cird%3Aname.rb", "property escaping regressed"
     assert_includes out, "100%25", "msg percent-escaping of the survivor token regressed"
     refute_match(/::(?:error|warning)[^\n]*<\n/, out, "msg must collapse newlines in the survivor token")

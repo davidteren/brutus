@@ -11,7 +11,7 @@ require_relative "../rake/fizzy_sample"
 class FizzySampleTest < Minitest::Test
   BASE = { "total" => 20, "killed" => 17, "survived" => 3, "errored" => 0, "no_verdict" => 0,
            "score" => 85.0, "scoped" => false,
-           "declined_by_operator" => { "a" => 1, "b" => 0 }, "legacy_id_matches" => { "ignore" => 0 } }.freeze
+           "declined_by_operator" => { "a" => 1, "b" => 0 }, "timing" => { "total_seconds" => 3 } }.freeze
 
   def report(summary = {}, survivors: %w[s1 s2], no_verdict: [])
     { "summary" => BASE.merge(summary), "survivors" => survivors.map { |id| { "id" => id } },
@@ -33,7 +33,7 @@ class FizzySampleTest < Minitest::Test
     refute counts.key?("score")
     refute counts.key?("scoped")
     assert_equal 1, counts["declined_by_operator.a"]
-    assert_equal 0, counts["legacy_id_matches.ignore"]
+    refute counts.key?("timing.total_seconds"), "only a NESTED hash is flattened"
   end
 
   def test_equal_reports_match

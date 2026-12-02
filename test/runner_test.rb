@@ -1356,15 +1356,18 @@ class RunnerTest < Minitest::Test
     end
   end
 
-  # #275: a dropped copy's old-format ignore entry is still reported for
-  # migration, so the run-time migrate warning lists it.
+  # #275: a dropped copy keeps its old-format id in dropped_id_map, so the
+  # old-id warning still names an entry for it. In 2.0 the entry suppresses
+  # nothing.
   def test_collect_jobs_reports_an_old_format_entry_for_a_dropped_copy
     Dir.mktmpdir do |dir|
       path = write_class(dir, "Str", %("hi"))
       olds = %w[literal_mutation string_literal].map { |op| collect(path, dir, [op]).last[:id_map].values.first }
+      config = Mutineer::Config.new(sources: [path], ignore: olds, project_root: dir)
       _jobs, ignored, _map, extras = collect(path, dir, %w[literal_mutation string_literal], ignore: olds)
-      assert_equal 1, ignored.size
-      assert_equal olds.sort, extras[:legacy_ignore_matches].keys.sort
+      assert_empty ignored
+      assert_equal olds.sort, Mutineer::CLI.unmatched_ignore_ids(config, extras).sort
+      assert_equal olds.sort, (olds & Mutineer::CLI.old_ids(extras).to_a).sort
     end
   end
 

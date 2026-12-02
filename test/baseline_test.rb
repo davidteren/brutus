@@ -33,7 +33,7 @@ class BaselineTest < Minitest::Test
   def agg(*results) = Mutineer::AggregateResult.new(results)
 
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
-  def baseline_doc(ids, score: nil, scoped: nil, id_format: nil, file: FILE)
+  def baseline_doc(ids, score: nil, scoped: nil, id_format: 2, file: FILE)
     {
       # Deliberately an older schema: saved full-run 1.x reports remain valid
       # baseline inputs, per docs/json-schema.md.
@@ -95,14 +95,15 @@ class BaselineTest < Minitest::Test
     assert_equal %w[killed ignored absent], base.diff(current).fixed_survivors.map { |h| h["id"] }
   end
 
-  def test_partial_run_matches_verified_fixes_in_an_old_format_baseline
-    base = Mutineer::Baseline.new(baseline_doc(%w[old_killed old_ignored old_absent]))
-    current = agg(as_status(:killed, "new_killed"), as_status(:ignored, "new_ignored"))
-    delta = base.diff(current, partial: true,
-                              id_map: { "new_killed" => "old_killed", "new_ignored" => "old_ignored" })
+  # 2.0: survivors match on the current id only. An old id in a baseline is
+  # never matched, so a partial run cannot verify it as fixed.
+  def test_partial_run_does_not_match_an_old_id
+    base = Mutineer::Baseline.new(baseline_doc(%w[old_killed new_killed]))
+    current = agg(as_status(:killed, "new_killed"))
+    delta = base.diff(current, partial: true)
 
-    assert_equal %w[old_killed old_ignored], delta.fixed_survivors.map { |h| h["id"] }
-    assert_equal [%w[old_absent not_run]], unverified(delta)
+    assert_equal %w[new_killed], delta.fixed_survivors.map { |h| h["id"] }
+    assert_equal [%w[old_killed not_run]], unverified(delta)
   end
 
   def test_selected_sources_and_operators_only_limit_absent_survivors
@@ -338,107 +339,25 @@ class BaselineTest < Minitest::Test
     assert_equal false, doc["baseline"]["score_comparable"]
   end
 
-  # --- #126: baselines written before ids included the file path --------------
+  # --- #126, 2.0: a baseline must carry summary.id_format ---
 
-  # A second live survivor with its own mutation, so two survivors can differ.
-  def other_survivor(id) = survivor(id, token: "100", replacement: "0", operator: :literal_mutation)
+  def test_load_rejects_a_baseline_with_no_id_format
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "base.json")
+      File.write(path, JSON.generate(baseline_doc(%w[old1], id_format: nil)))
+      err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+      assert_equal "#{path} has no summary.id_format, so it stores old-format ids, which Mutineer 2.0 " \
+                   "does not match. Generate a new baseline with --format json.", err.message
+    end
+  end
 
-  # AE3: the same survivors, stored under their old-format ids, give no new and
-  # no fixed survivors. The match through the old id is counted, not printed.
-  def test_old_format_baseline_with_the_same_survivors_matches_through_legacy_ids
+  # A survivor is matched on its current id only.
+  def test_diff_matches_survivors_on_the_current_id_only
     base = Mutineer::Baseline.new(baseline_doc(%w[old1]))
-    delta = nil
-    assert_silent { delta = base.diff(agg(survivor("new1")), id_map: { "new1" => "old1" }) }
-
-    assert_empty delta.new_survivors
-    assert_empty delta.fixed_survivors
-    refute delta.regressed
-    assert_equal 1, delta.legacy_matches
-  end
-
-  def test_old_format_baseline_still_reports_a_genuinely_new_survivor
-    base = Mutineer::Baseline.new(baseline_doc(%w[old1]))
-    delta = base.diff(agg(survivor("new1"), other_survivor("new2")),
-                      id_map: { "new1" => "old1", "new2" => "old2" })
-
-    assert_equal %w[new2], delta.new_survivors.map(&:id)
-    assert delta.regressed
-    assert_equal 1, delta.legacy_matches
-  end
-
-  def test_old_format_baseline_still_reports_a_fixed_survivor
-    base = Mutineer::Baseline.new(baseline_doc(%w[old1 old9]))
-    delta = base.diff(agg(survivor("new1")), id_map: { "new1" => "old1" })
-
-    assert_equal %w[old9], delta.fixed_survivors.map { |h| h["id"] }
-  end
-
-  # A survivor stored under its new id counts as a plain match, not a legacy one.
-  def test_new_id_in_an_old_format_baseline_is_not_a_legacy_match
-    base = Mutineer::Baseline.new(baseline_doc(%w[new1]))
-    delta = base.diff(agg(survivor("new1")), id_map: { "new1" => "old1" })
-
-    assert_empty delta.new_survivors
-    assert_equal 0, delta.legacy_matches
-  end
-
-  # A baseline that says it uses the new format never matches on old ids.
-  def test_new_format_baseline_matches_on_new_ids_only
-    old_ids = Mutineer::Baseline.new(baseline_doc(%w[old1], id_format: 2))
-    delta = old_ids.diff(agg(survivor("new1")), id_map: { "new1" => "old1" })
+    delta = base.diff(agg(survivor("new1")))
     assert_equal %w[new1], delta.new_survivors.map(&:id)
     assert_equal %w[old1], delta.fixed_survivors.map { |h| h["id"] }
-    assert_equal 0, delta.legacy_matches
-
-    new_ids = Mutineer::Baseline.new(baseline_doc(%w[new1], id_format: 2))
-    delta = new_ids.diff(agg(survivor("new1")), id_map: { "new1" => "old1" })
-    assert_empty delta.new_survivors
-    assert_empty delta.fixed_survivors
-    assert_equal 0, delta.legacy_matches
-  end
-
-  def test_scoped_diff_against_an_old_format_baseline_reports_no_fixed_survivors
-    base = Mutineer::Baseline.new(baseline_doc(%w[old1 old9]))
-    delta = base.diff(agg(survivor("new1")), scoped: true, id_map: { "new1" => "old1" })
-
-    assert_empty delta.fixed_survivors
-    assert_empty delta.new_survivors
-  end
-
-  # The old id has no file path, so an old-id match must also come from the same
-  # file: a survivor in b.rb whose old id equals a stored survivor from FILE is a
-  # different mutant and must be reported as new, not hidden.
-  def test_old_format_baseline_does_not_match_an_old_id_from_another_file
-    base = Mutineer::Baseline.new(baseline_doc(%w[shared_old])) # stored for FILE
-    in_b = survivor("b_new", file: "lib/other.rb")
-    delta = base.diff(agg(in_b), id_map: { "b_new" => "shared_old" })
-
-    assert_equal ["b_new"], delta.new_survivors.map(&:id)
-    assert_equal 0, delta.legacy_matches
-    assert_equal ["shared_old"], delta.fixed_survivors.map { |h| h["id"] }
-  end
-
-  def test_old_format_baseline_matches_the_same_file_under_another_spelling
-    base = Mutineer::Baseline.new(baseline_doc(%w[shared_old])) # stored as FILE
-    same = survivor("a_new", file: "./#{FILE}")
-    delta = base.diff(agg(same), id_map: { "a_new" => "shared_old" })
-
-    assert_empty delta.new_survivors
-    assert_equal 1, delta.legacy_matches
-    assert_empty delta.fixed_survivors
-  end
-
-  # An old baseline written on another machine stores an absolute file outside
-  # this project root, which can never equal the current relative file. It falls
-  # back to matching on the old id alone (the pre-#126 behavior), so an unchanged
-  # survivor is not a false regression.
-  def test_old_format_baseline_with_a_foreign_absolute_file_matches_on_the_old_id
-    base = Mutineer::Baseline.new(baseline_doc(%w[shared_old], file: "/other/checkout/pricing.rb"))
-    delta = base.diff(agg(survivor("a_new")), id_map: { "a_new" => "shared_old" })
-
-    assert_empty delta.new_survivors
-    assert_equal 1, delta.legacy_matches
-    assert_empty delta.fixed_survivors
+    refute Mutineer::Baseline::Delta.members.include?(:legacy_matches)
   end
 
   # --- #283 / #286: a stored survivor is fixed only when this run decided it ---
@@ -520,12 +439,14 @@ class BaselineTest < Minitest::Test
     assert_equal [%w[a error]], unverified(delta)
   end
 
-  def test_old_format_baseline_errored_survivor_is_unverified
+  # An errored survivor stored under an old id is not matched (2.0): the
+  # stored id is absent from the run, so it reads as fixed, never as unverified.
+  def test_errored_survivor_under_an_old_id_is_not_matched
     base = Mutineer::Baseline.new(baseline_doc(%w[old1]))
-    delta = base.diff(agg(as_status(:error, "new1"), Mutineer::Result.killed), id_map: { "new1" => "old1" })
+    delta = base.diff(agg(as_status(:error, "new1"), Mutineer::Result.killed))
 
-    assert_empty delta.fixed_survivors
-    assert_equal [%w[old1 error]], unverified(delta)
+    assert_equal %w[old1], delta.fixed_survivors.map { |h| h["id"] }
+    assert_empty unverified(delta)
   end
 
   # AE4: one error among many kills is noise, not an incomplete run.
@@ -625,7 +546,7 @@ class BaselineTest < Minitest::Test
     base = Mutineer::Baseline.new(baseline_doc(%w[aaa old1], score: 80.0))
     assert_silent do
       base.diff(agg(survivor("aaa")))
-      base.diff(agg(survivor("new1")), id_map: { "new1" => "old1" })
+      base.diff(agg(survivor("new1")))
     end
   end
 

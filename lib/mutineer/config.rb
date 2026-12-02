@@ -6,10 +6,6 @@ require "yaml"
 require_relative "fs_path"
 
 module Mutineer
-  # The phrase every 1.x warning uses for behaviour that 2.0 turns into an
-  # error, so the 2.0 release can find each of those sites with one search.
-  BECOMES_ERROR_IN_2_0 = "this becomes an error in Mutineer 2.0"
-
   # A "did you mean" hint for a misspelled name, using the stdlib spell
   # checker that Ruby itself uses for NameError.
   #
