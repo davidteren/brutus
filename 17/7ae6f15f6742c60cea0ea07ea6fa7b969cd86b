@@ -1,0 +1,49 @@
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_db8b6d4b48f604::t_0a4b010149e97b 3,11-13
+.expectation-fit/decisions/json-schema-and-baseline.md
+  s_db8b6d4b48f604::t_236af346ec967c 8
+CHANGELOG.md
+  s_db8b6d4b48f604::t_aac44a8884639c 9-30,67-104,123,173,199
+README.md
+  s_db8b6d4b48f604::t_810fb799df774a 245
+STABILITY.md
+  s_db8b6d4b48f604::t_a36f23aba54840 37,114-115,122-125,131-134,138,140-142,146-149,158,177-178,187
+action.yml
+  s_db8b6d4b48f604::t_a7a3c22ada9410 48
+docs/agentic-coding.html
+  s_db8b6d4b48f604::t_a3e96c5b612296 92
+docs/agentic-coding.md
+  s_db8b6d4b48f604::t_204aed50c4d2e5 62
+docs/ci.md
+  s_db8b6d4b48f604::t_6c16037dc2ad03 63,103-104,278-279
+docs/cli.md
+  s_db8b6d4b48f604::t_3460b3bffc35a0 15-16,34
+docs/index.md
+  s_db8b6d4b48f604::t_7e59856753fd9f 72,74
+docs/json-schema.md
+  s_db8b6d4b48f604::t_488af758613183 558-559,585,587-590
+docs/llms.txt
+  s_db8b6d4b48f604::t_541aad8d2e94b3 16
+docs/plans/2026-11-29-244-245-feat-v2-contract-flip-and-rails-daemon-default-plan.md
+  s_db8b6d4b48f604::t_20023126e5a342 1-832
+skills/mutineer/SKILL.md
+  s_db8b6d4b48f604::t_ab3a29d95341d6 74-75,79
+test/release_workflow_test.rb
+  s_db8b6d4b48f604::t_4a9e0ced874401 279-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "177ae6f15f6742c60cea0ea07ea6fa7b969cd86b",
+  "prompts": {},
+  "sessions": {
+    "s_db8b6d4b48f604": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aad19d47089164efd",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
