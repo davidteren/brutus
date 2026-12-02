@@ -65,9 +65,9 @@ module Mutineer
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
-    # block of a {builder_call?} or that has a `redo` at any depth, the
-    # condition or body of a `while` or `until` loop, the body of a `for`
-    # loop, or the body and rescue of a `begin` or a `rescue` modifier whose
+    # block of a {builder_call?} or that a `redo` restarts ({redoes?}), the
+    # condition or body of a `while` or `until` loop, the index or body of a
+    # `for` loop, or the body and rescue of a `begin` or a `rescue` modifier whose
     # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}).
     # Such a write may run after the load, once on each call, or more than
     # once in one load, and builds a new class each time. A kept class would
@@ -89,7 +89,7 @@ module Mutineer
         again = rerun_children(node)
         node.compact_child_nodes.each do |child|
           later = rerun || again.any? { |part| part.equal?(child) } || child.is_a?(Prism::LambdaNode) ||
-                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || holds?(child, Prism::RedoNode)))
+                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || redoes?(child)))
           nodes << [child, later]
         end
       end
@@ -98,7 +98,7 @@ module Mutineer
 
     # The children of `node` that can run more than once in one run of
     # `node`: a `while` or `until` loop's condition and body, a `for` loop's
-    # body (its collection runs once), and the body and rescue of a `begin`
+    # index and body (its collection runs once), and the body and rescue of a `begin`
     # or a `rescue` modifier whose own rescue has a `retry` (an `else` or an
     # `ensure` runs once).
     #
@@ -130,13 +130,29 @@ module Mutineer
       node.compact_child_nodes.any? { |child| !child.equal?(own) && retries?(child) }
     end
 
-    # Whether `node` holds a node of `type`, at any depth.
+    # Whether `node` holds a `redo` that restarts it (#643). A `redo` in the
+    # body of a def, a block, a lambda, a `while` or `until` loop, or the
+    # body of a `for` loop does not restart `node`, so those are not
+    # searched. Their other parts run in `node`, so they are: a block's or a
+    # lambda's parameter defaults, a def's receiver, a `for` loop's
+    # collection and its index (a `redo` in a rescue inside an index
+    # expression restarts the block around the `for`, not the `for`). A class
+    # body is searched too: a `redo` there restarts the block around the class.
     #
-    # @param node [Prism::Node]
-    # @param type [Class] a Prism node class.
+    # @param node [Prism::Node] a block, or a node inside one.
     # @return [Boolean]
-    def self.holds?(node, type)
-      node.is_a?(type) || node.compact_child_nodes.any? { |child| holds?(child, type) }
+    def self.redoes?(node)
+      return true if node.is_a?(Prism::RedoNode)
+
+      node.compact_child_nodes.any? do |child|
+        case child
+        when Prism::BlockNode, Prism::LambdaNode then !child.parameters.nil? && redoes?(child.parameters)
+        when Prism::DefNode then !child.receiver.nil? && redoes?(child.receiver)
+        when Prism::ForNode then [child.index, child.collection].compact.any? { |part| redoes?(part) }
+        when Prism::WhileNode, Prism::UntilNode then false
+        else redoes?(child)
+        end
+      end
     end
 
     # The constant `||=` writes, at any depth, inside a `->` lambda that the

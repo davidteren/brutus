@@ -816,6 +816,20 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal reload, fresh
   end
 
+  # #643: a `redo` inside a method of a builder block restarts its own block,
+  # not the builder. Reload keeps the class, so a subclass in another file
+  # reaches the mutant and the test kills it, as with redefine.
+  def test_reload_keeps_a_builder_constant_whose_redo_restarts_an_inner_block
+    source = File.read(File.join(ROOT, "redo_scope_builder.rb"))
+    assert_match(/ReloadGuards\.\w+\(::Module\.nesting\.first, :RedoScopePoint,/, Mutineer::JobPlan.keep_live_superclasses(source))
+    rows = %w[reload redefine].to_h do |strategy|
+      [strategy, run_strategy(strategy, sources: %w[redo_scope_builder.rb redo_scope_holders.rb],
+                                        test: "redo_scope_subclass_test.rb")]
+    end
+    assert_equal ["killed"], rows["reload"].fetch("RedoScopePoint#total").uniq
+    assert_equal rows["redefine"], rows["reload"]
+  end
+
   # #615: a constant `||=` in a lambda the load only stores runs when a test
   # calls the lambda, so a second load does not skip it. Reload places the
   # method and agrees with a fresh process, as it did before #592.
