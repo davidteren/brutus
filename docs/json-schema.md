@@ -265,7 +265,10 @@ Reload also does not place a method that a second load of its file does not defi
 inside the value of a constant set with `||=` (`Cell ||= Struct.new(:x) do ... end`), and a method inside
 the statements of `unless defined?(Cell)` or `if !defined?(Cell)` (also as a modifier) when those statements
 write the constant `Cell` or open `class Cell` or `module Cell`. The first load set the constant, so the
-mutant text there never runs. Names match by their last part, so `defined?(A::Cell)` matches a write of
+mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant and names
+nowhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`) runs only when a test calls the
+lambda, so its methods reload as usual (#615); a file with `const_get`, `send` or `eval` keeps them
+`unplaceable`. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 `else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not

@@ -17,7 +17,8 @@ module Mutineer
     def self.discover(paths, only: nil)
       subjects = Array(paths).flat_map do |path|
         result = Parser.parse_file(path)
-        visitor = SubjectVisitor.new(path, plain_path_calls(result.value), unkept_constant_names(result.value))
+        visitor = SubjectVisitor.new(path, plain_path_calls(result.value), unkept_constant_names(result.value),
+                                     deferred_or_writes(result.value))
         visitor.visit(result.value)
         visitor.promote_module_functions!
         exclude_ambiguous_hook_defs!(visitor.subjects, result.value)
@@ -138,6 +139,44 @@ module Mutineer
       node.is_a?(type) || node.compact_child_nodes.any? { |child| holds?(child, type) }
     end
 
+    # The constant `||=` writes, at any depth, inside a `->` lambda that the
+    # file stores in a constant and names nowhere else (#615). The load only
+    # stores such a lambda, so it runs none of these writes: a test runs them,
+    # and a second load does not skip them. Fail closed: a `lambda` or `proc`
+    # block, a lambda the file stores in a variable, and a constant the file
+    # names again (it may call the lambda while it loads) do not count, so
+    # their `||=` stays {Subject#not_reloaded}; so does every one in a file
+    # with a {NAMING_CALLS} call, which can reach the lambda without its name.
+    # A call from another file while it loads is not seen here.
+    #
+    # @param program [Prism::ProgramNode] the parsed file.
+    # @return [Array<Prism::Node>] the `||=` write nodes.
+    def self.deferred_or_writes(program)
+      stores = []
+      named = Hash.new(0)
+      nodes = [program]
+      while (node = nodes.pop)
+        return [] if node.is_a?(Prism::CallNode) && NAMING_CALLS.include?(node.name)
+        if (node.is_a?(Prism::ConstantWriteNode) || node.is_a?(Prism::ConstantPathWriteNode)) &&
+           node.value.is_a?(Prism::LambdaNode)
+          stores << node
+        end
+        named[node.name] += 1 if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+        nodes.concat(node.compact_child_nodes)
+      end
+      stores.reject { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
+            .flat_map { |store| or_writes(store.value) }
+    end
+
+    # The constant `||=` writes in `node`, at any depth.
+    #
+    # @param node [Prism::Node]
+    # @return [Array<Prism::Node>]
+    def self.or_writes(node)
+      own = node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode) ? [node] : []
+      own + node.compact_child_nodes.flat_map { |child| or_writes(child) }
+    end
+
     # The calls on a constant that leave its class as it is, so a file may
     # make them and still have the constant kept.
     RESHAPE_SAFE_CALLS = %i[new []].freeze
@@ -225,6 +264,10 @@ module Mutineer
 
     # The calls that run a method named by their first argument.
     SEND_CALLS = %i[send public_send __send__].freeze
+
+    # The calls that can read a constant or call a method by a computed name.
+    # A file with one may call a stored lambda while it loads ({deferred_or_writes}).
+    NAMING_CALLS = (%i[const_get] + SEND_CALLS + STRING_EVALS).freeze
 
     # The calls that return a method by name for a later `call`
     # (`k.method(:alias_method).call(...)`).
@@ -906,10 +949,14 @@ module Mutineer
       #   (see {Project.unkept_constant_names}); a def in a kept value that
       #   does not run again ({Project.kept_constant_write?} and not
       #   {Project.reopened_write?}) is {Subject#not_reloaded}.
-      def initialize(file, plain_calls = Set.new, unkept = Set.new)
+      # @param after_load [Array<Prism::Node>] the constant `||=` writes the
+      #   load does not run (see {Project.deferred_or_writes}); their values
+      #   are not {Subject#not_reloaded} for being a `||=` (#615).
+      def initialize(file, plain_calls = Set.new, unkept = Set.new, after_load = [])
         @file = file
         @plain_calls = plain_calls
         @unkept = unkept
+        @after_load = Set.new.compare_by_identity.merge(after_load)
         @namespace_stack = []
         @lexical_stack = [] # class/module names as written, `::X` kept (#145)
         @subjects = []
@@ -1071,7 +1118,8 @@ module Mutineer
       # reload keeps without running its block again marks each def in its value
       # {Subject#not_reloaded} (#503, #528); one whose block runs again
       # ({Project.reopened_write?}) does not. So does a constant `||=`: the first
-      # load set the constant, so a second load skips the value (#529).
+      # load set the constant, so a second load skips the value (#529). A `||=`
+      # the load does not run ({Project.deferred_or_writes}) marks nothing (#615).
       #
       # @param node [Prism::ConstantWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantOrWriteNode,
       #   Prism::ConstantAndWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode]
@@ -1079,7 +1127,10 @@ module Mutineer
       # @return [void]
       def visit_constant_write_node(node)
         saved_kept = @not_reloaded
-        @not_reloaded = true if node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode)
+        if (node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode)) &&
+           !@after_load.include?(node)
+          @not_reloaded = true
+        end
         if Project.kept_constant_write?(node, @unkept) && !Project.reopened_write?(node, @unkept)
           @not_reloaded = true
         end

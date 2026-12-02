@@ -816,6 +816,18 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal reload, fresh
   end
 
+  # #615: a constant `||=` in a lambda the load only stores runs when a test
+  # calls the lambda, so a second load does not skip it. Reload places the
+  # method and agrees with a fresh process, as it did before #592.
+  def test_reload_places_an_or_constant_in_a_stored_lambda
+    refute Mutineer::Project.discover([File.join(ROOT, "lambda_or_builder.rb")]).first.unplaceable?("reload")
+    reload = run_strategy("reload", sources: %w[lambda_or_builder.rb], test: "lambda_or_builder_test.rb")
+    fresh = run_strategy("reload", sources: %w[lambda_or_builder.rb], test: "lambda_or_builder_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal({ "LambdaOrPoint#value" => ["killed"] }, reload)
+    assert_equal reload, fresh
+  end
+
 
   # #533, R11, test the rule: a superclass that can name a class the file
   # builds again keeps its text (the same String comes back); any other call

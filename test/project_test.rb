@@ -1641,7 +1641,16 @@ class ProjectTest < Minitest::Test
     m8: "unless (defined?(X))\n  X = 1\n  def m8; end\nend\n",
     m9: "unless defined?(X)\n  X ||= 1\n  class Worker\n    def m9; end\n  end\nend\n",
     m10: "unless defined?(B)\n  A, B = 1, 2\n  def m10; end\nend\n",
-    m11: "unless defined?(A::X)\n  B::X = 1\n  def m11; end\nend\n"
+    m11: "unless defined?(A::X)\n  B::X = 1\n  def m11; end\nend\n",
+    # #615: a `||=` in a lambda that the load runs, or may run, stays marked.
+    m12: "F = -> { X ||= Struct.new(:a) do def m12; end end }\nF.call\n",
+    m13: "F = -> { X ||= Struct.new(:a) do def m13; end end }\nY = F[]\n",
+    m14: "tap { X ||= Struct.new(:a) do def m14; end end }\n",
+    m15: "F = lambda { X ||= Struct.new(:a) do def m15; end end }\n",
+    m16: "f = -> { X ||= Struct.new(:a) do def m16; end end }\n",
+    m17: "F = -> { X ||= Struct.new(:a) do def m17; end end }\nObject.const_get(:F).call\n",
+    m18: "F = -> { X ||= Struct.new(:a) do def m18; end end }\nsend(:g)\n",
+    m19: "module M\n  F = -> { X ||= Struct.new(:a) do def m19; end end }\nend\nM::F.call\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
@@ -1653,7 +1662,11 @@ class ProjectTest < Minitest::Test
     n3: "if defined?(X)\n  def n3; end\nend\n",
     n4: "X &&= Struct.new(:a) do def n4; end end\n",
     n5: "unless ready?\n  X = 1\n  def n5; end\nend\n",
-    n6: "unless defined?(@x)\n  def n6; end\nend\n"
+    n6: "unless defined?(@x)\n  def n6; end\nend\n",
+    # #615: a `||=` in a lambda the load only stores runs after the load.
+    n7: "F = -> { X ||= Struct.new(:a) do def n7; end end }\n",
+    n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
+    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
