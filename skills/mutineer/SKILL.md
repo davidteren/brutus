@@ -71,7 +71,7 @@ harness failures, and fix them before starting a new run. Also check `summary.un
 broke, or when more than one mutant has no verdict and they exceed 10% of those
 attempted; it does not require zero errors. Set the threshold to your target.
 `--baseline` applies the same no-verdict completeness rule without a threshold. It does not cover a failed `unpaired_sources[].mutants` count: check that yourself, as above. When it
-exits 1, `baseline.regressed` means new survivors or a score drop. When it
+exits 1, `baseline.regressed` means new survivors or, on a run without `--since`, a score drop. When it
 exits 3, `baseline.incomplete` means the run failed completeness: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Read `no_verdict[]` and fix
 the harness, not the tests. `baseline.unverified_survivors[]` are baseline
 survivors this run did not decide (see each `status`); they are not fixed.

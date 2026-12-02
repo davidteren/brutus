@@ -555,7 +555,7 @@ The delta versus the prior `--format json` report, matched by `id`. A baseline w
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `regressed` | bool | True if there are new survivors OR a score drop. **Drives exit 1.** An incomplete run exits 3; read `incomplete`. A run that is both exits 3. |
+| `regressed` | bool | True if there are new survivors OR, on a run without `--since`, a score drop. **Drives exit 1.** An incomplete run exits 3; read `incomplete`. A run that is both exits 3. |
 | `incomplete` | bool | True when the run fails the completeness rule: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. It is the no-verdict rule only: a run that is partial by design (`--fail-fast`, `--only`) is not incomplete for that reason. **Drives exit 3** under `--baseline`, without `--threshold`. New in schema `2.0`. |
 | `score_before` | float \| null | Baseline score. |
 | `score_after` | float \| null | This run's score. |
