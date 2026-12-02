@@ -237,6 +237,7 @@ It replaces one keyword option of a class-body macro with `**{}`. It skips an op
 
 - The last validator key of `validates`, such as `presence:` in `validates :name, presence: true, allow_nil: true`. `if`, `unless`, `on`, `allow_blank`, `allow_nil`, `strict` and `except_on` are not validators.
 - The last required key of a `validates_*_of` call, such as `with:` of `validates_format_of` or `in:` of `validates_inclusion_of`.
+- The `attributes:` key of `validates_with`. An `ActiveModel::EachValidator` needs it, and the source does not show which kind of validator the call names.
 - An association key that another key of the call needs, such as `through:` beside `source:`, or `as:` beside `foreign_type:`.
 
 Each skipped option counts as declined.

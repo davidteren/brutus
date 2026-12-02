@@ -2032,6 +2032,27 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # A concern's class_methods block and the included block of a module that
+  # is not a concern are not macro scopes, so they give no macro subject (#397).
+  def test_discover_skips_macros_in_class_methods_and_plain_included_blocks
+    source = <<~RUBY
+      module Closeable
+        extend ActiveSupport::Concern
+        class_methods do
+          validates :name, presence: true
+        end
+      end
+      module Plain
+        included do
+          validates :name, presence: true
+        end
+      end
+    RUBY
+    with_source(source) do |path|
+      assert_empty Mutineer::Project.discover([path], macros: true).select(&:macro?)
+    end
+  end
+
   def test_only_selects_every_same_name_macro
     source = <<~RUBY
       class Card

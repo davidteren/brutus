@@ -17,6 +17,16 @@ class MacroProbeModel
   include ActiveModel::Validations
 end
 
+# An each-validator for the `validates_with` rows: it needs `attributes:`.
+class MacroProbeEachValidator < ActiveModel::EachValidator
+  def validate_each(_record, _attribute, _value); end
+end
+
+# A plain validator for the `validates_with` rows: it takes no `attributes:`.
+class MacroProbePlainValidator < ActiveModel::Validator
+  def validate(_record); end
+end
+
 # Association rows load in a subclass of this abstract class.
 class MacroProbeRecord < ActiveRecord::Base
   self.abstract_class = true
@@ -36,7 +46,9 @@ VALIDATION_ROWS = [
   "validates_presence_of :name, message: \"x\"",
   "validates :name, presence: true, length: { maximum: 5 }",
   "validates :name, presence: true, allow_nil: true",
-  "validates :name, format: { with: /a/ }, if: :x?"
+  "validates :name, format: { with: /a/ }, if: :x?",
+  "validates_with MacroProbeEachValidator, attributes: [:name], allow_nil: true",
+  "validates_with MacroProbePlainValidator, if: :x?"
 ].freeze
 
 ASSOCIATION_ROWS = [

@@ -14,7 +14,8 @@ module Mutineer
       # Removing the last validator from `validates` raises when the file
       # loads. `except_on` is included for the Rails 8 list as well as the
       # Rails 7 list. `validates_with` takes a positional validator, so it
-      # never uses this list.
+      # never uses this list. Its `attributes:` key is declined on its own
+      # (see {#raises_at_load?}).
       NON_VALIDATOR_KEYS = %i[if unless on allow_blank allow_nil strict except_on].freeze
 
       # `validates_*_of` calls that raise at load without one of these keys
@@ -76,8 +77,9 @@ module Mutineer
       end
 
       # True when the call without this pair raises while the file loads:
-      # `validates` with no validator key left, a `validates_*_of` call with no
-      # required key left, or a key left that needs this pair (#397).
+      # `validates` with no validator key left, the `attributes:` pair of
+      # `validates_with`, a `validates_*_of` call with no required key left,
+      # or a key left that needs this pair (#397).
       #
       # @param node [Prism::CallNode] macro call.
       # @param pairs [Array<Prism::AssocNode>] keyword pairs on the call.
@@ -86,6 +88,9 @@ module Mutineer
       def raises_at_load?(node, pairs, pair)
         rest = pairs - [pair]
         return rest.none? { |other| validator_key?(other) } if node.name == :validates
+        # An `ActiveModel::EachValidator` raises at load without `attributes:`,
+        # and the source does not say which kind the validator is (#397).
+        return symbol_key(pair) == :attributes if node.name == :validates_with
 
         required = REQUIRED_OPTION_KEYS[node.name]
         if required && required.include?(symbol_key(pair))

@@ -81,13 +81,20 @@ class MacroOptionRemovalTest < Minitest::Test
     assert_includes text.byteslice(mutations.first.start_offset...mutations.first.end_offset), "except_on:"
   end
 
-  def test_validates_with_never_declines
+  def test_validates_with_declines_only_attributes
     source = "class Card\n  validates_with FooValidator, if: :x\nend\n"
     mutations, declined, text = mutations_for(source)
     assert_equal 1, mutations.size
     assert_equal 0, declined
     assert_includes mutations.first.apply(text), "validates_with FooValidator, **{}"
     assert mutations.first.valid?(text)
+
+    # An each-validator raises at load without attributes:, so that pair gives no mutant.
+    source = "class Card\n  validates_with FooValidator, attributes: [:name], if: :x\nend\n"
+    mutations, declined, text = mutations_for(source)
+    assert_equal 1, mutations.size
+    assert_equal 1, declined
+    assert_includes mutations.first.apply(text), "attributes: [:name], **{}"
   end
 
   def test_declines_count_in_collect_jobs

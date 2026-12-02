@@ -2014,6 +2014,7 @@ class RunnerTest < Minitest::Test
     end
   ensure
     prior.nil? ? ENV.delete("PARALLEL_WORKERS") : ENV["PARALLEL_WORKERS"] = prior
+    FileUtils.rm_f(path) if path
   end
 
   # AE6: one dispatch in collect_jobs gives each operator subjects of its kind only.

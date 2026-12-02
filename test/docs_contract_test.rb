@@ -199,7 +199,9 @@ class DocsContractTest < Minitest::Test
       end
     end
     total = Mutineer::MutatorRegistry::ALL.size
-    assert_includes File.read("README.md"), "| Operators | #{total} (#{defaults.size} by default, #{total - defaults.size} opt-in) |"
+    %w[README.md docs/comparison.md].each do |path|
+      assert_includes File.read(path), "| Operators | #{total} (#{defaults.size} by default, #{total - defaults.size} opt-in) |"
+    end
     assert_includes File.read("docs/index.html"), %(<b class="odo" data-from="0">#{total}</b> types of code change)
     assert_includes File.read("docs/llms.txt"), "#{total} mutation operators"
     index = File.read("docs/index.html")
