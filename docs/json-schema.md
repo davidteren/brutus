@@ -203,6 +203,13 @@ the class again on each load (#575):
   no parent (`::Point = ...`), or a parent that is a constant path or `self`;
 - the file assigns that name only once, with any kind of assignment. A kept first assignment would get the
   value of the last one;
+- no assignment of that name is in code that can run again, at any depth: a lambda, a block other than the
+  block of a `Struct.new`, `Data.define` or `Class.new` call (or such a block with a `redo` in it), the
+  condition or body of a `while` or `until` loop, the body of a `for` loop, or the body and rescue of a
+  `begin` or a `rescue` modifier whose own rescue has a `retry` (not its `else` or `ensure`). Such code can
+  run after the load, once on each call, or more than once in one load, and builds a new class each time,
+  so a kept class would make each run after the first return the first class (#614). A block that runs
+  once while the file loads, such as `tap`, counts too (#622);
 - the file names it nowhere else than in `Point.new`, `Point[...]`, `Point::NAME`, a class builder argument
   (`Class.new(Point)`), a superclass (`class Row < Point`), or a `class Point`, `module Point` or
   `class << Point` statement whose body passes the safe list below, anywhere in the file, defs included.
