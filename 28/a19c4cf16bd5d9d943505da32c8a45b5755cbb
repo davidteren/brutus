@@ -1,0 +1,42 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 16,21
+CHANGELOG.md
+  h_e8a5bb9272fa34 368-371,511-649,3542
+docs/json-schema.md
+  h_e8a5bb9272fa34 207-210,285-292
+lib/mutineer/project.rb
+  h_e8a5bb9272fa34 24,72-74,96,105,137-144,146-230,232-261,1052-1054,1056,1060,1233-1234,1242-1245
+lib/mutineer/redaction.rb
+  h_e8a5bb9272fa34 3-5,432,460-472
+lib/mutineer/version.rb
+  h_e8a5bb9272fa34 5
+test/call_superclass_reload_test.rb
+  h_e8a5bb9272fa34 816-841
+test/daemon_backend_contract_test.rb
+  h_e8a5bb9272fa34 785-808
+test/fixtures/lambda_or_builder.rb
+  h_e8a5bb9272fa34 1-5
+test/fixtures/lambda_or_builder_test.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/redo_scope_builder.rb
+  h_e8a5bb9272fa34 1-13
+test/fixtures/redo_scope_holders.rb
+  h_e8a5bb9272fa34 1-7
+test/fixtures/redo_scope_subclass_test.rb
+  h_e8a5bb9272fa34 1-11
+test/project_test.rb
+  h_e8a5bb9272fa34 1644-1685,1697-1707,1951-1953,1955-1956,1986,2010-2040
+test/redaction_test.rb
+  h_e8a5bb9272fa34 4,170-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "28a19c4cf16bd5d9d943505da32c8a45b5755cbb",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
