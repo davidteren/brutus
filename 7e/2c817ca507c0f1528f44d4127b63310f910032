@@ -1,0 +1,168 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 24-27
+CHANGELOG.md
+  h_e8a5bb9272fa34 69-84,391-398
+README.md
+  h_e8a5bb9272fa34 206,253
+Rakefile
+  h_e8a5bb9272fa34 25
+STABILITY.md
+  h_e8a5bb9272fa34 186
+action.yml
+  h_e8a5bb9272fa34 81
+docs/ci.md
+  h_e8a5bb9272fa34 209
+docs/cli.md
+  h_e8a5bb9272fa34 22
+docs/json-schema.md
+  h_e8a5bb9272fa34 82,84,107
+docs/plans/2026-11-10-389-feat-rails-full-reload-strategy-plan.md
+  h_e8a5bb9272fa34 3,14-15
+docs/plans/2026-11-29-389-479-feat-full-reload-strategy-plan.md
+  h_e8a5bb9272fa34 1-519
+docs/rails-setup.md
+  h_e8a5bb9272fa34 36,71,127-138,437
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 105,614-616,648-652,704-705,726,1567-1570
+lib/mutineer/config.rb
+  h_e8a5bb9272fa34 73,189-208,404-405
+lib/mutineer/coverage_map.rb
+  h_e8a5bb9272fa34 109-113,140-145,212-217
+lib/mutineer/coverage_map/cache.rb
+  h_e8a5bb9272fa34 57,98,110,204
+lib/mutineer/coverage_map/capture.rb
+  h_e8a5bb9272fa34 130-138,141-142,240-256,273
+lib/mutineer/coverage_map/recording.rb
+  h_e8a5bb9272fa34 276-278,280,283,285-286,290-322
+lib/mutineer/coverage_map/skeleton_digest.rb
+  h_e8a5bb9272fa34 252,429-430
+lib/mutineer/daemon_backend.rb
+  h_e8a5bb9272fa34 344-345,359,366,372-381,409-504,695-696,708-714,720-723,792
+lib/mutineer/daemon_client.rb
+  h_e8a5bb9272fa34 124-130,543
+lib/mutineer/daemon_server.rb
+  h_e8a5bb9272fa34 14,49-51,142-143,251-252,258-261,444,459-460,493,497-500,547-549,723-727
+lib/mutineer/full_reload.rb
+  h_e8a5bb9272fa34 1-196
+lib/mutineer/job_plan.rb
+  h_e8a5bb9272fa34 239,243-244,246-247,267,270-277
+lib/mutineer/rails_worker_db.rb
+  h_e8a5bb9272fa34 480,500-556,795
+lib/mutineer/reload_guards.rb
+  h_e8a5bb9272fa34 458
+lib/mutineer/runner.rb
+  h_e8a5bb9272fa34 99,126
+lib/mutineer/subject.rb
+  h_e8a5bb9272fa34 104-107,109,112
+test/cli_daemon_test.rb
+  h_e8a5bb9272fa34 195-227
+test/config_test.rb
+  h_e8a5bb9272fa34 1078-1097
+test/coverage_map_test.rb
+  h_e8a5bb9272fa34 3457-3624
+test/daemon_backend_contract_test.rb
+  h_e8a5bb9272fa34 26-28,40-42,952,1757,1779-1934
+test/daemon_mysql_test.rb
+  h_e8a5bb9272fa34 11,458-487
+test/daemon_postgres_test.rb
+  h_e8a5bb9272fa34 12,464-493
+test/fixtures/rails_app/app/models/anonymous_note.rb
+  h_e8a5bb9272fa34 1-8
+test/fixtures/rails_app/app/models/block_note.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/app/models/concerns/loudness.rb
+  h_e8a5bb9272fa34 1-16
+test/fixtures/rails_app/app/models/concerns/min_title.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/app/models/concerns/object_stamps.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/app/models/concerns/same_block.rb
+  h_e8a5bb9272fa34 1-19
+test/fixtures/rails_app/app/models/concerns/shared_loud.rb
+  h_e8a5bb9272fa34 1-11
+test/fixtures/rails_app/app/models/load_skip_note.rb
+  h_e8a5bb9272fa34 1-25
+test/fixtures/rails_app/app/models/loud_note.rb
+  h_e8a5bb9272fa34 1-6
+test/fixtures/rails_app/app/models/object_note.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/app/models/once_note.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/app/models/ranged_note.rb
+  h_e8a5bb9272fa34 1-14
+test/fixtures/rails_app/app/models/shared_loud_copy.rb
+  h_e8a5bb9272fa34 1-6
+test/fixtures/rails_app/app/models/shared_loud_note.rb
+  h_e8a5bb9272fa34 1-6
+test/fixtures/rails_app/app/models/stale_note.rb
+  h_e8a5bb9272fa34 1-14
+test/fixtures/rails_app/app/models/stamper.rb
+  h_e8a5bb9272fa34 1-6
+test/fixtures/rails_app/app/models/superclass_block_note.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/config/application.rb
+  h_e8a5bb9272fa34 15-17
+test/fixtures/rails_app/config/initializers/fixture_rounding.rb
+  h_e8a5bb9272fa34 1
+test/fixtures/rails_app/config/initializers/reload_off.rb
+  h_e8a5bb9272fa34 1-7
+test/fixtures/rails_app/config/initializers/reload_raises.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/config/initializers/stale_note.rb
+  h_e8a5bb9272fa34 1-11
+test/fixtures/rails_app/extras/extra_rule.rb
+  h_e8a5bb9272fa34 1-8
+test/fixtures/rails_app/lib/fixture_rounding.rb
+  h_e8a5bb9272fa34 1-8
+test/fixtures/rails_app/test/models/extra_rule_test.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/test/models/fixture_rounding_test.rb
+  h_e8a5bb9272fa34 1-7
+test/fixtures/rails_app/test/models/kept/anonymous_note_test.rb
+  h_e8a5bb9272fa34 1-12
+test/fixtures/rails_app/test/models/kept/block_note_test.rb
+  h_e8a5bb9272fa34 1-12
+test/fixtures/rails_app/test/models/kept/object_note_test.rb
+  h_e8a5bb9272fa34 1-12
+test/fixtures/rails_app/test/models/kept/once_note_test.rb
+  h_e8a5bb9272fa34 1-12
+test/fixtures/rails_app/test/models/kept/ranged_note_test.rb
+  h_e8a5bb9272fa34 1-13
+test/fixtures/rails_app/test/models/kept/stamped_note_count_test.rb
+  h_e8a5bb9272fa34 1-12
+test/fixtures/rails_app/test/models/load_skip_note_test.rb
+  h_e8a5bb9272fa34 1-11
+test/fixtures/rails_app/test/models/loud_note_test.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/test/models/route_probe_test.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/test/models/shared_loud_test.rb
+  h_e8a5bb9272fa34 1-10
+test/fixtures/rails_app/test/models/stale_mixed_test.rb
+  h_e8a5bb9272fa34 1-16
+test/fixtures/rails_app/test/models/stale_note_test.rb
+  h_e8a5bb9272fa34 1-18
+test/fixtures/rails_app/test/models/superclass_block_note_test.rb
+  h_e8a5bb9272fa34 1-10
+test/full_reload_test.rb
+  h_e8a5bb9272fa34 1-380
+test/rails_full_reload_daemon_test.rb
+  h_e8a5bb9272fa34 1-303
+test/rails_worker_db_test.rb
+  h_e8a5bb9272fa34 14-78
+test/runner_test.rb
+  h_e8a5bb9272fa34 904-954
+test/subject_test.rb
+  h_e8a5bb9272fa34 72-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e2c817ca507c0f1528f44d4127b63310f910032",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
