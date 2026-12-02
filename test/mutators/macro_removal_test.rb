@@ -35,6 +35,25 @@ class MacroRemovalTest < Minitest::Test
     end
   end
 
+  # A skip_ of a callback in the same body raises at load once the callback
+  # is gone, so that removal is declined too (#397).
+  def test_declines_a_callback_that_a_skip_names
+    source = <<~RUBY
+      class CardsController
+        before_action :authenticate, :load_card
+        before_action :audit
+        skip_before_action :load_card, only: :index
+      end
+    RUBY
+    with_source(source) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "before_action(:authenticate)" => [0, 1], "before_action(:audit)" => [1, 0] }, found)
+    end
+  end
+
   def test_removes_each_listed_macro
     source = <<~RUBY
       class Card

@@ -245,8 +245,8 @@ Each skipped option counts as declined.
 A known equivalent: a `class_name:` that names the class Rails finds without it, such as `has_many :cards, class_name: "Card"`.
 Put `# mutineer:disable-line macro_option_removal` on the line that the report shows for the mutant. The marker hides each option mutant of that line.
 
-The `macro_removal` operator skips an association that an `accepts_nested_attributes_for` of the same body names, because Rails raises while the file loads without it. Each skipped removal counts as declined.
+The `macro_removal` operator skips a call that a later statement of the same body names, because Rails raises while the file loads without it: an association that `accepts_nested_attributes_for` names, and a callback that a `skip_` call of the same name names, such as `before_action :load_card` with `skip_before_action :load_card`. Each skipped removal counts as declined.
 
-A `macro_removal` or `macro_option_removal` mutant that makes the file raise at load in another way, such as the removal of a parent's `before_action` that a child's `skip_before_action` names, scores `killed` on `--test-command` when the app loads its classes lazily ([#659](https://github.com/davidteren/mutineer/issues/659)).
+A `macro_removal` or `macro_option_removal` mutant that makes the file raise at load in another way, such as the removal of a parent's `before_action` that a subclass in another file skips, scores `killed` on `--test-command` when the app loads its classes lazily ([#659](https://github.com/davidteren/mutineer/issues/659)).
 With eager loading the suite stops before its summary, and the same mutant scores `error`.
 To leave it out, add an `ignore:` entry with a reason.
