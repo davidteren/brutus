@@ -1,0 +1,41 @@
+lib/mutineer/baseline.rb
+  s_86a462b1b4a1b2::t_eb793aee47a3c2 98-104,122-123
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_8528f3da1166b6 542-546,1164-1200,1216,1236-1243,1258-1259,1300-1315
+lib/mutineer/daemon_backend.rb
+  s_86a462b1b4a1b2::t_f63d8f4aa66b79 174-177,208-211,242-243,246-257
+lib/mutineer/reporter.rb
+  s_86a462b1b4a1b2::t_d6f282fa32e211 107-112,116-117,119-120,344-348,535-537,1380,1383-1393
+lib/mutineer/runner.rb
+  s_86a462b1b4a1b2::t_1890b3756a3bc8 83-86
+test/cli_daemon_test.rb
+  s_86a462b1b4a1b2::t_4447636057a077 121-210
+test/daemon_backend_contract_test.rb
+  s_86a462b1b4a1b2::t_bff573954e45db 354-399
+test/daemon_postgres_test.rb
+  s_86a462b1b4a1b2::t_e5995d960f389f 11,142,170-225,432-446
+test/daemon_worker_db_test.rb
+  s_86a462b1b4a1b2::t_5d62ca61c1b996 798-821,1044-1053,1056
+test/json_reporter_test.rb
+  s_86a462b1b4a1b2::t_085d6d191e926a 686-699
+test/rails_dogfood_daemon_test.rb
+  s_86a462b1b4a1b2::t_76a76f1dd9deeb 7,83-110
+test/reporter_test.rb
+  s_86a462b1b4a1b2::t_2f91d6cc888fc0 903-921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2276ee6b611525ad056f20b00991cee81f10bc7",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
