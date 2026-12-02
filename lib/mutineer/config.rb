@@ -227,7 +227,8 @@ module Mutineer
     # @return [Hash{Symbol => Object}]
     # @raise [Mutineer::ConfigError] for any of the mistakes above.
     def self.from_file(path, defer_operators: false)
-      raw = YAML.safe_load(File.read(path)) || {}
+      raw = YAML.safe_load(File.read(path))
+      raw = {} if raw.nil? # an empty file
       name = File.basename(path)
       raise ConfigError, "#{name}: expected a YAML mapping of keys to values" unless raw.is_a?(Hash)
 
@@ -388,7 +389,7 @@ module Mutineer
         check_load_path_shape!(value, origin) if field == :extra_load_paths
         items = Array(value).map(&:to_s)
         # Only `operators` treats [] as "run these" rather than "use the
-        # default". A blank key then makes no mutants and exits 0. An empty
+        # default". A blank key then makes no mutants (an empty run, exit 3). An empty
         # `require` or `ignore` matches the default, so those stay valid.
         if field == :operators && !defer_operators && ([nil, true, false].include?(value) || items.empty? || items.all? { |item| item.strip.empty? })
           raise ConfigError, "#{origin} must name at least one operator, not blank #{got}"
@@ -400,7 +401,7 @@ module Mutineer
         # would switch the feature off without a word; main failed here, so the
         # typo stays loud. An absent key never reaches parse, so it stays unset.
         # `only: false` must not become the subject name "false" either: it
-        # matches nothing, so the run has no mutants and still exits 0.
+        # matches nothing, so the run has no mutants (an empty run, exit 3).
         raise ConfigError, "#{origin} must be a string #{got}" if [nil, true, false].include?(value)
         # A blank cache directory (an unset CI variable) would put coverage.json
         # in the project root, so it is an error, not the default.

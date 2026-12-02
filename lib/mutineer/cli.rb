@@ -28,7 +28,8 @@ module Mutineer
   # bin/mutineer; it parses argv, acts, and exits with a pinned code.
   #
   # Exit codes (2.0):
-  #   0  the run is complete and no gate failed (also --version, --help)
+  #   0  no gate failed and no run failure (also --version, --help); an
+  #      incomplete run with no --threshold or --baseline exits 0 and warns
   #   1  the tests are too weak: score below --threshold, or a --baseline
   #      regression; also an ignore id `migrate` could not map
   #   2  usage / config error (unknown subcommand, invalid flag, unknown
@@ -143,7 +144,7 @@ module Mutineer
                              killers (in-process only; not with --daemon, --test-command,
                              --fail-fast or --dry-run; --no-matrix beats a .mutineer.yml
                              matrix:)
-        --allow-empty        A run with no mutants is expected; do not fail (exit 3) or warn (--no-allow-empty
+        --allow-empty        A run with no mutants is expected; do not fail (exit 3) (--no-allow-empty
                              beats a .mutineer.yml allow_empty:)
         --verbose            Show full error details: the backtrace and causes of a load
                              failure, the real error of a failed fork capture, the
@@ -1178,7 +1179,10 @@ module Mutineer
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
                       tests_narrowed: extras.fetch(:tests_narrowed, false))
-      warn_empty_run(config, extras, unpaired) if aggregate.total.zero?
+      # The empty-run rule counts the mutants of skipped unpaired sources too,
+      # so a --since run whose only mutants are there is "nothing changed".
+      empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)
+      warn_empty_run(config, empty_extras, unpaired) if aggregate.total.zero?
       # nil: the run could not create its log, and a stderr line said so.
       warn_callback_growth(growth_rows || [])
 
@@ -1211,7 +1215,7 @@ module Mutineer
                       elsif delta&.regressed then 1
                       else 0
                       end
-      empty_exit = aggregate.total.zero? && empty_run_fails?(config, extras, unpaired) ? 3 : 0
+      empty_exit = aggregate.total.zero? && empty_run_fails?(config, empty_extras, unpaired) ? 3 : 0
       exit [reporter.exit_code(threshold: config.threshold), baseline_exit, empty_exit].max
     end
 
@@ -1455,12 +1459,11 @@ module Mutineer
       in_unpaired = lambda do |file|
         unpaired_files.include?(File.expand_path(file, config.project_root))
       end
-      unscoped_paired = jobs.count { |subject,| !in_unpaired.call(subject.file) } +
-                        ignored_results.count { |result| !in_unpaired.call(result.subject.file) }
       # Narrow jobs and ignored the same way a real run does, so the summary
-      # matches the printed list.
+      # matches the printed list. `unscoped` counts every source, as the real
+      # run's empty-run rule does.
       jobs, ignored_results, unscoped = JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
-      warn_dry_run_empty(config, jobs, ignored_results, unpaired_files, unscoped && unscoped_paired, in_unpaired)
+      warn_dry_run_empty(config, jobs, ignored_results, unpaired_files, unscoped, in_unpaired)
       ignored = ignored_results.size
       # One valid? pass for both formats: Mutation#valid? re-parses the whole file.
       valid, invalid = jobs.partition do |subject, mutation, _id|
@@ -1540,10 +1543,13 @@ module Mutineer
     # @param jobs [Array] jobs after `--since`.
     # @param ignored [Array<Mutineer::Result>] ignored mutants after `--since`.
     # @param unpaired_files [Array<String>] see {dry_run_unpaired_sources}.
-    # @param unscoped [Integer, nil] paired mutants before `--since` (nil without it).
+    # @param unscoped [Integer, nil] mutants before `--since` (nil without it).
     # @param in_unpaired [Proc] true for a file in `unpaired_files`.
     # @return [void]
     def self.warn_dry_run_empty(config, jobs, ignored, unpaired_files, unscoped, in_unpaired)
+      # With no paired source and no boot file, the real run exits 2 before
+      # it runs ("no test files found by convention"), so no exit-3 claim.
+      return if !config.boot && !unpaired_files.empty? && config.sources.all? { |file| in_unpaired.call(file) }
       return if jobs.any? { |subject,| !in_unpaired.call(subject.file) }
       return if ignored.any? { |result| !in_unpaired.call(result.subject.file) }
 

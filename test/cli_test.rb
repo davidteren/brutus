@@ -1256,14 +1256,51 @@ class CliTest < Minitest::Test
       assert_equal 0, status.exitstatus, err
     end
 
-    with_project do |proj|
-      FileUtils.mkdir_p(File.join(proj, "lib"))
-      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "lib", "calc.rb"))
-      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--dry-run", chdir: proj)
+    with_unpaired_mix do |proj, args|
+      _, err, status = mutineer(*args, "--dry-run", chdir: proj)
       assert_equal 0, status.exitstatus, err
       assert_includes err, "mutants are in sources with no paired test"
       assert_includes err, "The run exits 3"
       refute_includes err, empty_line
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 3, status.exitstatus, err
+
+      # Every source unpaired: the real run exits 2 (no test found), so the
+      # dry run makes no exit-3 claim.
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
+      _, err, status = mutineer("run", "lib/calc.rb", "--operators", "arithmetic", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+    end
+  end
+
+  # lib/paired.rb (a test, no arithmetic mutant) and lib/calc.rb (mutants, no test).
+  def with_unpaired_mix
+    with_project do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib"))
+      FileUtils.mkdir_p(File.join(proj, "test"))
+      File.write(File.join(proj, "lib", "paired.rb"), "class Paired\n  def name = :paired\nend\n")
+      File.write(File.join(proj, "test", "paired_test.rb"),
+                 "require \"minitest/autorun\"\nrequire_relative \"../lib/paired\"\n" \
+                 "class PairedTest < Minitest::Test\n  def test_name = assert_equal(:paired, Paired.new.name)\nend\n")
+      FileUtils.cp(File.join(proj, "calculator.rb"), File.join(proj, "lib", "calc.rb"))
+      yield proj, ["run", "lib/paired.rb", "lib/calc.rb", "--operators", "arithmetic"]
+    end
+  end
+
+  # A --since run whose only mutants are in an unpaired source, and whose
+  # changes touch no mutable line, has nothing to test: exit 0 (review P2-1).
+  def test_since_run_with_mutants_only_in_an_unpaired_source_and_no_changes_passes
+    with_unpaired_mix do |proj, args|
+      init_git_project(proj)
+      File.write(File.join(proj, "lib", "calc.rb"), File.read(File.join(proj, "lib", "calc.rb")) + "# note\n")
+      _, err, status = mutineer(*args, "--since", "HEAD", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "nothing to test in the changes since HEAD"
+      _, err, status = mutineer(*args, "--since", "HEAD", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "exits 3"
     end
   end
 

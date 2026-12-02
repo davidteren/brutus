@@ -96,6 +96,9 @@ class ConfigTest < Minitest::Test
       end
     end
     with_config("") { |path| assert_equal({}, Config.from_file(path)) }
+    with_config("false\n") do |path|
+      assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+    end
   end
 
   def test_from_file_rejects_non_numeric_threshold

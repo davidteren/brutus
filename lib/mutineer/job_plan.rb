@@ -988,7 +988,10 @@ module Mutineer
     # @param operator_classes [Array<Class>] resolved operators.
     # @return [Array(Hash{String => Integer, nil}, Array<Hash>, Hash)]
     #   file => count, in source order; `{file:, error:}` failures; and
-    #   `{id_map:, dropped_id_map:}` for those sources.
+    #   `{id_map:, dropped_id_map:, unscoped_mutants:}` for those sources;
+    #   `unscoped_mutants` counts their mutants (run and suppressed) before
+    #   `--since`, so an empty `--since` run can tell "no changes" from "no
+    #   mutants".
     def self.unpaired_counts(config, operator_classes)
       counts = {}
       failures = []
@@ -998,6 +1001,7 @@ module Mutineer
       pending_files = []
       id_map = {}
       dropped_id_map = {}
+      unscoped = 0
 
       config.unpaired_sources.each do |file|
         copy = config.dup
@@ -1011,6 +1015,7 @@ module Mutineer
         end
         id_map.merge!(file_extras[:id_map])
         dropped_id_map.merge!(file_extras[:dropped_id_map])
+        unscoped += jobs.size + ignored.size
 
         if jobs.empty? || !config.since
           counts[file] = jobs.size
@@ -1024,7 +1029,7 @@ module Mutineer
       end
 
       apply_unpaired_since!(counts, pending_jobs, pending_ignored, pending_map, pending_files, config) if config.since
-      [counts, failures, { id_map: id_map, dropped_id_map: dropped_id_map }]
+      [counts, failures, { id_map: id_map, dropped_id_map: dropped_id_map, unscoped_mutants: unscoped }]
     end
 
     # Replaces pending unpaired counts with the jobs `--since` keeps.

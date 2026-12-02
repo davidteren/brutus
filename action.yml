@@ -606,7 +606,7 @@ runs:
                             else ": INCOMPLETE (too many mutants produced no verdict; see no_verdict[])." end)
                          else "." end))
                else empty end),
-              (if ((.summary.scoped // false) and .summary.total == 0) then
+              (if ((.summary.scoped // false) and .summary.total == 0 and $code == "0") then
                  "", "No mutants were in scope for this diff (docs- or test-only changes), so the gate is vacuous for this PR; a full scan (e.g. the baseline refresh on main) is the backstop."
                else empty end),
               (if (.survivors | length) > 0 then "", "### Surviving mutants", "" else empty end),

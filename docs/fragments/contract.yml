@@ -20,7 +20,7 @@ exit_code_action: >-
   an incomplete run under threshold or baseline.
 exit_codes:
   - code: "0"
-    meaning: The run is complete, and no gate failed. Score ≥ threshold (or no gate) **and** no baseline regression.
+    meaning: No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr.
   - code: "1"
     meaning: >-
       The tests are too weak: score below `--threshold`, OR a `--baseline`

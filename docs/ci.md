@@ -100,7 +100,7 @@ The composite action (`action.yml`) runs the CLI:
 
 On `pull_request` this normally checks changed lines only; if the PR base cannot be resolved, the Action warns and falls back to a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
 
-A pull request run uses `--since`, so the empty-run rule applies to it: it passes when the changed lines hold no mutant, and exits 3 when the changed sources hold no mutant at all, or when every changed mutant is in a source with no paired test. Pass `extra-args: --allow-empty` when such a run is expected. The upgrade steps are in the [CHANGELOG](https://github.com/davidteren/mutineer/blob/main/CHANGELOG.md) ("Upgrade from 1.x").
+A pull request run uses `--since`, so the empty-run rule applies to it: it passes when the changed lines hold no mutant, and exits 3 when the sources it was given hold no mutant at all, or when every mutant on a changed line is in a source with no paired test. Pass `extra-args: --allow-empty` when such a run is expected. The upgrade steps are in the [CHANGELOG](https://github.com/davidteren/mutineer/blob/main/CHANGELOG.md) ("Upgrade from 1.x").
 
 **Default change:** `pull_request` events use changed lines against the exact PR base commit. This excludes `pull_request_target`.
 The Action fetches the commit for shallow checkouts, falling back to the base branch tip.
