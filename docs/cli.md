@@ -12,8 +12,8 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--only NAME` | Mutate one subject, such as `Calculator#add` | All subjects |
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
 | `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | Off |
-| `--threshold FLOAT` | Exit 1 below this score (0 to 100); see the README [options table](https://github.com/davidteren/mutineer#options) for every exit-1 case | `0` (off) |
-| `--baseline FILE` | Exit 1 for new survivors, score drops on full runs, or an incomplete run, against a prior `--format json` report from a full run | None |
+| `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
+| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
 | `--jobs N` | Parallel workers | One per CPU; `1` under `--rails` without `--daemon`, `--test-command`, or `--fail-fast` |
 | `--rails` | Boot `config/environment` once; reconnect Active Record per fork | Off |
@@ -31,7 +31,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--dry-run` | List mutants without testing. With `--format json`, print them with their ids | Off |
 | `--[no-]fail-fast` | Stop at first survivor | Off |
 | `--[no-]matrix` | Run all covering tests; report blind and redundant tests. In-process only | Off |
-| `--[no-]allow-empty` | Suppress warnings for runs without mutants | Off |
+| `--[no-]allow-empty` | A run without mutants is expected: do not fail it (exit 3) or warn | Off |
 | `--verbose` (alias `--debug`) | Full error details. The human report also lists each errored mutant and its cause | Off |
 | `--list-operators`, `--version`, `--help` | Print and exit | |
 

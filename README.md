@@ -242,7 +242,7 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--threshold FLOAT` | Exit 1 when the score is below FLOAT. Exit 3 when the run is incomplete: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted (default: 0 = off) |
 | `--since REF` | Mutate only lines changed since git `REF`, such as `origin/main` |
 | `--[no-]since-paired-tests` | With `--since`, run only the tests paired with the sources that have a mutant on a changed line (in-process and `--daemon`; off by default). Not with `--test`, `--test-command`, `--baseline`, or `--coverage-from` on an in-process `--rails` or `--boot` run |
-| `--baseline FILE` | Exit 1 for new survivors, score drops on full runs, or an incomplete run, against a prior JSON report from a full run |
+| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior JSON report from a full run. Exit 3 for an incomplete run |
 | `--rails` | Boot `config/environment` once; serial without `--daemon` |
 | `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb`. `require:` files load after this file |
 | `--[no-]daemon` | Enable or disable daemon; isolated worker databases, Minitest only |

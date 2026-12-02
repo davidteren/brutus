@@ -45,7 +45,7 @@ inputs:
   baseline:
     description: >-
       Path to a prior `--format json` report. Fail (exit 1) on NEW survivors or
-      a score drop versus this baseline, or an incomplete run.
+      a score drop versus this baseline. Fail (exit 3) on an incomplete run.
       With JSON output, a gem that omits `baseline.incomplete` is rejected
       with exit 2; upgrade the selected gem to verify the completeness gate.
       With a format other than json, the gem must be 2.0.0 or later (a

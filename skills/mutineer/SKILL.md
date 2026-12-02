@@ -71,12 +71,12 @@ harness failures, and fix them before starting a new run. Also check `summary.un
 broke, or when more than one mutant has no verdict and they exceed 10% of those
 attempted; it does not require zero errors. Set the threshold to your target.
 `--baseline` applies the same no-verdict completeness rule without a threshold. It does not cover a failed `unpaired_sources[].mutants` count: check that yourself, as above. When it
-exits 1, `baseline.regressed` means new survivors or a score drop, and
-`baseline.incomplete` means the run failed completeness: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Read `no_verdict[]` and fix
+exits 1, `baseline.regressed` means new survivors or a score drop. When it
+exits 3, `baseline.incomplete` means the run failed completeness: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Read `no_verdict[]` and fix
 the harness, not the tests. `baseline.unverified_survivors[]` are baseline
 survivors this run did not decide (see each `status`); they are not fixed.
 
-An empty run (`summary.total` is 0) exits 0 in 1.x and prints a warning on stderr. Treat it as "no score". Pass `--allow-empty` only when an empty run is expected. A `--since` run whose changes hold no mutable code says "nothing to test in the changes since REF"; that is a valid success. Warnings that start with `mutineer:` or `[mutineer]` also go to stderr: the empty-run warning, "did you mean" hints, notes about Mutineer 2.0, the count of errored mutants, and a notice that a `PARALLEL_WORKERS` value you set was replaced with 1.
+An empty run (`summary.total` is 0) exits 3 and says why on stderr, unless `--allow-empty` is set. Treat it as "no score". Pass `--allow-empty` only when an empty run is expected. A `--since` run whose changes hold no mutable code says "nothing to test in the changes since REF" and exits 0; that is a valid success. A `--since` run whose changed code is only in sources with no paired test exits 3. Warnings that start with `mutineer:` or `[mutineer]` also go to stderr: the empty-run message, "did you mean" hints, the old-format ignore id warning, the count of errored mutants, and a notice that a `PARALLEL_WORKERS` value you set was replaced with 1.
 
 ## Exit codes
 

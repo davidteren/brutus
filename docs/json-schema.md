@@ -555,8 +555,8 @@ The delta versus the prior `--format json` report, matched by `id`. A baseline w
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `regressed` | bool | True if there are new survivors OR a score drop. **Drives exit 1.** An incomplete run also exits 1; read `incomplete`. |
-| `incomplete` | bool | True when the run fails the completeness rule: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. It is the no-verdict rule only: a run that is partial by design (`--fail-fast`, `--only`) is not incomplete for that reason. **Drives exit 1** under `--baseline`, without `--threshold`. New in schema `2.0`. |
+| `regressed` | bool | True if there are new survivors OR a score drop. **Drives exit 1.** An incomplete run exits 3; read `incomplete`. A run that is both exits 3. |
+| `incomplete` | bool | True when the run fails the completeness rule: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. It is the no-verdict rule only: a run that is partial by design (`--fail-fast`, `--only`) is not incomplete for that reason. **Drives exit 3** under `--baseline`, without `--threshold`. New in schema `2.0`. |
 | `score_before` | float \| null | Baseline score. |
 | `score_after` | float \| null | This run's score. |
 | `score_dropped` | bool | True when the exact score fell by more than epsilon. The exact score is `killed / (killed + survived)` from the counts of both reports. `score_before` and `score_after` are rounded to one decimal, so `score_dropped` can be true when they are equal. A stored report with no integer `summary.killed` and `summary.survived` is compared on its rounded `summary.score`. |
@@ -582,12 +582,12 @@ lowering it. Past 10% of attempted mutants — and never for a single one, howev
 score is treated as covering too little of the run to gate on. The floor applies only when there *is* a
 score: a run where nothing could be scored at all fails on a single broken mutant, because there is no
 score to weigh it against. Read `no_verdict[]` to see what failed.
-A run where *nothing* was scored and something broke already exits 1.
+A run where *nothing* was scored and something broke also exits 3.
 
-`--threshold` and `--baseline` are independent gates OR'd together (the worse code wins); usage errors (2)
-always win. Exit 2 still means "you invoked me wrong". Exit 1 now covers three distinct situations —
-tests too weak, the run did not complete, or a baseline regression — and they are not distinguishable
-from the exit code alone. Tell them apart from the JSON: compare the exact score against your
+`--threshold` and `--baseline` are independent gates (the highest code wins: 3 beats 1); usage errors (2)
+exit before the run. Exit 2 means "you invoked me wrong". Exit 3 means the run did not complete, so it
+says nothing about the tests. Exit 1 covers two situations — tests too weak, or a baseline regression —
+which the exit code alone does not tell apart. Tell them apart from the JSON: compare the exact score against your
 threshold. When `summary.killed + summary.survived > 0`, check
 `summary.killed * 100 >= threshold * (summary.killed + summary.survived)`, with decimal or rational
 arithmetic for a fractional threshold (`summary.score` is rounded, and the gate does not use it). Compare

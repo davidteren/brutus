@@ -60,7 +60,7 @@ Leave `only:` and `baseline:` unset in `.mutineer.yml` when you create or refres
 Use the gate’s sources, test files and operators.
 
 ```sh
-mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json   # exit 1 on NEW survivors, a score drop, or an incomplete run
+mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json   # exit 1 on NEW survivors or a score drop, exit 3 on an incomplete run
 ```
 
 `--baseline` reports new survivors by [mutant id](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). It checks score drops only on full runs; a `--since` run skips that check.
@@ -99,6 +99,8 @@ The composite action (`action.yml`) runs the CLI:
 ```
 
 On `pull_request` this normally checks changed lines only; if the PR base cannot be resolved, the Action warns and falls back to a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
+
+A pull request run uses `--since`, so the empty-run rule applies to it: it passes when the changed lines hold no mutant, and exits 3 when the changed sources hold no mutant at all, or when every changed mutant is in a source with no paired test. Pass `extra-args: --allow-empty` when such a run is expected. The upgrade steps are in the [CHANGELOG](https://github.com/davidteren/mutineer/blob/main/CHANGELOG.md) ("Upgrade from 1.x").
 
 **Default change:** `pull_request` events use changed lines against the exact PR base commit. This excludes `pull_request_target`.
 The Action fetches the commit for shallow checkouts, falling back to the base branch tip.
@@ -273,8 +275,8 @@ The score is `killed / (killed + survived)`.
 | In-process tests exceed `--timeout` | The mutant receives `timeout`, neither killed nor survived. `--timeout` does not apply to `--daemon` or `--test-command` |
 | Score exclusions | `timeout`, `no_coverage`, `uncapturable`, `unplaceable`, `ran_at_load`, `errored`, skipped and ignored mutants |
 | Timeout counts | Human report: `Timeout:`; JSON: `summary.timeout` |
-| `--threshold` failure | Exit 1 when multiple mutants lack verdicts and exceed 10% of attempted mutants |
-| Nothing scored | Exit 1 under `--threshold` when something broke |
+| `--threshold` failure | Exit 3 when multiple mutants lack verdicts and exceed 10% of attempted mutants |
+| Nothing scored | Exit 3 under `--threshold` when something broke |
 
 Timeouts cannot distinguish a mutant’s hang from a slow suite, so they never count as kills.
 Raise `--timeout` if tests need longer to catch mutants.

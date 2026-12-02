@@ -34,7 +34,7 @@ Each number moves on its own.
 
 The unreleased report uses JSON schema `2.0` because `baseline.fixed_survivors`
 now excludes undecided survivors. Consumers must support the new schema major;
-saved full-run `1.x` reports remain valid baseline inputs. Reports written with
+saved full-run `1.x` reports with `summary.id_format` remain valid baseline inputs. Reports written with
 `--since` remain invalid as baselines and exit 2. The `integration/v2.0`
 branch already holds some of the planned gem `2.0` changes below; no 1.x
 release has them. Published gem `1.7.0` reports schema `1.8`.
@@ -111,28 +111,42 @@ Each item below is a planned break.
 It is not the behaviour of 1.8.0.
 Each item says whether 1.8.0 warns about it.
 Where it prints no warning, the item says documented only.
+The upgrade steps are in the [CHANGELOG](CHANGELOG.md), "Upgrade from 1.x".
+Issue #284 is the gate for the 2.0 release.
 
 - **Strict operator names and config keys.** 1.8.0 warns.
   Today an unknown operator name warns and is skipped.
   An unknown config key warns and is ignored.
   The warning names the closest valid name.
   A `.mutineer.yml` warning says that 2.0 makes it an error.
-  In 2.0 both become errors.
+  In 2.0 both become errors (exit 2). Built on `integration/v2.0`.
+  So do a bad `ignore:` value or entry (not a list, not an id or a mapping, a mapping with no id, another key, or a reason that is not text) and a config file that is not a YAML mapping. 1.x warned about that last one with no 2.0 phrase.
+  When `--operators` replaces the file's list, an unknown name in the file list still only warns.
+  An unknown operator in a `# mutineer:disable-line` comment still warns: the mutant then runs, so the mistake shows as a survivor.
 - **Empty full scans fail.** 1.8.0 warns.
   Today a full scan with zero mutants exits 0 and warns on stderr.
   In 2.0 that run fails.
   Pass `--allow-empty` (or `allow_empty: true`) when an empty run is expected.
   It stops the warning in 1.8.0 and keeps the run a success in 2.0.
-  A `--since` run whose changes hold no mutants stays a success.
+  In 2.0 an empty run exits 3. Built on `integration/v2.0`.
+  A `--since` run whose sources hold mutants and whose changes hold none stays a success.
+  A `--since` run whose sources hold no mutant fails.
+  New, with no 1.x warning: a run whose mutants are all in sources with no paired test exits 3, also under `--since`, where only the changed lines count.
 - **Exit code 3.** Documented only.
   1.x has no exit 3.
   It prints no warning about one.
-  In 2.0 an untrustworthy run exits 3.
+  In 2.0 an untrustworthy run exits 3. Built on `integration/v2.0`.
   Exit 1 stays the code for tests that are too weak.
+  The exit-code table above is the 2.0 rule.
+  An ungated run (no `--threshold`, no `--baseline`) with many no-verdict mutants exits 0 and warns on stderr.
+  `mutineer migrate`: a source it cannot read exits 3. An entry it cannot map still exits 1.
 - **Old ids stop matching.** 1.8.0 warns.
   An old `ignore:` entry that matches a mutant warns that it uses the old id format, which did not include the file path.
   An old baseline whose ids match this run warns that the baseline uses the old id format.
-  In 2.0 those old ids stop matching.
+  In 2.0 those old ids stop matching. Built on `integration/v2.0`.
+  No old id matches, bare or in an `ignore:` mapping. The run warns once for each old entry that equals the old id of a mutant in the run.
+  A baseline with no `summary.id_format` exits 2.
+  `summary.legacy_id_matches` leaves the JSON report.
   Run `mutineer migrate` to rewrite old `ignore:` entries.
   Regenerate a baseline with `--format json`.
 - **JSON `schema_version` 2.0.** Documented only.
@@ -141,7 +155,7 @@ Where it prints no warning, the item says documented only.
   1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`.
 - **`--baseline` fails an incomplete run.** Documented only.
   In 1.x a `--baseline` run with no `--threshold` exits 0 when most mutants errored.
-  In 2.0 it exits 1.
+  In 2.0 it exits 3.
 - **The `--baseline` score-drop check uses the exact counts.** Documented only.
   In 1.x it compares the scores rounded to one decimal.
   In 2.0 it compares `killed / (killed + survived)` from both reports, so an exit code can change either way.
@@ -160,7 +174,8 @@ Where it prints no warning, the item says documented only.
   Today a daemon that fails to boot exits 1.
   A worker database that cannot be provisioned scores those mutants as `error`.
   With `--threshold`, that run can also exit 1.
-  In 2.0 a provisioning failure exits 3.
+  In 2.0 a provisioning failure exits 3. Built on `integration/v2.0`.
+  A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581).
@@ -169,7 +184,7 @@ Where it prints no warning, the item says documented only.
   A connection that is not in `config/database.yml`, or a second class on the primary database, can then give a false verdict.
   In 2.0 such a connection, registered when the app has booted, gives one worker with a warning.
   The same connection first used in a test scores that mutant `error` (#337).
-  With `--threshold`, that run can exit 1 where 1.x exited 0.
+  With `--threshold`, that run can exit 3 where 1.x exited 0.
   A `--daemon --boot` run without `--rails` routes no database and runs no check, in 1.x and 2.0 (#625).
 - **On a SQLite primary, each worker copies every SQLite database, and the run refuses a SQLite connection it cannot copy.** Documented only.
   In 1.x each worker copies only the primary, so an app with a second SQLite database runs one worker unless `shared_databases` lists it.
