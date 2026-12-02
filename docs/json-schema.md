@@ -204,8 +204,10 @@ the class again on each load (#575):
 - the file assigns that name only once, with any kind of assignment. A kept first assignment would get the
   value of the last one;
 - no assignment of that name is in code that can run again, at any depth: a lambda, a block other than the
-  block of a `Struct.new`, `Data.define` or `Class.new` call (or such a block with a `redo` in it), the
-  condition or body of a `while` or `until` loop, the body of a `for` loop, or the body and rescue of a
+  block of a `Struct.new`, `Data.define` or `Class.new` call (or such a block that its own `redo`
+  restarts, not a `redo` inside a def, block, lambda or loop in it, other than in a block's or lambda's
+  parameter default, a def's receiver, or a `for` collection or index, #643), the condition or body of a
+  `while` or `until` loop, the index or body of a `for` loop, or the body and rescue of a
   `begin` or a `rescue` modifier whose own rescue has a `retry` (not its `else` or `ensure`). Such code can
   run after the load, once on each call, or more than once in one load, and builds a new class each time,
   so a kept class would make each run after the first return the first class (#614). A block that runs
@@ -280,7 +282,14 @@ Reload also does not place a method that a second load of its file does not defi
 inside the value of a constant set with `||=` (`Cell ||= Struct.new(:x) do ... end`), and a method inside
 the statements of `unless defined?(Cell)` or `if !defined?(Cell)` (also as a modifier) when those statements
 write the constant `Cell` or open `class Cell` or `module Cell`. The first load set the constant, so the
-mutant text there never runs. Names match by their last part, so `defined?(A::Cell)` matches a write of
+mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant, in a file
+that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
+reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
+outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
+boot code is not seen: that call sets the constant first, so the mutated class
+is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
+`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 `else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
