@@ -17,7 +17,8 @@ module Mutineer
     def self.discover(paths, only: nil)
       subjects = Array(paths).flat_map do |path|
         result = Parser.parse_file(path)
-        visitor = SubjectVisitor.new(path, plain_path_calls(result.value), unkept_constant_names(result.value))
+        visitor = SubjectVisitor.new(path, plain_path_calls(result.value), unkept_constant_names(result.value),
+                                     deferred_or_writes(result.value))
         visitor.visit(result.value)
         visitor.promote_module_functions!
         exclude_ambiguous_hook_defs!(visitor.subjects, result.value)
@@ -136,6 +137,108 @@ module Mutineer
     # @return [Boolean]
     def self.holds?(node, type)
       node.is_a?(type) || node.compact_child_nodes.any? { |child| holds?(child, type) }
+    end
+
+    # The constant `||=` writes, at any depth, inside a `->` lambda that the
+    # file stores in a constant, in a file that names none of its stored
+    # lambdas anywhere else and whose other
+    # code makes only {load_safe_call?} calls and no {DISPATCH_NODES} (#615).
+    # The store must be a statement whose value nothing reads ({lambda_stores}),
+    # and a read of the name counts in any body, a stored lambda's too. Then no
+    # code of the file can reach the lambda while it loads: only its name or a
+    # call that finds it by a computed name (`const_get`, `send`, `method`)
+    # could, and the allow list leaves those calls out. So the
+    # load runs none of these writes, a test runs them, and a second load does
+    # not skip them. Fail closed: any other call outside a stored lambda, a
+    # `lambda` or `proc` block, and a lambda in a variable keep the `||=`
+    # {Subject#not_reloaded}. A call from another file, or from boot code
+    # before the mutant load, is not seen here: that is the reload limit for
+    # state that other files set (docs/rails-setup.md).
+    #
+    # @param program [Prism::ProgramNode] the parsed file.
+    # @return [Array<Prism::Node>] the `||=` write nodes.
+    def self.deferred_or_writes(program)
+      stores = []
+      bodies = Set.new.compare_by_identity # the stored lambdas, whose calls run only when called
+      named = Hash.new(0)
+      nodes = [[program, false]]
+      while (entry = nodes.pop)
+        node, stored = entry
+        # Names count everywhere: a read in any body can hand the lambda on.
+        # `F ||= x`, `F &&= x` and `F += x` read `F` too, with no read node.
+        named[node.name] += 1 if NAME_READ_NODES.any? { |type| node.is_a?(type) }
+        unless stored
+          return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
+          return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
+        end
+        if node.is_a?(Prism::StatementsNode)
+          found = lambda_stores(node, node.equal?(program.statements))
+          stores.concat(found)
+          found.each { |store| bodies << store.value }
+        end
+        node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child)] }
+      end
+      # One named store fails the whole file: the walk skipped the calls in
+      # every stored body, and a named one may run at load (`case 1 when G`).
+      return [] if stores.any? { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
+
+      stores.flat_map { |store| or_writes(store.value) }
+    end
+
+    # The nodes that read a constant by its name ({deferred_or_writes}).
+    NAME_READ_NODES = [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::ConstantOrWriteNode,
+                       Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode].freeze
+
+    # The calls a file may make outside its stored lambdas and still have
+    # their `||=` placed ({deferred_or_writes}). None of them calls a method
+    # by a name it computes.
+    LOAD_SAFE_CALLS = %i[require require_relative attr_reader attr_writer attr_accessor private public protected
+                         module_function private_constant freeze].freeze
+
+    # The nodes that call a method without a {Prism::CallNode} of their own
+    # (`x.y ||= 1`, `h[k] += 1`, `a.b, c = 1, 2`, `super`), and `alias`,
+    # which can make an allowed name call any method. A file with one
+    # places no `||=` of a stored lambda ({deferred_or_writes}).
+    DISPATCH_NODES = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
+                      Prism::CallTargetNode, Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode,
+                      Prism::IndexAndWriteNode, Prism::IndexTargetNode, Prism::SuperNode,
+                      Prism::ForwardingSuperNode, Prism::AliasMethodNode].freeze
+
+    # Whether `call` is a {LOAD_SAFE_CALLS} call or a {builder_call?}, with no
+    # block argument (`Struct.new(:a, &F)` would run `F`).
+    #
+    # @param call [Prism::CallNode]
+    # @return [Boolean]
+    def self.load_safe_call?(call)
+      (LOAD_SAFE_CALLS.include?(call.name) || builder_call?(call)) && !call.block.is_a?(Prism::BlockArgumentNode)
+    end
+
+    # The statements of `statements` that store a `->` lambda in a constant
+    # and whose value nothing reads: a statement before the last one, or any
+    # statement of the file's own top level. The last statement of a body,
+    # block or `begin` is its value, and a write inside an expression
+    # (`G = (F = -> { })`, `when (F = -> { })`) hands the lambda on, which
+    # `case` can then call through `===` with no call node
+    # ({deferred_or_writes}).
+    #
+    # @param statements [Prism::StatementsNode]
+    # @param top [Boolean] whether these are the file's top-level statements.
+    # @return [Array<Prism::ConstantWriteNode, Prism::ConstantPathWriteNode>]
+    def self.lambda_stores(statements, top)
+      statements.body.each_with_index.select do |statement, index|
+        (top || index < statements.body.size - 1) &&
+          (statement.is_a?(Prism::ConstantWriteNode) || statement.is_a?(Prism::ConstantPathWriteNode)) &&
+          statement.value.is_a?(Prism::LambdaNode)
+      end.map(&:first)
+    end
+
+    # The constant `||=` writes in `node`, at any depth.
+    #
+    # @param node [Prism::Node]
+    # @return [Array<Prism::Node>]
+    def self.or_writes(node)
+      own = node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode) ? [node] : []
+      own + node.compact_child_nodes.flat_map { |child| or_writes(child) }
     end
 
     # The calls on a constant that leave its class as it is, so a file may
@@ -906,10 +1009,14 @@ module Mutineer
       #   (see {Project.unkept_constant_names}); a def in a kept value that
       #   does not run again ({Project.kept_constant_write?} and not
       #   {Project.reopened_write?}) is {Subject#not_reloaded}.
-      def initialize(file, plain_calls = Set.new, unkept = Set.new)
+      # @param after_load [Array<Prism::Node>] the constant `||=` writes the
+      #   load does not run (see {Project.deferred_or_writes}); their values
+      #   are not {Subject#not_reloaded} for being a `||=` (#615).
+      def initialize(file, plain_calls = Set.new, unkept = Set.new, after_load = [])
         @file = file
         @plain_calls = plain_calls
         @unkept = unkept
+        @after_load = Set.new.compare_by_identity.merge(after_load)
         @namespace_stack = []
         @lexical_stack = [] # class/module names as written, `::X` kept (#145)
         @subjects = []
@@ -1071,7 +1178,8 @@ module Mutineer
       # reload keeps without running its block again marks each def in its value
       # {Subject#not_reloaded} (#503, #528); one whose block runs again
       # ({Project.reopened_write?}) does not. So does a constant `||=`: the first
-      # load set the constant, so a second load skips the value (#529).
+      # load set the constant, so a second load skips the value (#529). A `||=`
+      # the load does not run ({Project.deferred_or_writes}) marks nothing (#615).
       #
       # @param node [Prism::ConstantWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantOrWriteNode,
       #   Prism::ConstantAndWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode]
@@ -1079,7 +1187,10 @@ module Mutineer
       # @return [void]
       def visit_constant_write_node(node)
         saved_kept = @not_reloaded
-        @not_reloaded = true if node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode)
+        if (node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode)) &&
+           !@after_load.include?(node)
+          @not_reloaded = true
+        end
         if Project.kept_constant_write?(node, @unkept) && !Project.reopened_write?(node, @unkept)
           @not_reloaded = true
         end
