@@ -1,0 +1,23 @@
+test/daemon_backend_contract_test.rb
+  s_327e023c9c0635::t_d5f0b4a45c3124 625,628-642
+docs/json-schema.md
+  s_327e023c9c0635::t_5d2fe5c31ba45d 273-274
+CHANGELOG.md
+  s_327e023c9c0635::t_3c0279c17630ce 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f30a6497672198c7935c3849ca5abdf1f4291b6e",
+  "prompts": {},
+  "sessions": {
+    "s_327e023c9c0635": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b8ae4e50-23e8-4b31-b47c-564b9b026887",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
