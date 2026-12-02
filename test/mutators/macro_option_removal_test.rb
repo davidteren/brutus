@@ -93,6 +93,26 @@ class MacroOptionRemovalTest < Minitest::Test
     mutations, declined, = mutations_for("class Card\n  validates_format_of :zip, with: ZIP_RE, multiline: true\nend\n")
     assert_equal 0, mutations.size
     assert_equal 2, declined
+    # A `^` inside a character class is not a line anchor, so multiline: can go.
+    # `with:` still declines: it is the last required key.
+    mutations, declined, text = mutations_for("class Card\n  validates_format_of :zip, with: /[^a-z]+/, multiline: true\nend\n")
+    assert_equal 1, mutations.size
+    assert_equal 1, declined
+    assert_includes text.byteslice(mutations.first.start_offset...mutations.first.end_offset), "multiline:"
+    # `without:` with an interpolated regexp may hold an anchor.
+    mutations, declined, = mutations_for("class Card\n  validates_format_of :zip, without: /\#{ZIP}/, multiline: true\nend\n")
+    assert_equal 0, mutations.size
+    assert_equal 2, declined
+  end
+
+  # A keyword splat can still supply source:, so through: stays (#397).
+  def test_declines_through_when_a_keyword_splat_remains
+    mutations, declined, text = mutations_for(
+      "class Card\n  has_many :a, through: :b, **OPTS, inverse_of: :c\nend\n"
+    )
+    assert_equal 1, mutations.size
+    assert_equal 1, declined
+    assert_includes text.byteslice(mutations.first.start_offset...mutations.first.end_offset), "inverse_of:"
   end
 
   def test_validates_with_declines_only_attributes

@@ -33,6 +33,22 @@ class MacroRemovalTest < Minitest::Test
       end
       assert_equal({ "has_many(:line_items)" => [0, 1], "has_many(:notes)" => [1, 0] }, found)
     end
+
+    # An explicit self. receiver is the same class body (#397).
+    self_source = <<~RUBY
+      class Order
+        has_many :line_items
+        has_many :notes
+        self.accepts_nested_attributes_for :line_items
+      end
+    RUBY
+    with_source(self_source) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "has_many(:line_items)" => [0, 1], "has_many(:notes)" => [1, 0] }, found)
+    end
   end
 
   # A skip_ of a callback in the same body raises at load once the callback
@@ -69,6 +85,50 @@ class MacroRemovalTest < Minitest::Test
         [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
       end
       assert_equal({ "before_action(:authenticate)" => [0, 1], "before_action(:audit)" => [1, 0] }, found)
+    end
+
+    # A skip on another kind or with raise: false leaves the registration
+    # testable, so removal is kept (#397).
+    other_kind = <<~RUBY
+      class Card
+        before_save :audit
+        after_save :audit
+        skip_callback :save, :after, :audit
+      end
+    RUBY
+    with_source(other_kind) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "before_save(:audit)" => [1, 0], "after_save(:audit)" => [0, 1] }, found)
+    end
+
+    optional = <<~RUBY
+      class CardsController
+        before_action :audit
+        skip_before_action :audit, only: :index, raise: false
+      end
+    RUBY
+    with_source(optional) do |path, text|
+      found = macro_subjects(path).to_h do |subject|
+        operator = Mutineer::Mutators::MacroRemoval.new
+        [subject.name, [operator.mutations_for(subject, text).size, operator.declined]]
+      end
+      assert_equal({ "before_action(:audit)" => [1, 0] }, found)
+    end
+
+    # A scope that shares a symbol with a skip is not a callback (#397).
+    scope_source = <<~RUBY
+      class Card
+        scope :active, -> { where(active: true) }
+        skip_callback :save, :before, :active
+      end
+    RUBY
+    with_source(scope_source) do |path, text|
+      subject = macro_subjects(path).find { |entry| entry.name.start_with?("scope") }
+      operator = Mutineer::Mutators::MacroRemoval.new
+      assert_equal [1, 0], [operator.mutations_for(subject, text).size, operator.declined]
     end
   end
 

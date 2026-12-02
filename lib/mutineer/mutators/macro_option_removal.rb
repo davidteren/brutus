@@ -100,13 +100,20 @@ module Mutineer
         end
 
         needers = DEPENDENT_OPTION_KEYS.fetch(symbol_key(pair), [])
-        rest.any? { |other| needers.include?(symbol_key(other)) }
+        return true if rest.any? { |other| needers.include?(symbol_key(other)) }
+        # A keyword splat can still supply a key that needs this pair, and
+        # Rails then raises at load (#397). Decline while any splat remains.
+        return false if needers.empty?
+
+        keywords = keyword_hash(node)
+        keywords&.elements&.any? { |element| element.is_a?(Prism::AssocSplatNode) } || false
       end
 
       # True unless every `with:` or `without:` value is a plain regexp
       # literal with no line anchor, `^` or `$`. Rails needs `multiline: true`
       # beside an anchored regexp, and a constant, an interpolation or a
-      # lambda may hold one, so those count as anchored.
+      # lambda may hold one, so those count as anchored. A `^` inside a
+      # character class (`/[^a-z]/`) is not a line anchor.
       #
       # @param pairs [Array<Prism::AssocNode>] the other keyword pairs.
       # @return [Boolean]
@@ -114,8 +121,16 @@ module Mutineer
         pairs.any? do |other|
           next false unless %i[with without].include?(symbol_key(other))
 
-          !other.value.is_a?(Prism::RegularExpressionNode) || other.value.unescaped.match?(/[\^$]/)
+          !other.value.is_a?(Prism::RegularExpressionNode) || line_anchor?(other.value.unescaped)
         end
+      end
+
+      # True when `text` holds a `^` or `$` outside a character class.
+      #
+      # @param text [String] a regexp's unescaped body.
+      # @return [Boolean]
+      def line_anchor?(text)
+        text.gsub(/\[(?:\\.|[^\]])*\]/, "").match?(/[\^$]/)
       end
 
       # The pair's key as a Symbol, or nil when it is not a symbol literal.

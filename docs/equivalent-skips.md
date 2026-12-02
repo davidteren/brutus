@@ -6,7 +6,8 @@ name only, so they are not always equivalent. The endless-range skip applies
 only when the receiver is an array or string literal, where `(1..)` and
 `(1...)` select the same elements.
 Mutineer counts every skip on this page when its operator runs. The collection-method,
-rescue-body, chain-link, call-to-receiver, range and macro-option operators are not in the default set, so their skips
+rescue-body, chain-link, call-to-receiver, range, `macro_removal` and
+`macro_option_removal` operators are not in the default set, so their skips
 are counted only when `--operators` selects them. The dry run prints the count,
 and the JSON report gives it in `summary.declined_by_operator`.
 
@@ -244,7 +245,7 @@ It replaces one keyword option of a class-body macro with `**{}`. It skips an op
 Each skipped option counts as declined.
 
 A known equivalent: a `class_name:` that names the class Rails finds without it, such as `has_many :cards, class_name: "Card"`.
-Put `# mutineer:disable-line macro_option_removal` on the line that the report shows for the mutant. The marker hides each option mutant of that line.
+Put `# mutineer:disable-line macro_option_removal` on the line that the report shows for the mutant only when every other option on that line is also equivalent. The marker hides each option mutant of that line. When another option on the line is a real gap, hide the equivalent mutant with an `ignore:` id instead.
 
 The `macro_removal` operator skips a call that a later statement of the same body names, because Rails raises while the file loads without it: an association that `accepts_nested_attributes_for` names, and a callback that a `skip_` call of the same name or a `skip_callback` names, such as `before_action :load_card` with `skip_before_action :load_card`. Each skipped removal counts as declined.
 

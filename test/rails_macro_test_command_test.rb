@@ -70,9 +70,16 @@ class RailsMacroTestCommandTest < Minitest::Test
   # associations. The probe runs in the fixture app's bundle, as
   # test/rails_callback_restore_test.rb runs its script.
   def test_no_option_mutant_raises_at_load
-    env = ENV.to_h.reject { |key, _| key.start_with?("BUNDLE_", "BUNDLER_", "GEM_") || %w[RUBYOPT RUBYLIB].include?(key) }
+    # Match test/rails_callback_restore_test.rb: drop tool Bundler keys from
+    # the hash, keep the parent's BUNDLE_WITH so optional adapter groups stay
+    # active under the daemon CI jobs (pg / mysql).
+    env = ENV.to_h
+    env.keys.each do |key|
+      env.delete(key) if key.start_with?("BUNDLE_", "BUNDLER_") || key.start_with?("GEM_")
+    end
+    %w[RUBYOPT RUBYLIB].each { |key| env.delete(key) }
     env["BUNDLE_GEMFILE"] = File.join(APP, "Gemfile")
-    out, err, status = Open3.capture3(env, "bundle", "exec", "ruby", PROBE, chdir: APP, unsetenv_others: true)
+    out, err, status = Open3.capture3(env, "bundle", "exec", "ruby", PROBE, chdir: APP)
     assert status.success?, "#{err}\n#{out}"
 
     result = JSON.parse(out)

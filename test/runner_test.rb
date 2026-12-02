@@ -1991,22 +1991,24 @@ class RunnerTest < Minitest::Test
   # and PARALLEL_WORKERS keeps the caller's value.
   def test_runner_execute_refuses_macro_operators_on_every_backend
     prior = ENV["PARALLEL_WORKERS"]
-    path = File.join(Dir.tmpdir, "macro-refuse.rb")
-    File.write(path, "class Card\n  validates :name, presence: true\nend\n")
-    boom = ->(*) { flunk "refused before any backend work" }
-    ENV["PARALLEL_WORKERS"] = "4"
-    Mutineer::RailsRunEnv.stub(:pin_process!, boom) do
-      Mutineer::DaemonBackend.stub(:execute, boom) do
-        Mutineer::Isolation.stub(:run, boom) do
-          Mutineer::ConcernBlocks.stub(:load_mutant, boom) do
-            [{ strategy: "reload" }, { strategy: "redefine" }, { daemon: true }].each do |extra|
-              config = Mutineer::Config.new(
-                sources: [path], tests: [], operators: ["macro_removal"],
-                jobs: 1, cache_dir: Dir.tmpdir, project_root: Dir.tmpdir, **extra
-              )
-              error = assert_raises(Mutineer::ConfigError, extra.inspect) { Mutineer::Runner.execute(config) }
-              assert_includes error.message, "--test-command"
-              assert_equal "4", ENV["PARALLEL_WORKERS"]
+    Dir.mktmpdir("mutineer-macro-refuse") do |dir|
+      path = File.join(dir, "macro-refuse.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\nend\n")
+      boom = ->(*) { flunk "refused before any backend work" }
+      ENV["PARALLEL_WORKERS"] = "4"
+      Mutineer::RailsRunEnv.stub(:pin_process!, boom) do
+        Mutineer::DaemonBackend.stub(:execute, boom) do
+          Mutineer::Isolation.stub(:run, boom) do
+            Mutineer::ConcernBlocks.stub(:load_mutant, boom) do
+              [{ strategy: "reload" }, { strategy: "redefine" }, { daemon: true }].each do |extra|
+                config = Mutineer::Config.new(
+                  sources: [path], tests: [], operators: ["macro_removal"],
+                  jobs: 1, cache_dir: dir, project_root: dir, **extra
+                )
+                error = assert_raises(Mutineer::ConfigError, extra.inspect) { Mutineer::Runner.execute(config) }
+                assert_includes error.message, "--test-command"
+                assert_equal "4", ENV["PARALLEL_WORKERS"]
+              end
             end
           end
         end
@@ -2014,7 +2016,6 @@ class RunnerTest < Minitest::Test
     end
   ensure
     prior.nil? ? ENV.delete("PARALLEL_WORKERS") : ENV["PARALLEL_WORKERS"] = prior
-    FileUtils.rm_f(path) if path
   end
 
   # AE6: one dispatch in collect_jobs gives each operator subjects of its kind only.

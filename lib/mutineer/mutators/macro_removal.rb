@@ -33,15 +33,23 @@ module Mutineer
       # Rails raises while the file loads without it: an
       # `accepts_nested_attributes_for` that names an association, or a
       # `skip_before_action` (any `skip_` of the callback's name) or a
-      # `skip_callback` that names a callback symbol. Every test would then
-      # fail and the mutant would score killed with no test checking the macro
-      # (#397). A raise from another body, such as a subclass that skips a
-      # parent's callback, is #659.
+      # `skip_callback` that names the same event, kind and filter. An
+      # explicit `self.` receiver counts the same as an implicit one.
+      # Every test would then fail and the mutant would score killed with
+      # no test checking the macro (#397). A raise from another body, such
+      # as a subclass that skips a parent's callback, is #659. Non-callback
+      # macros (`scope`, `validates`, …) are never matched against a skip.
       #
       # @param node [Prism::CallNode] macro call.
       # @return [Boolean]
       def needed_at_load?(node)
-        needers = ASSOCIATION_CALLS.include?(node.name) ? %i[accepts_nested_attributes_for] : [:"skip_#{node.name}", :skip_callback]
+        needers = if ASSOCIATION_CALLS.include?(node.name)
+                    %i[accepts_nested_attributes_for]
+                  elsif callback_macro?(node.name)
+                    [:"skip_#{node.name}", :skip_callback]
+                  else
+                    return false
+                  end
         return false unless needers.any? { |needer| @source.include?(needer.to_s) }
 
         names = (node.arguments&.arguments || []).grep(Prism::SymbolNode).map(&:value)
@@ -49,23 +57,81 @@ module Mutineer
         return false if names.empty?
 
         siblings(node).any? do |other|
-          next false unless other.is_a?(Prism::CallNode) && other.receiver.nil? && needers.include?(other.name)
+          next false unless other.is_a?(Prism::CallNode) && needers.include?(other.name)
+          next false unless other.receiver.nil? || other.receiver.is_a?(Prism::SelfNode)
+          next false if raise_false_skip?(other)
 
           args = other.arguments&.arguments || []
-          args = callback_names_of_skip(args) if other.name == :skip_callback
-          args.any? { |arg| arg.is_a?(Prism::SymbolNode) && names.include?(arg.value) }
+          if other.name == :skip_callback
+            skip_callback_matches?(node, args, names)
+          else
+            args.any? { |arg| arg.is_a?(Prism::SymbolNode) && names.include?(arg.value) }
+          end
         end
       end
 
-      # The arguments of `skip_callback` after its event and its optional kind:
-      # `skip_callback :save, :before, :name` and `skip_callback :save, :name`.
+      # True for a `before_`, `after_` or `around_` callback on the macro list.
       #
-      # @param args [Array<Prism::Node>] the call's arguments.
-      # @return [Array<Prism::Node>]
-      def callback_names_of_skip(args)
+      # @param name [Symbol] the call's name.
+      # @return [Boolean]
+      def callback_macro?(name)
+        text = name.to_s
+        Project::SubjectVisitor::MACRO_CALLBACK_PREFIXES.any? do |prefix|
+          text.start_with?(prefix) &&
+            Project::SubjectVisitor::MACRO_CALLBACK_EVENTS.include?(text.delete_prefix(prefix))
+        end
+      end
+
+      # True when `skip_callback` names this registration's event, kind and
+      # filter. An omitted kind defaults to `before`, matching Rails.
+      #
+      # @param node [Prism::CallNode] the callback registration.
+      # @param args [Array<Prism::Node>] the skip's arguments.
+      # @param names [Array<String>] filter names of the registration.
+      # @return [Boolean]
+      def skip_callback_matches?(node, args, names)
+        return false if args.size < 2
+
+        event = args[0]
+        return false unless event.is_a?(Prism::SymbolNode)
+
+        text = node.name.to_s
+        prefix = Project::SubjectVisitor::MACRO_CALLBACK_PREFIXES.find { |entry| text.start_with?(entry) }
+        return false unless prefix
+
+        reg_kind = prefix.chomp("_")
+        reg_event = text.delete_prefix(prefix)
+        return false unless event.value == reg_event
+
         rest = args.drop(1)
         kind = rest.first
-        kind.is_a?(Prism::SymbolNode) && %w[before after around].include?(kind.value) ? rest.drop(1) : rest
+        if kind.is_a?(Prism::SymbolNode) && %w[before after around].include?(kind.value)
+          return false unless kind.value == reg_kind
+
+          filters = rest.drop(1)
+        else
+          return false unless reg_kind == "before"
+
+          filters = rest
+        end
+        filters.any? { |arg| arg.is_a?(Prism::SymbolNode) && names.include?(arg.value) }
+      end
+
+      # True when the skip passes literal `raise: false`, so Rails accepts a
+      # missing callback and the registration is still testable (#397).
+      #
+      # @param call [Prism::CallNode] a skip call.
+      # @return [Boolean]
+      def raise_false_skip?(call)
+        keywords = (call.arguments&.arguments || []).reverse.find { |argument| argument.is_a?(Prism::KeywordHashNode) }
+        return false unless keywords
+
+        keywords.elements.any? do |element|
+          next false unless element.is_a?(Prism::AssocNode)
+          next false unless element.key.is_a?(Prism::SymbolNode) && element.key.value == "raise"
+
+          element.value.is_a?(Prism::FalseNode)
+        end
       end
 
       # The statements of the body that holds the call, the call included.

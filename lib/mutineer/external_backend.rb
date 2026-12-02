@@ -132,6 +132,11 @@ module Mutineer
       BUNDLER_VERSION RBENV_VERSION ASDF_RUBY_VERSION RBENV_DIR
     ].freeze
 
+    # `BUNDLE_*` keys that belong to the app, not the tool. {child_env} leaves
+    # them so optional Gemfile groups (for example `BUNDLE_WITH=postgres` in
+    # the daemon CI jobs) still activate under `--test-command`.
+    KEEP_BUNDLE_KEYS = %w[BUNDLE_WITH].freeze
+
     # Turn a command template into an argv array (no shell → no eval, no
     # injection). The <tt>%{files}</tt> token expands IN PLACE to N separate argv
     # elements — one per path, unescaped — so a path containing a space stays a
@@ -228,11 +233,14 @@ module Mutineer
     end
 
     # True when the key must be unset in the child (bundler/gem/version-manager).
+    # Keeps {KEEP_BUNDLE_KEYS}: those select the app's optional groups.
     #
     # @api private
     # @param key [String] environment variable name.
     # @return [Boolean]
     def self.clear_env_key?(key)
+      return false if KEEP_BUNDLE_KEYS.include?(key)
+
       key.start_with?("BUNDLE_", "RUBY", "GEM_") || CLEAR_ENV_KEYS.include?(key)
     end
 
