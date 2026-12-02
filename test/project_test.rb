@@ -1641,7 +1641,48 @@ class ProjectTest < Minitest::Test
     m8: "unless (defined?(X))\n  X = 1\n  def m8; end\nend\n",
     m9: "unless defined?(X)\n  X ||= 1\n  class Worker\n    def m9; end\n  end\nend\n",
     m10: "unless defined?(B)\n  A, B = 1, 2\n  def m10; end\nend\n",
-    m11: "unless defined?(A::X)\n  B::X = 1\n  def m11; end\nend\n"
+    m11: "unless defined?(A::X)\n  B::X = 1\n  def m11; end\nend\n",
+    # #615: a `||=` in a lambda that the load runs, or may run, stays marked.
+    m12: "F = -> { X ||= Struct.new(:a) do def m12; end end }\nF.call\n",
+    m13: "F = -> { X ||= Struct.new(:a) do def m13; end end }\nY = F[]\n",
+    m14: "tap { X ||= Struct.new(:a) do def m14; end end }\n",
+    m15: "F = lambda { X ||= Struct.new(:a) do def m15; end end }\n",
+    m16: "f = -> { X ||= Struct.new(:a) do def m16; end end }\n",
+    m17: "F = -> { X ||= Struct.new(:a) do def m17; end end }\nObject.const_get(:F).call\n",
+    m18: "F = -> { X ||= Struct.new(:a) do def m18; end end }\nsend(:g)\n",
+    m19: "module M\n  F = -> { X ||= Struct.new(:a) do def m19; end end }\nend\nM::F.call\n",
+    m20: "F = -> { X ||= Struct.new(:a) do def m20; end end }\nconstants.map(&Object.method(:const_get))\n",
+    m21: "F = -> { X ||= Struct.new(:a) do def m21; end end }\nObjectSpace.each_object(Proc) { 1 }\n",
+    m22: "F = -> { X ||= Struct.new(:a) do def m22; end end }\n[Object, :F].inject(:const_ges.succ).call\n",
+    m23: "F = -> { X ||= Struct.new(:a) do def m23; end end }\ninstance_eval { 1 }\n",
+    m24: "(F = -> { X ||= Struct.new(:a) do def m24; end end }).call\n",
+    m25: "G = F = -> { X ||= Struct.new(:a) do def m25; end end }\nG.call\n",
+    m26: "f = F = -> { X ||= Struct.new(:a) do def m26; end end }\nf.call\n",
+    m27: "[F = -> { X ||= Struct.new(:a) do def m27; end end }].each(&:call)\n",
+    m28: "(class C\n  F = -> { X ||= Struct.new(:a) do def m28; end end }\nend).call\n",
+    m29: "F = -> { X ||= Struct.new(:a) do def m29; end end }\n\"F\".constantize.call\n",
+    m30: "F = -> { X ||= Struct.new(:a) do def m30; end end }\nERB.new(t).result(binding)\n",
+    m31: "F = -> { X ||= Struct.new(:a) do def m31; end end }\nObject.method(:\"const_\#{1}\").call(:F)\n",
+    m32: "F = -> { X ||= Struct.new(:a) do def m32; end end }\nObject.method(\"const_\" \"get\").call(:F)\n",
+    m33: "F = -> { X ||= Struct.new(:a) do def m33; end end }\nn.to_sym.to_proc.call(Object, :F).call\n",
+    m34: "F = -> { X ||= Struct.new(:a) do def m34; end end }\nModule.public_instance_method(n)\n",
+    m35: "F = -> { X ||= Struct.new(:a) do def m35; end end }\n1.then(&:\"ev\#{1}\")\n",
+    m36: "F = -> { X ||= Struct.new(:a) do def m36; end end }\nObject.try(n)\n",
+    m37: "F = -> { X ||= Struct.new(:a) do def m37; end end }\nKernel.singleton_method(n).call(s)\n",
+    m38: "F = -> { X ||= Struct.new(:a) do def m38; end end }\nY = Struct.new(:a, &G)\n",
+    m39: "F = -> { X ||= Struct.new(:a) do def m39; end end }\nObject.x ||= 1\n",
+    m40: "F = -> { X ||= Struct.new(:a) do def m40; end end }\nclass C < B\n  def self.inherited(k) = super\nend\n",
+    m41: "case 1\nwhen (F = ->(_) { X ||= Struct.new(:a) do def m41; end end })\nend\n",
+    m42: "H = (F = ->(_) { X ||= Struct.new(:a) do def m42; end end })\ncase 1\nin H\nend\n",
+    m43: "F = ->(*) { X ||= Struct.new(:a) do def m43; end end }\nG = ->(_) { F.call }\ncase 1\nwhen G\nend\n",
+    m44: "F = -> { X ||= Struct.new(:a) do def m44; end end }\nclass Proc\n  alias freeze call\nend\n",
+    m45: "F = -> { X ||= Struct.new(:a) do def m45; end end }\nG = ->(_) { Object.const_get(:F).call }\n" \
+         "case 1\nwhen G\nend\n",
+    m46: "F = -> { X ||= Struct.new(:a) do def m46; end end }\nG = ->(_) { Object.const_get(:F).call }\n" \
+         "Y = G\ncase 1\nin Y\nend\n",
+    m47: "F = ->(_) { X ||= Struct.new(:a) do def m47; end end }\ncase 1\nwhen F ||= nil\nend\n",
+    m48: "F = ->(_) { X ||= Struct.new(:a) do def m48; end end }\ncase 1\nwhen F &&= nil\nend\n",
+    m49: "F = ->(_) { X ||= Struct.new(:a) do def m49; end end }\ncase 1\nwhen F >>= ->(x) { x }\nend\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
@@ -1653,7 +1694,17 @@ class ProjectTest < Minitest::Test
     n3: "if defined?(X)\n  def n3; end\nend\n",
     n4: "X &&= Struct.new(:a) do def n4; end end\n",
     n5: "unless ready?\n  X = 1\n  def n5; end\nend\n",
-    n6: "unless defined?(@x)\n  def n6; end\nend\n"
+    n6: "unless defined?(@x)\n  def n6; end\nend\n",
+    # #615: a `||=` in a lambda the load only stores runs after the load.
+    n7: "F = -> { X ||= Struct.new(:a) do def n7; end end }\n",
+    n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
+    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
+    n10: "module M\n  F = -> { X ||= Struct.new(:a) do def n10; end end }\n  Y = 1\nend\n",
+    n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n",
+    # The allow list: `require`, `attr_*`, visibility calls and class builders.
+    n12: "require \"set\"\nmodule M\n  F = -> { X ||= Struct.new(:a) do def n12; end end }\n" \
+         "  Y = Data.define(:b)\n  attr_reader :z\n  private_constant :Y\nend\n",
+    n13: "F = -> { X ||= Struct.new(:a) do def n13; end end }\nNAME = \"public_send\"\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
@@ -1897,11 +1948,12 @@ class ProjectTest < Minitest::Test
   end
 
   # #614, test the rule: a builder write inside a lambda, a block that is
-  # not a builder's or that has a `redo`, a loop body or a retried `begin`
-  # can run again, so reload does not keep it. A write that runs once at
-  # load, also in a class body, a builder's own block, a `for` collection,
+  # not a builder's or that a `redo` restarts, a loop body or a retried
+  # `begin` can run again, so reload does not keep it. A write that runs once
+  # at load, also in a class body, a builder's own block, a `for` collection,
   # the `else` or `ensure` of a retried `begin`, or a `begin` whose only
-  # `retry` belongs to a nested rescue, is kept.
+  # `retry` belongs to a nested rescue, is kept. So is a write in a builder
+  # whose only `redo` is in a def inside it (#643).
   RERUN_WRITES = {
     "P = Struct.new(:x)\n" => false,
     "class A\n  P = Struct.new(:x)\nend\n" => false,
@@ -1931,6 +1983,7 @@ class ProjectTest < Minitest::Test
     "begin\n  P = Struct.new(:x)\nrescue StandardError\n  begin\n    retry\n  end\nend\n" => true,
     "begin\n  P = Struct.new(:x)\nrescue StandardError\n  (y rescue nil)\nend\n" => false,
     "Q = Struct.new(:y) do\n  P = Struct.new(:x)\n  redo if again?\nend\n" => true,
+    "Q = Class.new do\n  P = Struct.new(:x)\n  def m(items)\n    items.each { redo if again? }\n  end\nend\n" => false,
     "F = -> { P = Struct.new(:x) }\n" => true,
     "F = -> { P = Struct.new(:x) { def v = x } }\n" => true,
     "F = ->(a) { A::P = Struct.new(:x) }\n" => true,
@@ -1951,6 +2004,37 @@ class ProjectTest < Minitest::Test
       assert_equal rerun, names.include?(:P), text
       kept = Mutineer::JobPlan.keep_live_superclasses(text).match?(/ReloadGuards\.\w+\([^()]*, :P[,)]/)
       assert_equal !rerun, kept, text
+    end
+  end
+
+  # #643, test the rule: a `redo` restarts its nearest block or loop. A
+  # builder whose `redo` is in the body of a def, a block, a lambda or a loop
+  # inside it does not run again, so its write is not in
+  # {Project.rerun_constant_names}. A builder its own `redo` restarts, also
+  # from a class body, a `for` collection or index, a block's or lambda's
+  # parameter default, or a def's receiver, is.
+  REDO_BODIES = {
+    "redo if again?" => true,
+    "if more?\n  redo\nend" => true,
+    "class A\n  redo if again?\nend" => true,
+    "for i in (redo if again?; [1])\nend" => true,
+    "for slots[(begin; raise if again?; 0; rescue; redo; end)] in [1]\nend" => true,
+    "[1].each { |a, b = (redo if again?; 1)| a }" => true,
+    "F = ->(a = (redo if again?; 1)) { a }" => true,
+    "def (again? ? redo : self).m\nend" => true,
+    "def m(items)\n  items.each { redo if again? }\nend" => false,
+    "[1].each { redo if again? }" => false,
+    "F = -> { redo if again? }" => false,
+    "while more?\n  redo if again?\nend" => false,
+    "until done?\n  redo if again?\nend" => false,
+    "for i in [1]\n  redo if again?\nend" => false
+  }.freeze
+
+  def test_a_builder_runs_again_only_for_a_redo_that_restarts_it
+    REDO_BODIES.each do |body, rerun|
+      text = "Q = Class.new do\n  P = Struct.new(:x)\n#{body.gsub(/^/, "  ")}\nend\n"
+      names = Mutineer::Project.rerun_constant_names(Mutineer::Parser.parse_string(text).value)
+      assert_equal rerun, names.include?(:P), text
     end
   end
 
