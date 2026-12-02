@@ -1671,7 +1671,11 @@ class ProjectTest < Minitest::Test
     m37: "F = -> { X ||= Struct.new(:a) do def m37; end end }\nKernel.singleton_method(n).call(s)\n",
     m38: "F = -> { X ||= Struct.new(:a) do def m38; end end }\nY = Struct.new(:a, &G)\n",
     m39: "F = -> { X ||= Struct.new(:a) do def m39; end end }\nObject.x ||= 1\n",
-    m40: "F = -> { X ||= Struct.new(:a) do def m40; end end }\nclass C < B\n  def self.inherited(k) = super\nend\n"
+    m40: "F = -> { X ||= Struct.new(:a) do def m40; end end }\nclass C < B\n  def self.inherited(k) = super\nend\n",
+    m41: "case 1\nwhen (F = ->(_) { X ||= Struct.new(:a) do def m41; end end })\nend\n",
+    m42: "H = (F = ->(_) { X ||= Struct.new(:a) do def m42; end end })\ncase 1\nin H\nend\n",
+    m43: "F = ->(*) { X ||= Struct.new(:a) do def m43; end end }\nG = ->(_) { F.call }\ncase 1\nwhen G\nend\n",
+    m44: "F = -> { X ||= Struct.new(:a) do def m44; end end }\nclass Proc\n  alias freeze call\nend\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
