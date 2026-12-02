@@ -93,7 +93,7 @@ class RailsFullReloadDaemonTest < Minitest::Test
     end
 
     # A line the reload runs again has no verdict yet: a fresh process kills it and
-    # full_reload records ran_at_load (limit L2, #389). Every other mutant matches.
+    # full_reload records ran_at_load (limit L2, #669). Every other mutant matches.
     fresh_status = fresh.results.to_h { |result| [result.id, result.status] }
     full.results.each do |result|
       if result.ran_at_load?

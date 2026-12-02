@@ -499,7 +499,7 @@ class RunnerTest < Minitest::Test
     refute block_candidate?(STORED_BLOCKS, "value.strip", load_lines: [2], map: false)[0], "no coverage map"
     refute block_candidate?(STORED_BLOCKS, "value.strip", load_lines: [])[0], "the call did not run at load"
 
-    # A body on the def line counts when the method is defined (#389).
+    # A body on the def line counts when the method is defined (#669).
     one_line = "def f(xs) = xs.map { |x| x + 1 }.size\n"
     called = { load_lines: [1], load_methods: [[1, 0]] }
     refute block_candidate?(one_line, "x + 1", **called)[0], "in a block of a one-line def"

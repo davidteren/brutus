@@ -798,15 +798,15 @@ module Mutineer
     # block is the original method when the call's line ran at load (#435).
     # The line of `each` on an empty array counts without the block, so a block
     # that is not one of those calls is not `ran_at_load` here (#286). The
-    # reach probe decides it ({stored_block_verdict}, #493). Re-running the
-    # caller's class body is #389. `CI` is not read here. Rails eager load,
+    # reach probe decides it ({stored_block_verdict}, #493). Giving a verdict
+    # to a line that full_reload runs again is #669. `CI` is not read here. Rails eager load,
     # which the test env turns on when `CI` is set, is what puts the line in
     # the load set.
     #
     # A one-line or endless def keeps its body on the `def` line, so it uses
     # the method's own call count at load instead (#209), for code that runs
     # each time the method does ({StatementLines.runs_with_method?}). A block
-    # on that `def` line is unchanged (#389).
+    # on that `def` line is unchanged (#669).
     #
     # @param source_file [String] the mutated source file path.
     # @param mutation [Mutineer::Mutation] the mutation.
@@ -845,7 +845,7 @@ module Mutineer
     #
     # False for a `:maybe` selection: {selection_verdict} decides it (#254,
     # #345). False for a body on the `def` line: that line counts when the
-    # method is defined (#389). False for a def that reload places from a
+    # method is defined (#669). False for a def that reload places from a
     # concern's hook block ({hook_mutant}): the probe is only in the placed
     # def, and a class that includes the concern during a test gets its def
     # from the file text, which has no probe. A test can run that def with

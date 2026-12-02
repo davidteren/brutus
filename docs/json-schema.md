@@ -346,7 +346,7 @@ line ran while the app booted or its class loaded (for example a class body that
 only at load, gets this status instead of `survived` or `no_coverage`, under both strategies (`reload` runs the
 file's class body again, but not an initializer or another file's code); run `--test-command` to verify these.
 A one-line or endless `def` keeps its body on the `def` line, which counts when the method is defined, so its method call
-count at load is used instead. A block on that `def` line is not classified from the line (#389).
+count at load is used instead. A block on that `def` line is not classified from the line (#669).
 A `define_method` or `define_singleton_method` whose line ran at load counts too, including the block that call
 stores (#435). `each` with an empty array can count the line without running
 its block. When that `each` shares the line with `define_method`, the call can still be `ran_at_load` (#588).
@@ -379,7 +379,7 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
 - A mutant whose expression raises or throws in each test that reaches it is `ran_at_load` when the code rescues or
   catches it and the tests pass. Each such mutant has `tested: true` (#588).
 - A test can run a new copy of the block and check the result of the old copy. The probe counts, so that mutant
-  stays `survived`, and it can be a false survivor (#589, #389).
+  stays `survived`, and it can be a false survivor (#589, #669).
 - The probe writes its file with `IO.sysopen`. A test that replaces it, or replaces the file system (FakeFS), stops the
   probe. The probe ignores any error from that write, so the test sees no change. A survivor that this test ran is then
   `ran_at_load` (#507).
@@ -393,7 +393,7 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   `exit!` or `abort`, or the expression is in the operand of `defined?`. The third is a block whose call is the body of a modifier
   (`validate { ... } if strict`) or of `&.`. The fourth is a `def` that reload places from a concern's `included` or
   `prepended` block. The other kinds are a mutant whose tests are the tests of another line of its statement
-  (#254, #289), and a block in a one-line or endless `def` (#389).
+  (#254, #289), and a block in a one-line or endless `def` (#669).
 - An in-process `redefine` run with a boot file loads the class of each method in the sources before the mutants,
   also with `--only` (1.11.0, #596). A class that only calls the macro and defines no method still loads after
   the mutant. When the macro and

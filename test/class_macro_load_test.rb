@@ -13,7 +13,7 @@ require "tmpdir"
 # keeps the original block. The call's mutants were ran_at_load and the
 # block's literals survived. Both are ran_at_load now. Without that load the
 # caller runs after the mutant and the literals are killed. CI is not the
-# signal. Re-running the caller so the eager mutants can be killed is #389.
+# signal. Giving a verdict when the caller runs again under full_reload is #669.
 class ClassMacroLoadTest < Minitest::Test
   ROOT = File.expand_path("fixtures/load_time", __dir__)
   LIB = File.expand_path("../lib", __dir__)
