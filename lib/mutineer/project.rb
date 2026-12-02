@@ -140,15 +140,15 @@ module Mutineer
     end
 
     # The constant `||=` writes, at any depth, inside a `->` lambda that the
-    # file stores in a constant, in a statement whose value nothing reads
-    # ({lambda_stores}), and names nowhere else (#615). The load only
-    # stores such a lambda, so it runs none of these writes: a test runs them,
-    # and a second load does not skip them. Fail closed: a `lambda` or `proc`
-    # block, a lambda the file stores in a variable, and a constant the file
-    # names again (it may call the lambda while it loads) do not count, so
-    # their `||=` stays {Subject#not_reloaded}; so does every one in a file
-    # with a {NAMING_CALLS} call or a symbol or string of one, which can reach
-    # the lambda without its name. A call from another file, or from boot code
+    # file stores in a constant and names nowhere else, in a file whose other
+    # code makes only {load_safe_call?} calls and no {DISPATCH_NODES} (#615).
+    # Then no code of the file can reach the lambda while it loads: a call
+    # needs its name, or a call that finds it by a computed name
+    # (`const_get`, `send`, `method`), which the allow list leaves out. So the
+    # load runs none of these writes, a test runs them, and a second load does
+    # not skip them. Fail closed: any other call outside a stored lambda, a
+    # `lambda` or `proc` block, and a lambda in a variable keep the `||=`
+    # {Subject#not_reloaded}. A call from another file, or from boot code
     # before the mutant load, is not seen here: that is the reload limit for
     # state that other files set (docs/rails-setup.md).
     #
@@ -159,45 +159,43 @@ module Mutineer
       named = Hash.new(0)
       nodes = [program]
       while (node = nodes.pop)
-        return [] if node.is_a?(Prism::CallNode) && (NAMING_CALLS.include?(node.name) || computed_method_read?(node))
-        return [] if node.is_a?(Prism::InterpolatedSymbolNode) # `:"ev#{x}"` may name any method
-        # Compared as strings: a literal with invalid bytes has no Symbol.
-        return [] if (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) &&
-                     NAMING_CALLS.any? { |call| call.name == node.unescaped }
-        stores.concat(lambda_stores(node, node.equal?(program.statements))) if node.is_a?(Prism::StatementsNode)
+        return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
+        return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
+
         named[node.name] += 1 if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
-        nodes.concat(node.compact_child_nodes)
+        children = node.compact_child_nodes
+        if (node.is_a?(Prism::ConstantWriteNode) || node.is_a?(Prism::ConstantPathWriteNode)) &&
+           node.value.is_a?(Prism::LambdaNode)
+          stores << node
+          children = children.reject { |child| child.equal?(node.value) } # its body runs only when called
+        end
+        nodes.concat(children)
       end
       stores.reject { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
             .flat_map { |store| or_writes(store.value) }
     end
 
-    # The statements of `statements` that store a `->` lambda in a constant
-    # and whose value nothing reads: a statement before the last one, or any
-    # statement of the file's own top level. The last statement of a body,
-    # block or `begin` is its value, and a write inside an expression
-    # (`(F = -> { }).call`, `G = F = -> { }`) hands the lambda on, so neither
-    # counts ({deferred_or_writes}).
-    #
-    # @param statements [Prism::StatementsNode]
-    # @param top [Boolean] whether these are the file's top-level statements.
-    # @return [Array<Prism::ConstantWriteNode, Prism::ConstantPathWriteNode>]
-    def self.lambda_stores(statements, top)
-      statements.body.each_with_index.select do |statement, index|
-        (top || index < statements.body.size - 1) &&
-          (statement.is_a?(Prism::ConstantWriteNode) || statement.is_a?(Prism::ConstantPathWriteNode)) &&
-          statement.value.is_a?(Prism::LambdaNode)
-      end.map(&:first)
-    end
+    # The calls a file may make outside its stored lambdas and still have
+    # their `||=` placed ({deferred_or_writes}). None of them calls a method
+    # by a name it computes.
+    LOAD_SAFE_CALLS = %i[require require_relative attr_reader attr_writer attr_accessor private public protected
+                         module_function private_constant freeze].freeze
 
-    # Whether `call` is a {METHOD_READS} call whose name is not one plain
-    # literal (`method(:"const_#{x}")`), so it may return any method.
+    # The nodes that call a method without a {Prism::CallNode} of their own
+    # (`x.y ||= 1`, `h[k] += 1`, `a.b, c = 1, 2`, `super`). A file with one
+    # places no `||=` of a stored lambda ({deferred_or_writes}).
+    DISPATCH_NODES = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
+                      Prism::CallTargetNode, Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode,
+                      Prism::IndexAndWriteNode, Prism::IndexTargetNode, Prism::SuperNode,
+                      Prism::ForwardingSuperNode].freeze
+
+    # Whether `call` is a {LOAD_SAFE_CALLS} call or a {builder_call?}, with no
+    # block argument (`Struct.new(:a, &F)` would run `F`).
     #
     # @param call [Prism::CallNode]
     # @return [Boolean]
-    def self.computed_method_read?(call)
-      first = call.arguments&.arguments&.first
-      METHOD_READS.include?(call.name) && !(first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode))
+    def self.load_safe_call?(call)
+      (LOAD_SAFE_CALLS.include?(call.name) || builder_call?(call)) && !call.block.is_a?(Prism::BlockArgumentNode)
     end
 
     # The constant `||=` writes in `node`, at any depth.
@@ -296,13 +294,6 @@ module Mutineer
 
     # The calls that run a method named by their first argument.
     SEND_CALLS = %i[send public_send __send__].freeze
-
-    # The calls that can reach a constant or call a method without naming it
-    # in the source. A file with one, or with a symbol or string of one
-    # (`method(:const_get)`), may call a stored lambda while it loads
-    # ({deferred_or_writes}).
-    NAMING_CALLS = (%i[const_get constantize safe_constantize binding each_object reachable_objects_from
-                       to_sym intern to_proc try try! public_instance_method] + SEND_CALLS + STRING_EVALS).freeze
 
     # The calls that return a method by name for a later `call`
     # (`k.method(:alias_method).call(...)`).

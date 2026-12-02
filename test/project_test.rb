@@ -1653,7 +1653,7 @@ class ProjectTest < Minitest::Test
     m19: "module M\n  F = -> { X ||= Struct.new(:a) do def m19; end end }\nend\nM::F.call\n",
     m20: "F = -> { X ||= Struct.new(:a) do def m20; end end }\nconstants.map(&Object.method(:const_get))\n",
     m21: "F = -> { X ||= Struct.new(:a) do def m21; end end }\nObjectSpace.each_object(Proc) { 1 }\n",
-    m22: "F = -> { X ||= Struct.new(:a) do def m22; end end }\ng = \"public_send\"\n",
+    m22: "F = -> { X ||= Struct.new(:a) do def m22; end end }\n[Object, :F].inject(:const_ges.succ).call\n",
     m23: "F = -> { X ||= Struct.new(:a) do def m23; end end }\ninstance_eval { 1 }\n",
     m24: "(F = -> { X ||= Struct.new(:a) do def m24; end end }).call\n",
     m25: "G = F = -> { X ||= Struct.new(:a) do def m25; end end }\nG.call\n",
@@ -1667,7 +1667,11 @@ class ProjectTest < Minitest::Test
     m33: "F = -> { X ||= Struct.new(:a) do def m33; end end }\nn.to_sym.to_proc.call(Object, :F).call\n",
     m34: "F = -> { X ||= Struct.new(:a) do def m34; end end }\nModule.public_instance_method(n)\n",
     m35: "F = -> { X ||= Struct.new(:a) do def m35; end end }\n1.then(&:\"ev\#{1}\")\n",
-    m36: "F = -> { X ||= Struct.new(:a) do def m36; end end }\nObject.try(n)\n"
+    m36: "F = -> { X ||= Struct.new(:a) do def m36; end end }\nObject.try(n)\n",
+    m37: "F = -> { X ||= Struct.new(:a) do def m37; end end }\nKernel.singleton_method(n).call(s)\n",
+    m38: "F = -> { X ||= Struct.new(:a) do def m38; end end }\nY = Struct.new(:a, &G)\n",
+    m39: "F = -> { X ||= Struct.new(:a) do def m39; end end }\nObject.x ||= 1\n",
+    m40: "F = -> { X ||= Struct.new(:a) do def m40; end end }\nclass C < B\n  def self.inherited(k) = super\nend\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
@@ -1685,7 +1689,11 @@ class ProjectTest < Minitest::Test
     n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
     n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
     n10: "module M\n  F = -> { X ||= Struct.new(:a) do def n10; end end }\n  Y = 1\nend\n",
-    n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n"
+    n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n",
+    # The allow list: `require`, `attr_*`, visibility calls and class builders.
+    n12: "require \"set\"\nmodule M\n  F = -> { X ||= Struct.new(:a) do def n12; end end }\n" \
+         "  Y = Data.define(:b)\n  attr_reader :z\n  private_constant :Y\nend\n",
+    n13: "F = -> { X ||= Struct.new(:a) do def n13; end end }\nNAME = \"public_send\"\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
