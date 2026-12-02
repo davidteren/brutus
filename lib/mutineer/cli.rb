@@ -91,10 +91,12 @@ module Mutineer
         --no-since           Disable diff scoping (a typed no beats a .mutineer.yml since:)
         --since-paired-tests With --since, run only the tests paired with the sources
                              that have a mutant on a changed line (in-process and
-                             --daemon; not with --test, --test-command,
-                             --baseline, or --coverage-from on an in-process
-                             --rails/--boot run; default: off)
-        --no-since-paired-tests  Turn it off for one run (beats a .mutineer.yml
+                             --daemon). Default: on for a --since run with no
+                             --threshold above 0 and no --baseline. The flag also
+                             narrows a --threshold run. Never with --test,
+                             --test-command, --baseline, or --coverage-from on
+                             an in-process --rails/--boot run
+        --no-since-paired-tests  Run every test (beats a .mutineer.yml
                              since_paired_tests:)
         --jobs N             Parallel worker count (default: processor count);
                              --test-command, --fail-fast, or an in-process
@@ -767,8 +769,10 @@ module Mutineer
     # (its test list must match; {JobPlan.coverage_from_reused?}), or a
     # `--baseline` gate (flag or file key), which a narrowed run could pass
     # with a new survivor hidden as `no_coverage`. Names the first that
-    # applies. A run without `--since`, or with the setting off, prints
-    # nothing. A dry run runs no tests and prints nothing.
+    # applies. It prints only for a written `true` (flag or file key): the
+    # default (`nil`) narrows only where it can, so it prints nothing (#553).
+    # A run without `--since`, or with the setting off, prints nothing. A dry
+    # run runs no tests and prints nothing.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
@@ -885,7 +889,7 @@ module Mutineer
     # so a bad flag still reports the flag, not the missing file. A `load_path`
     # entry must be a directory (#491). Under --test-command an entry must
     # also have no path separator, as it goes in RUBYLIB; there an entry that
-    # fails either check only warns and is skipped, until 2.0 (#535).
+    # fails either check, or cannot be resolved, exits 2 too (#535, #581).
     # Config.parse has already checked the value's shape in every mode.
     #
     # @api private
@@ -901,10 +905,10 @@ module Mutineer
       if config.test_command
         _usable, skipped = ExternalBackend.split_load_dirs(config)
         unless skipped.empty?
-          warn "[mutineer] --test-command skips these load_path entries: #{skipped.join(', ')} " \
+          warn "mutineer: --test-command cannot use these load_path entries: #{skipped.join(', ')} " \
                "(#{config.origin(:extra_load_paths)}). Each must be a directory with no \"#{File::PATH_SEPARATOR}\" " \
-               "in its path: fix a mistyped path, and pass -I inside the test command for a path RUBYLIB cannot hold. " \
-               "Mutineer 2.0 exits 2 here."
+               "in its path: fix a mistyped path, and pass -I inside the test command for a path RUBYLIB cannot hold."
+          exit 2
         end
         return
       end
@@ -979,6 +983,7 @@ module Mutineer
           noun = paths.size == 1 ? "file" : "files"
           counts << "[mutineer] --test #{value}: #{paths.size} test #{noun}"
         end
+        counts << glob_directory_warning(value, root) if kind == :glob
         paths.each { |path| store_test_path(tests, seen, root, path) }
       end
 
@@ -987,9 +992,28 @@ module Mutineer
         exit 2
       end
 
-      counts.each { |line| warn line }
+      counts.compact.each { |line| warn line }
       config.tests = tests
       config.framework = Config.detect_framework(config.tests) unless config.explicit?(:framework)
+    end
+
+    # Warning for a `--test` glob that also matches directories. A glob keeps
+    # files only, so the tests inside those directories do not run (#648).
+    # A warning, not exit 2: `test/*` also matches helper folders such as
+    # `test/fixtures`, and those runs are correct.
+    #
+    # @api private
+    # @param value [String] the glob as typed.
+    # @param root [String] project root.
+    # @return [String, nil] the warning, or nil when no directory matched.
+    def self.glob_directory_warning(value, root)
+      dirs = Pairing.glob_directories(value, project_root: root)
+      return if dirs.empty?
+
+      shown = dirs.first(3).join(", ")
+      shown += ", and #{dirs.size - 3} more" if dirs.size > 3
+      "[mutineer] warning: --test #{value} also matches directories, and a glob keeps files only, " \
+        "so tests inside them do not run: #{shown}. To include them, pass the directory or use test/**/*_test.rb."
     end
 
     # Usage text when a directory or glob matched no test file.

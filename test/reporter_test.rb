@@ -528,6 +528,18 @@ class ReporterTest < Minitest::Test
     assert_includes err.string, "threshold check is skipped"
   end
 
+  # #553: a narrowed run says so under the score, with a score and with N/A.
+  def test_tests_narrowed_line_follows_the_score
+    [[Mutineer::Result.killed], [Mutineer::Result.no_coverage]].each do |results|
+      out = StringIO.new
+      reporter(results).report(out: out, err: StringIO.new, tests_narrowed: true)
+      assert_match(/^Mutation score: .*\n#{Regexp.escape(Mutineer::Reporter::TESTS_NARROWED_LINE)}$/, out.string)
+      out = StringIO.new
+      reporter(results).report(out: out, err: StringIO.new)
+      refute_includes out.string, "Tests: narrowed"
+    end
+  end
+
   def test_na_score_broken_harness_fails_gate_with_clear_message
     out = StringIO.new
     err = StringIO.new

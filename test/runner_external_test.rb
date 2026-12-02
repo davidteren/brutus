@@ -492,28 +492,32 @@ class RunnerExternalTest < Minitest::Test
     end
   end
 
-  # #535: an entry --test-command cannot use warns and is skipped, and the
-  # run goes on. The other backends still exit 2 for a missing directory.
-  def test_unusable_load_path_entry_warns_and_is_skipped
+  # The exit-2 line for entries --test-command cannot use (#581).
+  def unusable_load_path_line(entries, origin)
+    "mutineer: --test-command cannot use these load_path entries: #{entries} (#{origin}). " \
+      "Each must be a directory with no \"#{File::PATH_SEPARATOR}\" in its path: fix a mistyped path, " \
+      "and pass -I inside the test command for a path RUBYLIB cannot hold."
+  end
+
+  # True when no test command ran: the test appends to the log on each spawn.
+  def no_spawn?(log)
+    !File.exist?(log) || File.empty?(log)
+  end
+
+  # #581: an entry --test-command cannot use exits 2 before the command runs,
+  # also under --dry-run. The other backends still exit 2 for a missing directory.
+  def test_unusable_load_path_entry_exits_two
     with_load_path_project do |proj, log|
       File.write(File.join(proj, ".mutineer.yml"), "load_path: [no/such/dir, support]\n")
       missing = File.join(File.realpath(proj), "no/such/dir")
-      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                                   "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
-      assert_equal 0, status.exitstatus, err
-      assert_includes err, "[mutineer] --test-command skips these load_path entries: #{missing} " \
-                           "(load_path in .mutineer.yml). Each must be a directory with no \"#{File::PATH_SEPARATOR}\" " \
-                           "in its path: fix a mistyped path, and pass -I inside the test command for a path " \
-                           "RUBYLIB cannot hold. Mutineer 2.0 exits 2 here."
-      rubylib_entries(log).each do |entries|
-        assert(entries.any? { |e| e.end_with?("/support") }, entries.inspect)
-        refute(entries.any? { |e| e.include?("no/such") }, entries.inspect)
+      [[], ["--dry-run"]].each do |extra|
+        _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", *extra,
+                                     "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
+        assert_equal 2, status.exitstatus, err
+        assert_includes err, unusable_load_path_line(missing, "load_path in .mutineer.yml")
+        refute_includes err, "Mutineer 2.0"
+        assert no_spawn?(log), "the test command must not run"
       end
-
-      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--dry-run",
-                                   "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
-      assert_equal 0, status.exitstatus, err
-      assert_includes err, "[mutineer] --test-command skips these load_path entries: #{missing} "
 
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj,
                                    env: NO_LOAD_ENV)
@@ -522,25 +526,71 @@ class RunnerExternalTest < Minitest::Test
     end
   end
 
-  # #535: RUBYLIB cannot hold a path with the separator in it.
-  def test_load_path_with_the_path_separator_is_skipped
+  # #581: RUBYLIB cannot hold a path with the separator in it, so
+  # --test-command exits 2. An in-process run takes the directory.
+  def test_load_path_with_the_path_separator_exits_two
     with_load_path_project do |proj, log|
       odd = "a#{File::PATH_SEPARATOR}b"
       FileUtils.mkdir_p(File.join(proj, odd))
       _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                    "-I", "support", "-I", odd,
                                    "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, unusable_load_path_line(File.join(File.realpath(proj), odd), "--load-path")
+      assert no_spawn?(log), "the test command must not run"
+
+      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                   "-I", "support", "-I", odd, chdir: proj, env: NO_LOAD_ENV)
       assert_equal 0, status.exitstatus, err
-      assert_includes err, "[mutineer] --test-command skips these load_path entries: " \
-                           "#{File.join(File.realpath(proj), odd)} (--load-path)."
-      rubylib_entries(log).each do |entries|
-        refute(entries.any? { |e| e.end_with?("/a") || e == "b" }, entries.inspect)
+      refute_includes err, "cannot use these load_path entries"
+    end
+  end
+
+  # #581: each kind of unusable entry exits 2 under --test-command, in a run
+  # and a dry run, names the entry, and starts no command. A directory with a
+  # space is usable, so the rule is the kind, not any odd path.
+  def test_each_unusable_load_path_kind_exits_two_before_the_command_runs
+    with_load_path_project do |proj, log|
+      root = File.realpath(proj)
+      odd = "a#{File::PATH_SEPARATOR}b"
+      FileUtils.mkdir_p(File.join(proj, odd))
+      FileUtils.mkdir_p(File.join(proj, "my dir"))
+      kinds = {
+        "no/such/dir" => File.join(root, "no/such/dir"),
+        "calculator.rb" => File.join(root, "calculator.rb"),
+        odd => File.join(root, odd),
+        "~nosuchuser581/lib" => "~nosuchuser581/lib"
+      }
+      kinds.each do |entry, shown|
+        [[], ["--dry-run"]].each do |extra|
+          _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                       "-I", "support", "-I", entry, *extra,
+                                       "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
+          assert_equal 2, status.exitstatus, "#{entry} #{extra}: #{err}"
+          assert_includes err, unusable_load_path_line(shown, "--load-path"), entry
+          assert no_spawn?(log), "#{entry} #{extra}: the test command must not run"
+        end
       end
 
-      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--dry-run",
-                                   "-I", odd, chdir: proj, env: NO_LOAD_ENV)
+      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                   "-I", "support", "-I", "my dir", "--dry-run",
+                                   "--test-command", "#{RUBY} %{files}", chdir: proj, env: NO_LOAD_ENV)
       assert_equal 0, status.exitstatus, err
-      refute_includes err, "skips these load_path entries"
+      refute_includes err, "cannot use these load_path entries"
+    end
+  end
+
+  # #645: a library call skips CLI.validate_paths!, so Runner.execute raises
+  # for an unusable entry before the command runs, not run with fewer paths.
+  def test_a_library_call_with_an_unusable_load_path_raises
+    with_load_path_project do |proj, log|
+      config = Mutineer::Config.new(sources: [File.join(proj, "calculator.rb")], tests: [File.join(proj, "calculator_strong_test.rb")],
+                                    project_root: proj, test_command: "#{RUBY} %{files}",
+                                    extra_load_paths: ["support", "no/such/dir"])
+      error = assert_raises(ArgumentError) { capture_subprocess_io { Mutineer::Runner.execute(config) } }
+      assert_includes error.message, "--test-command cannot use these load_path entries: "
+      assert error.message.end_with?("/no/such/dir"), error.message
+      assert no_spawn?(log), "the test command must not run"
     end
   end
 

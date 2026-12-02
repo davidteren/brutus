@@ -389,7 +389,7 @@ module Mutineer
         @saved_own_rels ||= begin
           data = JSON.parse(File.read(@coverage_from || cache_path, encoding: "UTF-8"))
           own = data.is_a?(Hash) && data["work_tree"].is_a?(Hash) ? data["work_tree"]["own"] : nil
-          own.is_a?(Array) ? own.grep(String) : []
+          own.is_a?(Array) ? own.grep(String) - foreign_map_rels : []
         rescue SystemCallError, JSON::ParserError
           []
         end

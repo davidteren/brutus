@@ -20,20 +20,22 @@ bundle exec mutineer run lib --no-since
 ```
 
 A `--since` run still captures coverage for the tests of every source you pass.
-To run only the tests of the changed sources, turn on `since_paired_tests` (off by default).
+From 2.0, a `--since` run with no `--threshold` above 0 and no `--baseline` runs only the tests of the changed sources (`since_paired_tests`).
+A run with a `threshold` above 0 keeps every test, unless `since_paired_tests` is `true`.
+A run with a `baseline` always keeps every test.
 It applies to in-process and `--daemon` runs whose tests Mutineer paired.
 `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and a dry run keep the full test list.
 Every source still loads.
 See [Tests of the changed sources](cli.md#tests-of-the-changed-sources).
 
 ```sh
-RAILS_ENV=test bundle exec mutineer run app --rails --since origin/main --since-paired-tests --cache-dir .mutineer/since
+RAILS_ENV=test bundle exec mutineer run app --rails --since origin/main
 ```
 
-In the GitHub Action, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
-A `baseline` input turns it off for that run, as `--baseline` does.
-The test list is part of the coverage cache key, so a narrowed run replaces a full-run cache in the same folder.
-`--cache-dir .mutineer/since` keeps the two apart.
+The GitHub Action sets no `threshold` by default, so a default pull-request run uses only the paired tests.
+A `threshold` above 0 or a `baseline` input keeps every test, as does `extra-args: "--no-since-paired-tests"`.
+To narrow a `threshold` run anyway, set `since_paired_tests: true` in `.mutineer.yml`, or pass `extra-args: "--since-paired-tests"`.
+A narrowed run keeps its coverage map in the `since` folder of the cache directory, so the full-run map stays.
 
 ### A survivor that appears only with `since_paired_tests`
 
@@ -41,9 +43,9 @@ A narrowed run does not run a test that pairs only with an unchanged source.
 A mutant that only such a test kills shows as `survived` or `no_coverage`.
 A mutant that only such a test covers, and does not kill, shows as `no_coverage` instead of `survived`.
 `no_coverage` is outside the score, so a narrowed `--threshold` gate can pass where a full run fails.
-Use a full run (without the setting) for a `--threshold` gate you rely on.
+So a run with a `--threshold` above 0 keeps every test unless the key is `true`.
 A `--baseline` run does not narrow: it keeps every test, so its new-survivor check sees that mutant as `survived`.
-Stderr says the setting has no effect, except on a dry run, which runs no tests.
+With a written `true`, stderr says the setting has no effect, except on a dry run, which runs no tests.
 
 1. Find the `[mutineer] --since: running` line in the log. It gives the test file counts.
 2. Run the same command with `--no-since-paired-tests`, which beats the `.mutineer.yml` key.
@@ -193,7 +195,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | Input | Default | What it does |
 |-------|---------|--------------|
 | `sources` | required | Space-separated files or directories |
-| `test` | `""` | Test files or directories. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory also needs mutineer 1.9.0 or later |
+| `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory or a glob also needs mutineer 1.9.0 or later. The CLI expands a glob, so `**` matches every directory level |
 | `since` | `""` | Git ref; PR base on `pull_request`; `none` scans all |
 | `threshold` | `""` | Fail below this score |
 | `baseline` | `""` | Saved `--format json` report. With a `format` other than `json`, the gem must be 2.0.0 or later (a 2.0.0 prerelease also passes); the action exits 2 for an older gem |
@@ -216,9 +218,14 @@ An older gem rejects a directory.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
 If a directory is rejected, check that version.
-Bash expands a glob in `test` and in `extra-args`.
-`**` matches one directory level.
-That limit is issue #406 (Action globs match one directory level).
+The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
+The CLI expands a glob in a `--test` value, and `**` matches every directory level.
+In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.
+A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
+No input brings the bash expansion back: write a narrower pattern when the count on stderr (`--test <glob>: N test files`) is too high.
+Another pattern in `extra-args`, such as a source pattern, reaches the CLI as written and exits 2 with `no such file`: pass the files or the directory.
+A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).
+A glob in `sources` is still expanded by bash at one level (issue #644): pass the directory.
 
 ## Refresh the baseline
 

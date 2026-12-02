@@ -115,9 +115,11 @@ module Mutineer
   # each paired source with its tests (convention tests, then `tests:` map
   # tests). An explicit test list leaves it empty.
   #
-  # `since_paired_tests` (off by default) narrows the test list of an
-  # in-process or `--daemon` run under `--since` to the tests paired with the
-  # sources that have a mutant on a changed line ({JobPlan.since_tests}, #496).
+  # `since_paired_tests` narrows the test list of an in-process or `--daemon`
+  # run under `--since` to the tests paired with the sources that have a
+  # mutant on a changed line ({JobPlan.since_tests}, #496). `nil` means not
+  # set: the run then narrows unless `--threshold` is set
+  # ({JobPlan.since_paired_tests?}, #553).
   Config = Struct.new(
     :sources, :tests, :operators, :threshold, :only, :dry_run,
     :cache_dir, :project_root, :load_paths,
@@ -169,7 +171,6 @@ module Mutineer
       self.unpaired_sources ||= []
       self.tests_by_source ||= {}
       self.test_map      ||= []
-      self.since_paired_tests = false if since_paired_tests.nil?
       self.extra_load_paths ||= []
     end
 

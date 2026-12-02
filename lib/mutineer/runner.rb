@@ -83,6 +83,8 @@ module Mutineer
     # @raise [Mutineer::WorkerDatabaseRefused] when a daemon run could not set up
     #   worker databases because RailsWorkerDb refused, under a written --daemon.
     # @raise [Mutineer::RunLockHeld] when another run holds the database lock.
+    # @raise [ArgumentError] when a `test_command` run has a `load_path` entry
+    #   the command cannot use (#645).
     def self.execute(config)
       # Rails reads PARALLEL_WORKERS when a test helper calls parallelize.
       # Set it before any boot or child spawn, then put the caller's value back.
@@ -393,7 +395,9 @@ module Mutineer
         # a fast suite; the ceiling bounds a hung mutant (infinite loop) so a
         # handful cannot stall a serial run for ~45min on a slow suite.
         # #535: the usable `load_path` directories reach the command in RUBYLIB.
-        extra_load_dirs, = ExternalBackend.split_load_dirs(config)
+        # A library call does not pass CLI.validate_paths!, so it fails here, not with fewer paths (#645).
+        extra_load_dirs, skipped = ExternalBackend.split_load_dirs(config)
+        raise ArgumentError, "--test-command cannot use these load_path entries: #{skipped.join(', ')}" unless skipped.empty?
         smoke_elapsed, check_summary, random_order, clean_summaries = ExternalBackend.smoke_check!(
           config.test_command, abs_tests,
           extra_load_dirs: extra_load_dirs,

@@ -12,11 +12,17 @@ inputs:
     description: >-
       Space-separated source files or directories to mutate (positional args to
       `mutineer run`). A directory is expanded to its **/*.rb files.
+      A glob here is expanded by the shell, where `**` matches one directory
+      level (#644): pass the directory.
     required: true
   test:
     description: >-
-      Space-separated test files or directories covering the sources.
-      A directory needs mutineer 1.9.0 or later. An older gem rejects it.
+      Space-separated test files, directories or globs covering the sources.
+      The CLI expands a glob, so `**` matches every directory level.
+      A glob keeps files only: the tests in a directory that `test/*` matches
+      do not run, and the run warns and names up to three such directories. Use
+      `test/**/*_test.rb` or pass the directory.
+      A directory or a glob needs mutineer 1.9.0 or later. An older gem rejects it.
       Optional. When omitted, Mutineer pairs each source to its test
       by convention and applies any `tests:` map in `.mutineer.yml` with
       Mutineer 1.9.0 or later (with `use-bundler: true`, the bundle selects
@@ -35,7 +41,11 @@ inputs:
       explicitly passed ref must resolve in the checkout (use `fetch-depth: 0`).
       The default scoping and `none` need mutineer >= 1.0.0 (relevant with
       `use-bundler: true`, where the caller's Gemfile picks the version; the
-      action enforces the floor with a clear error).
+      action enforces the floor with a clear error). With mutineer 2.0, such a
+      run uses only the tests paired with the changed sources when it has no
+      `threshold` above 0, no `baseline` and no `test` (from the inputs,
+      `extra-args` or `.mutineer.yml`). `--test-command` and the other cases
+      in docs/ci.md also keep every test.
     required: false
     default: ""
   threshold:
@@ -105,7 +115,10 @@ inputs:
     required: false
     default: ""
   extra-args:
-    description: "Any additional raw flags appended verbatim to the mutineer invocation."
+    description: >-
+      Any additional raw flags appended to the mutineer invocation. The words
+      are split on spaces and passed as typed: the shell expands no glob. The
+      CLI expands a glob only in a `--test` value.
     required: false
     default: ""
   working-directory:
@@ -175,6 +188,9 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
+        # #406: no pathname expansion. The CLI expands a glob in `test` and in a
+        # `--test` value of `extra-args`, so `**` matches every directory level on every runner.
+        set -f
         # A preflight failure is a usage error: the documented exit-code
         # output is 2 there, not empty (#584). The step itself still fails.
         usage_exit() { echo "exit-code=2" >> "$GITHUB_OUTPUT"; exit 2; }
@@ -444,7 +460,10 @@ runs:
         fi
 
         args=(run)
+        # The CLI takes no glob for a source, so bash still expands one here (#406, #644).
+        set +f
         for s in $SOURCES; do args+=("$s"); done
+        set -f
         for t in $TESTS; do args+=(--test "$t"); done
         [ -n "$NO_SINCE" ]         && args+=(--no-since)
         [ -n "$SINCE" ]            && args+=(--since "$SINCE")
@@ -559,6 +578,8 @@ runs:
             # The Unpaired line (#481) gives the facts of the human Unpaired line.
             # A report from a CLI older than 1.9.0 has no unpaired_sources key, so
             # it gets no line.
+            # The Tests line (#553) says the run used only the paired tests. A
+            # report with no tests_narrowed key gets no line.
             jq -r --arg code "$code" '
               def oneline: tostring | gsub("[\r\n]"; " ") | gsub("`"; "'\''");
               ("## Mutineer " + (if $code == "0" then "passed" else "failed (exit \($code))" end)
@@ -586,6 +607,10 @@ runs:
                   + ([.unpaired_sources[]? | select(.mutants == null)] | length
                      | if . > 0 then "; \(.) source(s) not counted, so the mutant count is a lower bound" else "" end)
                   + ". They are not in the score. To run them, add a test at the conventional path, map one with `tests:` in `.mutineer.yml`, or run those sources in a separate step that sets the `sources` and `test` inputs. The JSON report lists them under `unpaired_sources`.")
+               else empty end),
+              (if (.summary.tests_narrowed // false) then
+                 "",
+                 "Tests: this run used only the test files paired with the changed sources (`since_paired_tests`). A mutant that only another test reaches shows as survived or as no coverage. To run every test, pass `--no-since-paired-tests` in `extra-args`."
                else empty end),
               (if .baseline then
                  "", ("Baseline: \(.baseline.new_survivors | length) new survivor(s)"

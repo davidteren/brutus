@@ -42,6 +42,19 @@ All notable changes to this project are documented here. The format is based on
    databases still gets a working run: one daemon worker on the test database
    itself, with a warning that names the grant (for PostgreSQL,
    `ALTER ROLE <role> CREATEDB`) that gives each worker its own copy.
+9. With `--test-command`, each `load_path` entry must be a directory with no
+   `:` in its path, or the run exits 2. Fix a mistyped path, or pass `-I`
+   inside the test command for a path `RUBYLIB` cannot hold.
+10. Action users: the CLI now expands a `test` glob. `**` matches every
+    directory level, and a pattern that matches a directory no longer runs
+    the tests in it (the run warns and names up to three such directories). Check the test count on stderr (`--test <glob>: N test
+    files`), and pass a directory or a narrower pattern when it is wrong. A
+    source pattern in `extra-args` exits 2: pass the files or the directory.
+11. A `--since` run with no `--threshold` above 0 and no `--baseline` now runs only
+    the tests paired with the changed sources. A mutant that only another
+    test kills can show as `survived` or `no_coverage`. Pass
+    `--no-since-paired-tests` (or `since_paired_tests: false`) to run every
+    test, as 1.x did.
 
 ### Added
 
@@ -85,6 +98,34 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
+  Such an entry is not a directory, cannot be resolved (such as
+  `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in
+  its path. 1.11 skipped it with a warning. The run now exits 2 before the
+  test command starts, also under `--dry-run`: fix a mistyped path, or pass
+  `-I` inside the test command for a path `RUBYLIB` cannot hold. A library
+  call to `Mutineer::Runner.execute` with `test_command` raises
+  `ArgumentError` that names those entries (#645).
+- **Breaking (Action): a glob in `test` and `extra-args` reaches the CLI as typed (#406).**
+  The `Run mutineer` step no longer lets bash expand a pattern. The CLI
+  expands a `--test` glob, so `**` matches every directory level, and keeps
+  files only: a pattern that matches a directory (`test/*`) no longer runs
+  the tests in it. The run warns, names up to three such directories and counts the rest (#648). Another pattern in `extra-args` reaches the CLI
+  as written. A glob in `sources` is still expanded by bash at one level
+  (#644). A gem older than 1.9.0 exits 2 with `no such file` for a `test`
+  glob (#646).
+- **Breaking: `since_paired_tests` is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline` (#553).**
+  Not set, such a run uses only the tests paired with the sources that
+  have a mutant on a changed line, and prints the narrowing line. A run
+  with a `--threshold` above 0 or `--baseline` keeps every test, and the default
+  prints no "has no effect" line. `true` also narrows a `--threshold` run;
+  `false` (`--no-since-paired-tests`) keeps the 1.x run. On the Fizzy
+  sample a narrowed run missed 4 of 44 kills. A narrowed run keeps its
+  coverage map in `<cache_dir>/since/`, so the full-run map stays, and the
+  human report adds a `Tests: narrowed` line. The Action sets no
+  `threshold` by default, so a default pull-request run now narrows; a
+  `threshold` above 0 or a `baseline` input keeps every test. Its summary adds a
+  `Tests:` line when a run was narrowed.
 - **Breaking: a Minitest `--rails` run uses the daemon by default (#245).**
   With no `daemon` value, it boots the app once, gives each worker its own
   test database, uses the `reload` strategy, and runs one worker per

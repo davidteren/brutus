@@ -500,7 +500,7 @@ class ExternalBackendTest < Minitest::Test
   end
 
   # #535: an entry that cannot be resolved (an unknown ~user) is skipped like
-  # a missing directory, so a --test-command run does not exit 2 before 2.0.
+  # a missing directory; the CLI then exits 2 for it (#581).
   def test_split_load_dirs_skips_an_entry_that_does_not_resolve
     Dir.mktmpdir("mutineer-dirs") do |dir|
       FileUtils.mkdir_p(File.join(dir, "support"))

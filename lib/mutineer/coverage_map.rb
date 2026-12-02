@@ -52,6 +52,25 @@ module Mutineer
     include CleanCheck
     include ChildScripts
 
+    # The folder inside the cache directory where a run that `since_paired_tests`
+    # narrowed keeps its map (#553). The daemon loads this file without JobPlan,
+    # so the name lives here.
+    SINCE_DIR = "since"
+
+    # True when `path` holds a coverage map Mutineer wrote: a JSON object with
+    # a `digest` string and a `map` object. A missing file, or a user file
+    # such as a saved report, gives false, so Mutineer never writes over it
+    # or hides its changes (#553).
+    #
+    # @param path [String] file path.
+    # @return [Boolean]
+    def self.map_file?(path)
+      data = JSON.parse(File.read(path, encoding: "UTF-8"))
+      data.is_a?(Hash) && data["digest"].is_a?(String) && data["map"].is_a?(Hash)
+    rescue SystemCallError, JSON::ParserError, EncodingError
+      false
+    end
+
     # Seconds per coverage subprocess before the parent kills it.
     DEFAULT_CAPTURE_TIMEOUT = 120
 

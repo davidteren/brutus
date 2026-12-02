@@ -62,7 +62,7 @@ These keys are accepted in `.mutineer.yml` in 1.10.0:
 `test_command`, `daemon`, `timeout`, `capture_timeout`, `cache_dir`,
 `allow_empty`, `since_paired_tests`, `shared_databases`, `tests`, `load_path`.
 
-`since_paired_tests` is new in 1.10.0. It is off by default. An older version warns that the key is unknown and ignores it.
+`since_paired_tests` is new in 1.10.0. In 1.x it is off by default. From 2.0, a `--since` run with no `--threshold` and no `--baseline` narrows unless the key is `false`. An older version warns that the key is unknown and ignores it.
 
 `load_path` is new in 1.10.0.
 Its flag is `--load-path DIR`, with the short form `-I DIR`.
@@ -103,8 +103,9 @@ These inputs exist on the GitHub Action in 1.8.0:
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
-The Action test input accepts a directory.
-Mutineer 1.8.2 and earlier reject a directory in the Action test input.
+The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.
+Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
+In 2.0 the Action passes each word of `test` and `extra-args` to the CLI as typed (#406).
 
 ## 2.0 changes
 
@@ -184,7 +185,19 @@ Issue #284 is the gate for the 2.0 release.
   A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
-  In 2.0 it exits 2 (#581).
+  In 2.0 it exits 2 (#581). Built on `integration/v2.0`.
+  The run exits before the test command starts, also under `--dry-run`.
+- **The Action passes a glob in `test` and `extra-args` to the CLI.** Documented only.
+  In 1.x bash expands it, and `**` matches one directory level.
+  In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
+  A pattern that matches a directory prints a warning that names up to three such directories (#648).
+  Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
+- **`since_paired_tests` is on by default.** Documented only.
+  In 1.x a `--since` run uses every paired test.
+  In 2.0 a `--since` run with no `--threshold` and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
+  A mutant that only another test kills then shows as `survived` or `no_coverage`: 4 of 44 kills on the Fizzy sample (#553).
+  Pass `--no-since-paired-tests` (or `since_paired_tests: false`) to keep the 1.x run.
+  A narrowed run keeps its coverage map in `<cache_dir>/since/`. Built on `integration/v2.0`.
 - **Parallel workers check every database their tests used.** Documented only.
   In 1.x a parallel `--rails --daemon` worker checks only the databases in `shared_databases`.
   A connection that is not in `config/database.yml`, or a second class on the primary database, can then give a false verdict.

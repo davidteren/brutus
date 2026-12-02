@@ -194,7 +194,7 @@ module Mutineer
 
     # The `load_path` entries that {child_env} can put in +RUBYLIB+: a
     # directory whose path has no +File::PATH_SEPARATOR+ (+RUBYLIB+ has no
-    # quoting for it). CLI.validate_paths! warns for the rest (#535).
+    # quoting for it). CLI.validate_paths! exits 2 for the rest (#535, #581).
     #
     # @api private
     # @param dirs [Array<String>] absolute `load_path` directories.
@@ -205,8 +205,9 @@ module Mutineer
 
     # Splits the run's `load_path` entries into the directories {child_env}
     # puts in +RUBYLIB+ and the entries it skips. An entry that cannot be
-    # resolved, such as `~nosuchuser/lib`, is skipped too: 1.10.0 ran such a
-    # `--test-command` run, so it must not exit 2 before 2.0 (#535, #581).
+    # resolved, such as `~nosuchuser/lib`, is skipped too. The CLI exits 2 for
+    # a skipped entry (#581), and a library call to Runner.execute raises
+    # ArgumentError (#645).
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.

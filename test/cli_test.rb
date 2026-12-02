@@ -2833,6 +2833,39 @@ class CliTest < Minitest::Test
     end
   end
 
+  # AE11 (#406, #648): the Action passes `test/*` to the CLI in 2.0. The CLI's
+  # glob keeps files only, so it selects 1 file where the 1.x bash expansion
+  # (`test/a test/top_test.rb`) selected 3. The stderr count shows each number.
+  def test_a_test_glob_that_matches_a_directory_keeps_files_only
+    Dir.mktmpdir("mutineer-glob-dir") do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib"))
+      FileUtils.mkdir_p(File.join(proj, "test", "a", "b"))
+      File.write(File.join(proj, "lib", "calc.rb"), "class Calc\n  def one = 1\nend\n")
+      %w[test/top_test.rb test/a/one_test.rb test/a/b/two_test.rb].each do |path|
+        File.write(File.join(proj, path), "require \"minitest/autorun\"\n")
+      end
+
+      _, glob_err, glob_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/*", chdir: proj)
+      assert_equal 0, glob_status.exitstatus, glob_err
+      assert_includes glob_err, "[mutineer] --test test/*: 1 test file\n"
+      assert_includes glob_err, "[mutineer] warning: --test test/* also matches directories, " \
+                                "and a glob keeps files only, so tests inside them do not run: test/a."
+      _, deep_err, deep_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/**/*_test.rb", chdir: proj)
+      assert_equal 0, deep_status.exitstatus, deep_err
+      assert_includes deep_err, "[mutineer] --test test/**/*_test.rb: 3 test files\n"
+      refute_includes deep_err, "also matches directories"
+      _, all_err, all_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/**/*", chdir: proj)
+      assert_equal 0, all_status.exitstatus, all_err
+      assert_includes all_err, "[mutineer] --test test/**/*: 3 test files\n"
+      refute_includes all_err, "also matches directories"
+
+      _, dir_err, dir_status = mutineer("run", "--dry-run", "lib/calc.rb", "--test", "test/a",
+                                        "--test", "test/top_test.rb", chdir: proj)
+      assert_equal 0, dir_status.exitstatus, dir_err
+      assert_includes dir_err, "[mutineer] --test test/a: 2 test files"
+    end
+  end
+
   # A bad --test-command is reported before an unmatched --test glob.
   def test_test_command_error_comes_before_a_test_glob_error
     with_test_expand_project do |proj|
@@ -4085,8 +4118,9 @@ class CliTest < Minitest::Test
   NARROWED = "[mutineer] --since: running 1 of 2 test files, the ones paired with the 1 of 2 paired sources " \
              "that has a mutant on a changed line."
 
-  # AE1, AE2: the flag narrows a --since run and prints one line; without it
-  # the run is the 1.9.0 run. The jobs and the report do not change (R7).
+  # AE1, AE2: the flag narrows a --since run and prints one line, and so does
+  # a run with no flag and no gate (#553). --no-since-paired-tests is the 1.x
+  # run. The jobs and the report do not change (R7).
   def test_since_paired_tests_narrows_a_since_run
     with_since_autopair_project do |proj|
       args = ["run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json"]
@@ -4096,6 +4130,11 @@ class CliTest < Minitest::Test
       narrowed = JSON.parse(out)
 
       out, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(NARROWED).size, "no flag: the default narrows (#553)"
+      assert_equal JSON.parse(out)["summary"].except("seconds"), narrowed["summary"].except("seconds")
+
+      out, err, status = mutineer(*args, "--no-since-paired-tests", chdir: proj)
       assert_equal 0, status.exitstatus, err
       refute_includes err, "--since: running"
       full = JSON.parse(out)
@@ -4229,6 +4268,50 @@ class CliTest < Minitest::Test
   end
 
   BASELINE_GUARD = "[mutineer] --since-paired-tests has no effect when --baseline is given"
+
+  # AE5 (#553): with no flag, a --threshold run keeps every test, so the gate
+  # sees the survivor that cart_test.rb reaches and fails. A written flag
+  # still narrows: the mutant hides as no_coverage, the gate passes, and the
+  # narrowing line says why.
+  def test_the_default_keeps_every_test_under_threshold
+    with_hidden_survivor_project do |proj|
+      args = ["run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json", "--threshold", "50"]
+      out, err, status = mutineer(*args, chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      refute_includes err, "--since: running"
+      refute_includes err, "has no effect"
+      assert_path_exists File.join(proj, "test/cart_loaded.txt")
+      full = JSON.parse(out)
+      assert_equal false, full["summary"]["tests_narrowed"]
+      refute_empty full["survivors"]
+
+      FileUtils.rm_f(File.join(proj, "test/cart_loaded.txt"))
+      out, err, status = mutineer(*args, "--since-paired-tests", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "--since: running 1 of 2 test files"
+      assert_includes err, "so this --threshold gate can pass where a full run fails"
+      refute_path_exists File.join(proj, "test/cart_loaded.txt")
+      assert_equal true, JSON.parse(out)["summary"]["tests_narrowed"]
+    end
+  end
+
+  # #553: the default (nil) is not a written setting, so a run that cannot
+  # narrow says nothing about it: --test, --test-command, --baseline.
+  def test_the_default_prints_no_no_effect_line
+    with_hidden_survivor_project do |proj|
+      File.write(File.join(proj, "run.rb"), "ARGV.each { |f| require File.expand_path(f) }\n")
+      base = ["run", "lib", "--since", "HEAD", "--operators", "arithmetic"]
+      {
+        "--test" => ["--test", "test"],
+        "--test-command" => ["--test-command", "#{RbConfig.ruby} run.rb %{files}"],
+        "--baseline" => ["--baseline", "base.json"]
+      }.each do |label, extra|
+        _out, err, = mutineer(*base, *extra, chdir: proj)
+        refute_includes err, "has no effect", label
+        refute_includes err, "--since: running", label
+      end
+    end
+  end
 
   # #552 item 3: without --baseline, narrowing drops cart_test.rb and the
   # mutant hides as no_coverage. With --baseline (flag or file key), the run

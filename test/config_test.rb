@@ -712,6 +712,14 @@ class ConfigTest < Minitest::Test
     assert_equal false, Config.resolve({}, {}).verbose
   end
 
+  # #553: unset means "on for a --since run with no gate", so the default is
+  # nil, not false. A written false or true stays as written.
+  def test_since_paired_tests_defaults_to_nil
+    assert_nil Config.new.since_paired_tests
+    assert_nil Config.resolve({}, {}).since_paired_tests
+    assert_equal false, Config.resolve({}, { since_paired_tests: false }).since_paired_tests
+  end
+
   def test_resolve_verbose_from_cli
     assert_equal true, Config.resolve({ verbose: true }, {}).verbose
   end

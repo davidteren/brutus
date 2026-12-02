@@ -580,3 +580,33 @@ grep -q 'gate is vacuous' "$SCRATCH/case28/summary.md" && echo "  OK: case28 exi
 run_step case28b STUB_EXIT=3 STUB_REPORT="$SCRATCH/report-empty-scoped.json"
 grep -q 'gate is vacuous' "$SCRATCH/case28b/summary.md" && echo "  FAIL: case28b exit 3 called vacuous" || echo "  OK: case28b exit 3 not vacuous"
 grep -q 'No mutant ran, so the run exits 3' "$SCRATCH/case28b/summary.md" && echo "  OK: case28b names exit 3" || echo "  FAIL: case28b gives no exit-3 reason"
+
+# == 29: a glob in test and extra-args reaches the CLI as typed (#406) ==
+# Bash without globstar matches `**` as one directory level, so the Action
+# passed 2 of the 4 test files here. The CLI expands the pattern itself.
+# OUTPUT is set so the `mutineer config` call gets extra-args too.
+echo; echo "== 29: globs in test and extra-args are not expanded by bash (#406) =="
+mkdir -p test/a/b spec/a/b lib/sub
+touch test/top_test.rb test/a/one_test.rb test/a/two_test.rb test/a/b/deep_test.rb
+touch spec/a/one_spec.rb spec/a/two_spec.rb lib/one.rb lib/two.rb lib/sub/three.rb
+run_step case29 TESTS='test/**/*_test.rb test/a' OUTPUT="out29.json" EXTRA_ARGS='--test spec/**/*_spec.rb --only Calc#a*' STUB_EXIT=0
+want29='STUB-ARGS: run lib/calc.rb --test test/**/*_test.rb --test test/a --threshold 90 --format json --output'
+got29="$(cat "$SCRATCH/stub-args.txt")"
+case "$got29" in
+  "$want29 "*" --test spec/**/*_spec.rb --only Calc#a*") echo "  OK: case29 patterns passed as typed" ;;
+  *) echo "  FAIL: case29 patterns changed: $got29" ;;
+esac
+# The CLI takes no glob for a source, so bash still expands one, at one level.
+run_step case29b SOURCES='lib/*.rb' STUB_EXIT=0
+case "$(cat "$SCRATCH/stub-args.txt")" in
+  "STUB-ARGS: run lib/one.rb lib/two.rb --threshold 90 "*) echo "  OK: case29b source glob still expands" ;;
+  *) echo "  FAIL: case29b sources: $(cat "$SCRATCH/stub-args.txt")" ;;
+esac
+rm -rf test spec lib/sub lib/one.rb lib/two.rb out29.json
+
+# == 30: a report with tests_narrowed gets the Tests line (#553) ==
+echo; echo "== 30: tests_narrowed gives a Tests line =="
+jq '.summary.tests_narrowed = true' "$SCRATCH/report.json" > "$SCRATCH/report-narrowed.json"
+run_step case30 STUB_EXIT=0 STUB_REPORT="$SCRATCH/report-narrowed.json"
+grep -q '^Tests: this run used only the test files paired' "$SCRATCH/case30/summary.md" && echo "  OK: case30 narrowed run has a Tests line" || echo "  FAIL: case30 no Tests line"
+grep -q '^Tests:' "$SCRATCH/case1/summary.md" && echo "  FAIL: case1 gained a Tests line" || echo "  OK: case1 has no Tests line"

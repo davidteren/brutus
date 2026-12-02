@@ -11,7 +11,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--operators LIST` | Comma-separated operator names | Tier-1 (default) set; see `mutineer --list-operators` |
 | `--only NAME` | Mutate one subject, such as `Calculator#add` | All subjects |
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
-| `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | Off |
+| `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | On for a `--since` run with no `--threshold` above 0 and no `--baseline` |
 | `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
@@ -102,7 +102,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `boot` | File to require once before the sources. An app entry point, or a gem's entry file (`lib/<name>.rb`) |
 | `rails` | Boolean; enables Rails boot defaults |
 | `since` | Nonblank git ref; `false` disables diff scoping |
-| `since_paired_tests` | Boolean, default `false`. Under `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. It narrows the tests, not the sources. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) |
+| `since_paired_tests` | Boolean. Not set: on for a `--since` run with no `--threshold` above 0 and no `--baseline`. `true` also narrows a `--threshold` run; `false` runs every test. Under `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. It narrows the tests, not the sources. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) |
 | `framework` | `minitest` or `rspec`; preserved during test pairing |
 | `tests` | File only. List of mappings with `sources` and `tests` patterns; adds those tests to the run when a matching source is in the run. See [Extra tests for a source](#extra-tests-for-a-source) |
 | `verbose` | Boolean; shows capture diagnostics, and lists each errored mutant and its cause in the human report |
@@ -114,7 +114,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `timeout` | Positive integer; seconds per mutant (default 10) |
 | `capture_timeout` | Positive integer; coverage capture and clean-run seconds (default 120); `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times its files' summed capture time, rounded up |
 | `cache_dir` | Coverage cache directory (default `.mutineer`) |
-| `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). It skips an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator in its path, with a warning; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every file under them, such as Ruby, YAML or JSON, dot files too (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548); before, only `.rb` files). It leaves out the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files (such as the cache file, the report and the baseline), and the files in a folder reached through a symlink, which the cache does not enter ([#602](https://github.com/davidteren/mutineer/issues/602)). So a reorder, a new file or an edit there captures every test again, also in a directory outside the project root or a file that git ignores. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A file that a test run or a tool writes there, such as `spec/examples.txt`, a report, `.DS_Store` or an editor swap file, makes the next run capture every test. When git ignores that file, or the directory is outside the project root, no line on stderr says why. Keep such output out of `load_path` directories ([#603](https://github.com/davidteren/mutineer/issues/603)). See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) |
+| `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). With `--test-command`, an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator (`:` on Linux and macOS) in its path exits 2 with `mutineer: --test-command cannot use these load_path entries: ...` (2.0, [#581](https://github.com/davidteren/mutineer/issues/581)). 1.11 skipped such an entry with a warning. Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every file under them, such as Ruby, YAML or JSON, dot files too (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548); before, only `.rb` files). It leaves out the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files (such as the cache file, the report and the baseline), and the files in a folder reached through a symlink, which the cache does not enter ([#602](https://github.com/davidteren/mutineer/issues/602)). So a reorder, a new file or an edit there captures every test again, also in a directory outside the project root or a file that git ignores. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A file that a test run or a tool writes there, such as `spec/examples.txt`, a report, `.DS_Store` or an editor swap file, makes the next run capture every test. When git ignores that file, or the directory is outside the project root, no line on stderr says why. Keep such output out of `load_path` directories ([#603](https://github.com/davidteren/mutineer/issues/603)). See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) |
 | `matrix` | Boolean; runs every covering test per mutant; adds report kill matrix |
 | `allow_empty` | Boolean; a run without mutants is expected, so it does not fail (exit 3) |
 | `shared_databases` | File only. Test database names that parallel `--daemon` workers may share; needs Rails 7.1 or later (on Rails 7.0 every parallel mutant scores `error`). Listing the primary database exits 2. If the test environment registers a pool for a listed database, every parallel mutant scores `error`, except for a listed name for the primary file on a SQLite primary with Rails 7.1 or later, which follows the worker copy. A name that is not in `config/database.yml` gets a `shared_databases names no test database` warning and is ignored. A connection outside `config/database.yml` gives one worker when the app registers it at boot, or `error` for the parallel mutants whose tests open it; on a SQLite primary an inline SQLite connection to a file, or a `file:` name for a file, stops the run (a written `--daemon`; the default daemon takes the one-worker fallback) when registered at boot, or scores `error` (also with one worker) when a test opens it and it is still registered when the tests end. On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file that this key does not list. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database) |
@@ -135,7 +135,7 @@ A dry run does not load the sources, so it does not report this.
 | No known operator names remain | Exit 2 |
 | `--operators` | Replaces blank or unknown configuration lists |
 | `require`, `ignore` | Empty lists allowed |
-| `load_path` | Each entry must be a directory, or the run exits 2 with `mutineer: not a directory: <path> (<origin>)`, every bad path on one line. A blank entry, or a value that is not a string or a list of strings, exits 2. `load_path: []` is allowed. With `--test-command`, an entry that is not a directory, or that has the path separator (`:` on Linux and macOS) in its path, is skipped with the warning `[mutineer] --test-command skips these load_path entries: ...`, and the run goes on; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). A blank entry or a wrong shape still exits 2 there |
+| `load_path` | Each entry must be a directory, or the run exits 2 with `mutineer: not a directory: <path> (<origin>)`, every bad path on one line. A blank entry, or a value that is not a string or a list of strings, exits 2. `load_path: []` is allowed. With `--test-command`, an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator (`:` on Linux and macOS) in its path exits 2 with `mutineer: --test-command cannot use these load_path entries: ...` (2.0, [#581](https://github.com/davidteren/mutineer/issues/581)). 1.11 skipped such an entry with a warning. A blank entry or a wrong shape still exits 2 there |
 | Booleans | `true` or `false`, including quoted forms; not `"yes"` |
 | `jobs` | Positive; strings contain digits only |
 | `threshold`, CLI-only `--baseline-epsilon` | Strings use plain decimals: `90`, `0.5`; not `+2`, `1e2`, `1_0` |
@@ -173,7 +173,8 @@ An entry adds its tests to the whole run when the run holds one of its sources.
 When a run with `since_paired_tests` under `--since` narrows its tests, it keeps an entry's tests only when one of its sources has a mutant on a changed line.
 A `tests:` glob that matches a directory expands that directory with the same
 name filter as a typed `--test` directory (`*_test.rb`, `*_spec.rb`, `test_*.rb`).
-A file the glob matches stays unfiltered. `--test` globs still drop directories.
+A file the glob matches stays unfiltered. `--test` globs still drop directories,
+and the run warns, names up to three directories it drops and counts the rest (#648).
 Coverage picks the tests for each mutant.
 A mapped test can thus also kill a mutant of another source in that run.
 A `--baseline` gate therefore needs the sources of the run that wrote the baseline, as [CI](ci.md#baseline) already says.
@@ -272,11 +273,9 @@ After such a change, if it changes which source lines a test reaches, delete `co
 directory once. The next run captures every test again.
 
 The test list is part of the cache key, so a run with `since_paired_tests` under `--since` that narrows its
-test list never gets a full cache hit on a full-run map. Partial recapture can still reuse the entries of the
-tests it kept, when the tests it dropped pair with no source by convention. The dropped tests leave every entry,
-so the map equals a capture of the narrowed list. Either way, the narrowed run saves its map over the full-run
-one, and the next full run captures the dropped tests again. Pass `--cache-dir .mutineer/since` to the narrowed
-runs to keep both maps (#552). A run with `--baseline` does not narrow, so it uses the full-run cache key.
+test list never gets a full cache hit on a full-run map. A narrowed run keeps its map in the `since` folder of
+the cache directory, so the full-run map stays. A `--cache-dir` that you added only to keep the two apart is no
+longer needed. A run with `--baseline` does not narrow, so it uses the full-run cache key.
 
 Before the mutants run, Mutineer checks that the unchanged tests pass:
 
@@ -308,21 +307,29 @@ Keep `.mutineer/` ignored: `--test-command` writes locks there beside each sourc
 
 ### Tests of the changed sources
 
-`since_paired_tests` (`--since-paired-tests`) is off by default. Turn it on for a `--since` run that passes
-whole folders, such as a pull request check. An in-process or `--daemon` run then uses only the test files
+From 2.0, `since_paired_tests` is on by default for a `--since` run with no `--threshold` above 0 and no
+`--baseline`. The key has three values. Not set, a `--since` run narrows unless it has a `--threshold` above 0 or a
+`--baseline`. `true` (`--since-paired-tests`) also narrows a `--threshold` run. `false`
+(`--no-since-paired-tests`) runs every test, as 1.x did. On the Fizzy sample, a narrowed run missed 4 of the 44
+kills of a full run (#553). A narrowed in-process or `--daemon` run uses only the test files
 paired with the sources that have a mutant on a changed line: their convention tests and the tests of each
 `tests:` map entry that holds them. The list keeps the order of the full list. Every source still loads, so a
 source that another source loads keeps working. Stderr prints one line with the counts:
 
 ```text
-[mutineer] --since: running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a mutant on a changed line. A mutant that only another test reaches shows as survived or no_coverage, so a kill or a survivor can be missed. no_coverage is outside the score, so a --threshold gate can pass where a full run fails: gate on a full run, or add --baseline, which keeps every test.
+[mutineer] --since: running 14 of 281 test files, the ones paired with the 8 of 120 paired sources that have a mutant on a changed line. A mutant that only another test reaches shows as survived or no_coverage, so a kill or a survivor can be missed. By default, a run with a --threshold above 0 or --baseline runs every test, so its score can differ. --no-since-paired-tests runs every test.
 ```
+
+With `--since-paired-tests` and `--threshold`, the line instead ends: "no_coverage is outside the score, so
+this --threshold gate can pass where a full run fails: gate on a full run, or add --baseline, which keeps
+every test." The human report adds a `Tests: narrowed by since_paired_tests` line under the score.
 
 In a JSON report, `summary.tests_narrowed` is `true` for such a run.
 
 The run keeps its full test list when you give `--test`, `--test-command`, `--coverage-from` on an in-process
 `--rails` or `--boot` run, or `--baseline` (flag or `baseline` key), and stderr says the setting has no
-effect, naming the first of these that applies. With the flags:
+effect, naming the first of these that applies. This line prints only when you set the flag or the key to
+`true`; the default says nothing. With the flags:
 
 ```text
 [mutineer] --since-paired-tests has no effect when --baseline is given
@@ -339,8 +346,8 @@ returns before it runs any test, with or without the setting.
 Without `--since`, the setting does nothing, so the key can stay in a `.mutineer.yml` that full runs read.
 A mutant that only a test of an unchanged source kills shows as `survived` or `no_coverage`. A mutant that
 only such a test covers, and does not kill, shows as `no_coverage` instead of `survived`. `no_coverage` is
-outside the score, so a narrowed `--threshold` gate can pass where a full run fails. Use a full run (without
-the setting) for a `--threshold` gate you rely on. A `--baseline` run keeps every test, so its new-survivor
+outside the score, so a narrowed `--threshold` gate can pass where a full run fails. That is why a run with a
+`--threshold` above 0 keeps every test unless the key is `true`. A `--baseline` run keeps every test, so its new-survivor
 check sees that mutant as `survived`.
 When the kept tests cover no source line at all, a `--daemon` run says so on stderr.
 To check one, run the same command with `--no-since-paired-tests`. If the mutant is killed there, add that test
