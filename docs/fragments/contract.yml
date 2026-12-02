@@ -24,13 +24,14 @@ exit_codes:
   - code: "1"
     meaning: >-
       The tests are too weak: score below `--threshold`, OR a `--baseline`
-      regression (a new survivor, or a score drop on a run without `--since`). Also: `mutineer migrate`
+      regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate`
       left an `ignore:` entry it could not map.
   - code: "2"
     meaning: >-
       Usage or config error, including a mistyped flag, a bad path (such
       as a missing `--boot` or `require:` file), an unreadable baseline or one
-      with no `summary.id_format`, an unknown operator or config key in
+      with no `summary.id_format`, `--baseline` with `--fail-fast` or
+      `fail_fast: true`, an unknown operator or config key in
       `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that
       is not a YAML mapping.
   - code: "3"

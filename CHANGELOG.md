@@ -55,6 +55,14 @@ All notable changes to this project are documented here. The format is based on
     test kills can show as `survived` or `no_coverage`. Pass
     `--no-since-paired-tests` (or `since_paired_tests: false`) to run every
     test, as 1.x did.
+12. A job that uses `--baseline` must not use fail-fast. Search
+    `.mutineer.yml` for `fail_fast: true`, and search the CI scripts and the
+    Action's `extra-args` for `--fail-fast`. Add `--no-fail-fast` to the job,
+    or remove `--fail-fast` from it. The run exits 2 otherwise. A project
+    with `baseline:` in `.mutineer.yml` cannot run `--fail-fast` at all: move
+    the baseline to the `--baseline` flag of the gate job.
+13. A job that uses `--baseline` with `--only` no longer fails on a score
+    drop. Remove `--only` from the job if it must check the score.
 
 ### Added
 
@@ -98,6 +106,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: `--baseline` refuses `--fail-fast`, and skips the score check
+  under `--only` (#570).** A fail-fast run stops at the first survivor. When
+  the baseline already had that survivor, the run never reached a later new
+  one, and `--baseline` exited 0. `--baseline` with `--fail-fast` or
+  `fail_fast: true` now exits 2 before the run: pass `--no-fail-fast`. Under
+  `--only` the run scores one method, so its score is no longer compared
+  with the full baseline: `baseline.score_comparable` is false, the reports
+  say that the score check was skipped, and a new survivor still exits 1.
 - **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
   Such an entry is not a directory, cannot be resolved (such as
   `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in
@@ -267,7 +283,7 @@ All notable changes to this project are documented here. The format is based on
   baseline survivors go into the new `baseline.unverified_survivors[]` with
   their status. The human report names them and the Action summary counts
   them. A run that produces no results reports no stored survivors as fixed.
-  Under `--only` or `--fail-fast`, known kills and ignores still count as
+  Under `--only`, known kills and ignores still count as
   fixes; absent, untested survivors are listed as unverified with status
   `not_run`. An empty unscoped run uses the same label. This label belongs
   only to baseline entries; it does not add a mutant status or change counts
@@ -331,6 +347,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **`--baseline` matches a dropped repeat of an edit (#566).** Two operators
+  can make the same edit, and only one copy runs. When the baseline and the
+  run kept different copies, the stored survivor read as fixed and the same
+  edit read as a new survivor, so `--baseline` could exit 1 with no real
+  regression. A stored survivor now also matches through the ids in `copies`,
+  in the baseline report and in this run. Such a link counts only when the
+  stored `diff` equals the current one, its `@@` line included: ids hash the
+  whitespace-normalised source, so an old id can name a different edit now,
+  and that edit stays a new survivor. A line shift above the edit also reads
+  as a new survivor. The exit code of such a run can change from 1 to 0.
 - **A `connects_to` in `ApplicationRecord` no longer moves a `--rails --daemon`
   fork off its worker database on PostgreSQL and MySQL (#621).** On a SQLite
   primary, #332 (also unreleased) already did this. A fork connected

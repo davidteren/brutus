@@ -853,6 +853,87 @@ class CliTest < Minitest::Test
     end
   end
 
+  # A project where literal_mutation and string_literal make the same edit
+  # ("hi" -> ""), and a test that cannot see it. With `b: false` the source
+  # holds only that one edit.
+  def write_repeat_project(dir, b: true)
+    body = +"class G\n  def a\n    \"hi\"\n  end\n"
+    body << "\n  def b(x)\n    x + 1\n  end\n" if b
+    File.write(File.join(dir, "g.rb"), "#{body}end\n")
+    test = +"require \"minitest/autorun\"\nrequire_relative \"g\"\n\nclass GTest < Minitest::Test\n"
+    test << "  def test_a\n    assert G.new.a\n  end\n"
+    test << "\n  def test_b\n    assert_equal 2, G.new.b(1)\n  end\n" if b
+    File.write(File.join(dir, "g_test.rb"), "#{test}end\n")
+  end
+
+  # #566 case A (probe P1): the baseline ran string_literal only, so it stored
+  # the copy this run drops. Before the fix the stored id read as fixed and the
+  # kept copy as a new survivor (exit 1).
+  def test_baseline_matches_a_survivor_that_this_run_drops_as_a_repeat
+    Dir.mktmpdir("mutineer-repeat") do |dir|
+      write_repeat_project(dir)
+      run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0"]
+      _, err, status = mutineer(*run, "--operators", "string_literal", "--output", "base.json", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      stored = JSON.parse(File.read(File.join(dir, "base.json")))["survivors"].map { |h| h["id"] }
+      assert_equal 1, stored.size
+
+      out, err, status = mutineer(*run, "--operators", "literal_mutation,string_literal",
+                                  "--baseline", "base.json", chdir: dir)
+      doc = JSON.parse(out)
+      assert_equal 0, status.exitstatus, err
+      assert_empty doc["baseline"]["new_survivors"]
+      assert_empty doc["baseline"]["fixed_survivors"]
+      assert_equal stored, doc["survivors"][0]["copies"], "the match goes through this run's copies"
+    end
+  end
+
+  # #566 case B (AE2): the baseline ran both operators and lists the dropped
+  # copy on its survivor. This run keeps that copy.
+  def test_baseline_matches_a_survivor_through_its_stored_copies
+    Dir.mktmpdir("mutineer-repeat") do |dir|
+      write_repeat_project(dir, b: false)
+      run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0"]
+      _, err, status = mutineer(*run, "--operators", "literal_mutation,string_literal", "--output", "base.json", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      stored = JSON.parse(File.read(File.join(dir, "base.json")))["survivors"]
+      assert_equal 1, stored.size
+      refute_nil stored[0]["copies"], "the stored survivor lists its dropped copy"
+
+      out, err, status = mutineer(*run, "--operators", "string_literal", "--baseline", "base.json", chdir: dir)
+      doc = JSON.parse(out)
+      assert_equal 0, status.exitstatus, err
+      assert_equal stored[0]["copies"], doc["survivors"].map { |h| h["id"] }
+      %w[new_survivors fixed_survivors unverified_survivors].each { |key| assert_empty doc["baseline"][key], key }
+    end
+  end
+
+  # Devin on #653: a stored copy id is old evidence. The baseline stored the
+  # emptying of `" "`, with string_literal's id as its copy. The source now
+  # returns `""`, and string_literal's insertion gets that same id, because
+  # MutantId hashes the whitespace-normalised original. It is a different edit,
+  # so it must be a new survivor (exit 1), not a known one.
+  def test_baseline_does_not_match_a_different_edit_through_a_stale_stored_copy
+    Dir.mktmpdir("mutineer-repeat") do |dir|
+      write_repeat_project(dir, b: false)
+      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"hi"', '" "'))
+      run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0",
+             "--operators", "literal_mutation,string_literal"]
+      _, err, status = mutineer(*run, "--output", "base.json", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      stored = JSON.parse(File.read(File.join(dir, "base.json")))["survivors"]
+      assert_equal 1, stored.size
+      refute_nil stored[0]["copies"], "the stored survivor lists its dropped copy"
+
+      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('" "', '""'))
+      out, err, status = mutineer(*run, "--baseline", "base.json", chdir: dir)
+      doc = JSON.parse(out)
+      assert_equal stored[0]["copies"], doc["survivors"].map { |h| h["id"] }, "the premise: the ids collide"
+      assert_equal stored[0]["copies"], doc["baseline"]["new_survivors"].map { |h| h["id"] }
+      assert_equal 1, status.exitstatus, err
+    end
+  end
+
   def test_dry_run_prints_breakdown
     with_project do |proj|
       out, _, status = mutineer("run", "calculator.rb", "--dry-run", chdir: proj)
@@ -3326,33 +3407,126 @@ class CliTest < Minitest::Test
                    doc["baseline"]["fixed_survivors"].map { |h| h["id"] }
       assert_equal [[stored.find { |h| h["subject"] == "Calculator#subtract" }["id"], "not_run"]],
                    doc["baseline"]["unverified_survivors"].map { |h| [h["id"], h["status"]] }
+      assert_equal false, doc["baseline"]["score_comparable"], "an --only run skips the score check (#570)"
     end
   end
 
-  def test_fail_fast_keeps_absent_baseline_survivors_out_of_fixed
+  # The fixture of #570: the strong tests, with divide and modulo checked on
+  # inputs that let their arithmetic mutants survive. The baseline has those
+  # two survivors (score 66.7). With new_power: true the power test changes
+  # too, so Calculator#power becomes a new survivor.
+  def write_fail_fast_project(proj, new_power: false)
+    tests = File.join(proj, "calculator_strong_test.rb")
+    body = File.read(File.join(FIXTURES, "calculator_strong_test.rb")).sub("assert_equal 4, Calculator.new.divide(12, 3)", "assert_equal 1, Calculator.new.divide(1, 1)")
+                           .sub("assert_equal 1, Calculator.new.modulo(7, 3)", "assert_equal 0, Calculator.new.modulo(0, 1)")
+    body = body.sub("assert_equal 8, Calculator.new.power(2, 3)", "assert_equal 1, Calculator.new.power(1, 1)") if new_power
+    File.write(tests, body)
+  end
+
+  # Writes base.json from the #570 fixture and then adds the new power survivor.
+  def with_fail_fast_baseline
     with_project do |proj|
-      tests = File.join(proj, "calculator_weak_test.rb")
-      File.write(tests, File.read(tests).sub("assert_equal 6, Calculator.new.multiply(2, 3)",
-                                           "assert_equal 1, Calculator.new.multiply(1, 1)"))
-      _, err, first = mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb",
-                               "--operators", "arithmetic", "--format", "json", "--output", "base.json", chdir: proj)
-      assert_equal 0, first.exitstatus, err
-      stored = JSON.parse(File.read(File.join(proj, "base.json")))["survivors"]
-      assert_equal %w[Calculator#add Calculator#multiply Calculator#subtract], stored.map { |h| h["subject"] }.sort
-      File.write(tests, File.read(tests).sub("Calculator.new.add(5, 0)", "Calculator.new.add(2, 3)"))
+      write_fail_fast_project(proj)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "arithmetic",
+                                "--format", "json", "--output", "base.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      stored = JSON.parse(File.read(File.join(proj, "base.json")))
+      assert_equal %w[Calculator#divide Calculator#modulo], stored["survivors"].map { |h| h["subject"] }.sort
+      write_fail_fast_project(proj, new_power: true)
+      yield proj
+    end
+  end
 
-      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb",
-                                  "--operators", "arithmetic", "--fail-fast", "--baseline", "base.json",
-                                  "--format", "json", chdir: proj)
+  # #570: before the fix, the --fail-fast run stopped at Calculator#divide (a
+  # known survivor) after 4 mutants, scored 75.0 and exited 0, so it never
+  # reached the new survivor Calculator#power.
+  def test_baseline_with_fail_fast_exits_two_before_the_run
+    with_fail_fast_baseline do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "arithmetic",
+              "--baseline", "base.json", "--format", "json"]
+      out, err, status = mutineer(*args, chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_equal ["Calculator#power"], JSON.parse(out)["baseline"]["new_survivors"].map { |h| h["subject"] }
 
-      assert_equal 0, status.exitstatus, err # Both runs score 50%; the gate is unchanged.
-      doc = JSON.parse(out)
-      assert_equal 2, doc["summary"]["total"], "the run stopped before multiply"
-      assert_equal 1, doc["summary"]["killed"]
-      assert_equal [stored.find { |h| h["subject"] == "Calculator#add" }["id"]],
-                   doc["baseline"]["fixed_survivors"].map { |h| h["id"] }
-      assert_equal [[stored.find { |h| h["subject"] == "Calculator#multiply" }["id"], "not_run"]],
-                   doc["baseline"]["unverified_survivors"].map { |h| [h["id"], h["status"]] }
+      out, err, status = mutineer(*args, "--fail-fast", chdir: proj)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "mutineer: --baseline cannot be combined with --fail-fast"
+      assert_includes err, "can miss a new survivor"
+      refute_includes err, "pass --no-fail-fast"
+      refute_includes err, "remove baseline:"
+      assert_empty out, "no mutant ran"
+    end
+  end
+
+  def test_baseline_with_fail_fast_from_the_config_file_names_the_file_and_the_way_out
+    with_fail_fast_baseline do |proj|
+      write_fail_fast_project(proj) # the tests of the baseline run: no new survivor
+      config = File.join(proj, ".mutineer.yml")
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "arithmetic"]
+      File.write(config, "fail_fast: true\n")
+      _, err, status = mutineer(*args, "--baseline", "base.json", chdir: proj)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "--baseline cannot be combined with fail_fast in .mutineer.yml"
+      assert_includes err, "; pass --no-fail-fast to run without it)"
+
+      _, err, status = mutineer(*args, "--baseline", "base.json", "--no-fail-fast", chdir: proj)
+      refute_includes err, "cannot be combined"
+      assert_equal 0, status.exitstatus, err
+
+      File.write(config, "baseline: base.json\n")
+      _, err, status = mutineer(*args, "--fail-fast", chdir: proj)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "baseline in .mutineer.yml cannot be combined with --fail-fast"
+      assert_includes err, "; run without --fail-fast, or remove baseline: from .mutineer.yml)"
+    end
+  end
+
+  def test_baseline_with_fail_fast_exits_two_in_a_dry_run
+    with_fail_fast_baseline do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--baseline", "base.json",
+                                "--fail-fast", "--dry-run", chdir: proj)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "--baseline cannot be combined with --fail-fast"
+    end
+  end
+
+  def test_matrix_conflict_is_reported_before_the_baseline_conflict
+    with_fail_fast_baseline do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--matrix", "--fail-fast",
+                                "--baseline", "base.json", chdir: proj)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "--matrix cannot be combined with --fail-fast"
+      refute_includes err, "--baseline cannot be combined"
+    end
+  end
+
+  # #570: an --only run scores one method, so its score has another
+  # denominator than the full baseline. Before the fix this run reported a
+  # drop from 66.7 to 0.0 and exited 1.
+  def test_only_with_a_baseline_skips_the_score_check
+    with_fail_fast_baseline do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "arithmetic",
+              "--only", "Calculator#divide", "--baseline", "base.json"]
+      out, err, status = mutineer(*args, "--format", "json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      baseline = JSON.parse(out)["baseline"]
+      assert_equal false, baseline["score_comparable"]
+      assert_equal false, baseline["score_dropped"]
+      assert_empty baseline["new_survivors"]
+
+      out, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes out, "score-drop check skipped (scores not comparable: a --since or --only run"
+      assert_includes out, "OK: no regression vs baseline"
+    end
+  end
+
+  def test_only_with_a_baseline_still_fails_on_a_new_survivor
+    with_fail_fast_baseline do |proj|
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--operators", "arithmetic",
+                                  "--only", "Calculator#power", "--baseline", "base.json", "--format", "json", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_equal ["Calculator#power"], JSON.parse(out)["baseline"]["new_survivors"].map { |h| h["subject"] }
     end
   end
 

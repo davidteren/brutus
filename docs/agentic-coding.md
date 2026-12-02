@@ -104,12 +104,12 @@ the saved file:
 mutineer run app/ --since origin/main --baseline .mutineer/baseline.json --no-fail-fast --format json
 ```
 
-`--baseline` exits `1` if it finds a new survivor or, without `--since`, a lower score, and `3` if the run is incomplete.
+`--baseline` exits `1` if it finds a new survivor or, without `--since` or `--only`, a lower score, and `3` if the run is incomplete.
 `baseline.regressed` and `baseline.incomplete` in the JSON report say which. For an incomplete run, read
 `no_verdict[]`, fix the harness, and re-run; do not change the tests. `baseline.unverified_survivors[]`
 lists baseline survivors this run did not decide (each with its `status`). They are not fixed, and they do
 not fail the run on their own, so a run that exits `0` can still list them.
-It matches survivors by `id`; file moves and renames can change ids.
+It matches survivors by `id`, and through the ids in `copies`, so a dropped repeat of an edit is the same survivor; file moves and renames can change ids.
 `--baseline-epsilon` allows a small score difference. With `--since`, only new
 survivors and an incomplete run fail the baseline check: a score for changed
 lines is not comparable to a full-run score. Add `--threshold` to enforce a minimum score as well.
@@ -217,8 +217,8 @@ unresolved survivors. Failed attempts alone do not prove that a mutant is equiva
 | Code | Meaning |
 |------|---------|
 | `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
-| `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
-| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one with no `summary.id_format`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
+| `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
+| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one with no `summary.id_format`, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
 | `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 

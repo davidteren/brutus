@@ -822,9 +822,9 @@ module Mutineer
         score_before: delta.score_before,
         score_after: delta.score_after,
         score_dropped: delta.score_drop,
-        # Additive: false when the score-drop check was skipped (a nil score or
-        # a diff-scoped side), so a consumer knows not to render the two scores
-        # as a comparison.
+        # Additive: false when the score-drop check was skipped (a nil score, a
+        # diff-scoped side, or a partial run (`--only`)), so a consumer knows not
+        # to render the two scores as a comparison.
         score_comparable: delta.score_comparable,
         new_survivors: delta.new_survivors.map { |r| mutant_json(r) }
                             .sort_by { |h| [h[:file], h[:line], h[:operator], h[:id].to_s] },
@@ -1629,8 +1629,11 @@ module Mutineer
         out.puts "score dropped #{delta.score_before}% -> #{delta.score_after}%#{hidden}"
       end
       # An OK verdict must not imply a check that never ran: say when the score
-      # comparison was skipped (a diff-scoped side or a nil score).
-      out.puts "score-drop check skipped (scores not comparable)" unless delta.score_comparable
+      # comparison was skipped (a diff-scoped side, a partial run (`--only`) or a
+      # nil score). The delta does not say which, so the line names every cause.
+      unless delta.score_comparable
+        out.puts "score-drop check skipped (scores not comparable: a --since or --only run scores part of the baseline, or a score is missing)"
+      end
       out.puts baseline_verdict(delta)
     end
 

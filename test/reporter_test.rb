@@ -337,6 +337,23 @@ class ReporterTest < Minitest::Test
     refute_includes err.string, "gate fails"
   end
 
+  # #570: the skipped-check line names each cause, as the delta does not say
+  # which one applied.
+  def test_a_skipped_score_check_names_its_causes
+    line = "score-drop check skipped (scores not comparable: a --since or --only run scores part of the baseline, " \
+           "or a score is missing)"
+    skipped = delta(incomplete: false)
+    compared = skipped.with(score_comparable: true)
+    %w[human html].each do |format|
+      out = StringIO.new
+      reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, format: format, baseline: skipped)
+      assert_includes out.string, line, format
+      out = StringIO.new
+      reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, format: format, baseline: compared)
+      refute_match(/^score-drop check skipped/, out.string, format)
+    end
+  end
+
   # The CLI explains an empty run (see CLI.warn_empty_run), once, for every
   # format; the human report adds nothing of its own.
   def test_zero_mutations_report_is_empty

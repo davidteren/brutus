@@ -15,13 +15,16 @@ module Mutineer
   class Baseline
     # The verdict of diffing a current run against the baseline.
     #   new_survivors   - current Result objects whose id is absent from
-    #                     the baseline (the regressions to name).
+    #                     the baseline (the regressions to name). An id that
+    #                     either report lists as a dropped repeat (`copies`)
+    #                     names the same mutant (#566).
     #   fixed_survivors - baseline survivor hashes that this run killed or
     #                     ignored, or that it no longer has (informational, never
     #                     gates). Empty when this run has no results, or either
     #                     side is diff-scoped: an out-of-scope baseline survivor
     #                     was never re-tested, so absence does not mean fixed.
     #                     A partial run counts only known kills and ignores.
+    #                     A stored id is matched through `copies` too (#566).
     #   unverified_survivors - baseline survivor hashes whose current result is
     #                     undecided (not killed, survived or ignored: an error,
     #                     a timeout, ran_at_load, no_coverage and so on), each
@@ -35,11 +38,13 @@ module Mutineer
     #                     Filled on a diff-scoped side too (#283, #286).
     #   score_drop      - the exact score fell by more than epsilon (see
     #                     #diff). nil on either side skips the check, and a
-    #                     diff-scoped run (`scoped: true`) never sets it.
+    #                     diff-scoped run (`scoped: true`) or a partial run
+    #                     (`partial: true`) never sets it.
     #                     score_before and score_after are rounded, so a drop
     #                     can show with equal values.
     #   score_comparable - the two scores share a denominator (neither side was
-    #                     diff-scoped and both are non-nil), so a consumer may
+    #                     diff-scoped, the run was not partial, and both are
+    #                     non-nil), so a consumer may
     #                     render them side by side. False means the score-drop
     #                     check was skipped, not that it passed.
     #   regressed       - any new survivors OR a score drop.
@@ -136,8 +141,9 @@ module Mutineer
     # completeness rule, so a broken run that errors every stored survivor
     # fails `--baseline` rather than reading as a fix (#283). An empty run
     # cannot verify a fix, so it reports no fixed survivors.
-    # `partial: true` marks a run that can omit mutants (`--only`, `--fail-fast`):
-    # known kills and ignores still count as fixes, but absent ids do not.
+    # `partial: true` marks a run that can omit mutants (`--only`): known kills
+    # and ignores still count as fixes, but absent ids do not, and the score
+    # check is skipped (#570).
     # Those absent ids are unverified with the baseline-only `not_run` label.
     # With source/operator selections, an absent id outside the selection is
     # also `not_run`. A deleted project file still counts as a genuine fix.
@@ -152,37 +158,61 @@ module Mutineer
     # Survivors match on the current id only. {.load} refuses a baseline of
     # old-format ids (2.0).
     #
+    # Two operators can make the same edit on one line, and a run keeps one
+    # copy and drops the others (`copies`). The kept copy can differ between
+    # the baseline run and this run, so a stored survivor also matches a
+    # current result through the ids this run dropped as repeats of it
+    # (`copies:`), and through the ids its own stored `copies` list holds
+    # (#566). A stored copy id is old evidence: the source can change under it
+    # and MutantId can give a different edit the same id (a `" "` emptied
+    # yesterday, a `""` filled today). So any match other than the stored id
+    # equal to the result's own id also needs the stored `diff` to equal this
+    # result's diff (`diff_of:`), `@@` site line included. Without that
+    # evidence the link does not count, and the result reads as a new survivor
+    # (loud, never a silent pass). A line shift above the edit also breaks it.
+    # When a stored survivor matches more than one current result, the
+    # worst kind wins: a survivor, then an undecided result, then a kill or an
+    # ignore. A stored edit that still survives under one id is never fixed.
+    #
     # @param aggregate [Mutineer::AggregateResult] current results.
     # @param epsilon [Float] score-drop tolerance.
     # @param scoped [Boolean] current run was diff-scoped (`--since`).
-    # @param partial [Boolean] current run can omit mutants (`--only`, `--fail-fast`).
+    # @param partial [Boolean] current run can omit mutants (`--only`).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
+    # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as
+    #   repeats of that edit ({JobPlan.collect_jobs}, #566).
+    # @param diff_of [#call, nil] result => its unified diff text (Reporter#unified_diff); the
+    #   evidence a stored `copies` id needs. nil makes every stored `copies` link count as none.
     # @param project_root [String] root that survivor `file` paths resolve against.
     # @return [Mutineer::Baseline::Delta] delta summary.
     def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, operators: nil,
-             project_root: Dir.pwd)
+             copies: {}, diff_of: nil, project_root: Dir.pwd)
       current = aggregate.surviving_mutants
-      baseline_ids = @survivors.map { |h| h["id"] }.to_set
       source_keys = sources&.map { |path| ProjectPath.relative(path, project_root) }&.to_set
       operator_names = operators&.map(&:to_s)&.to_set
 
-      new_survivors = current.reject { |r| baseline_ids.include?(r.id) }
-      survivor_index = match_index(current)
-      undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) })
-      fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? })
+      survivor_index = match_index(current, copies)
+      stored_by_id = Hash.new { |hash, id| hash[id] = [] }
+      @survivors.each { |h| stored_ids(h).each { |id| stored_by_id[id] << h } }
+      new_survivors = current.reject do |r|
+        index = match_index([r], copies)
+        index.keys.flat_map { |id| stored_by_id.fetch(id, []) }.any? { |h| stored_match(index, h, diff_of) }
+      end
+      undecided_index = match_index(aggregate.results.reject { |r| DECIDED.include?(r.status) }, copies)
+      fixed_index = match_index(aggregate.results.select { |r| r.killed? || r.ignored? }, copies)
       # Under a diff-scoped side an out-of-scope baseline survivor was never
       # re-tested, so reporting it "fixed" would be false: empty is honest.
       unscoped = !scoped && !@scoped
       fixed = []
       unverified = []
       @survivors.each do |h|
-        next if survivor_index.key?(h["id"])
+        next if stored_match(survivor_index, h, diff_of)
 
-        if (r = undecided_index[h["id"]])
+        if (r = stored_match(undecided_index, h, diff_of))
           unverified << h.merge("status" => r.status.to_s)
         elsif unscoped
-          status = if fixed_index.key?(h["id"]) then nil
+          status = if stored_match(fixed_index, h, diff_of) then nil
                    elsif partial || aggregate.total.zero? then "not_run"
                    else absent_status(h, source_keys, operator_names, project_root)
                    end
@@ -195,8 +225,11 @@ module Mutineer
       # either side cannot be compared. Skip the drop check, keep the new-
       # survivor check. Same when EITHER side is diff-scoped (the current run
       # via `scoped:`, or the stored baseline via its `summary.scoped` marker):
-      # the denominators differ, so the scores are not comparable.
-      comparable = unscoped && !@score.nil? && !current_score.nil?
+      # the denominators differ, so the scores are not comparable. A partial
+      # run (`--only`) scores a part of the mutants, so its denominator differs
+      # too (#570). A run with fewer sources or operators than the baseline run
+      # is not detected (#651).
+      comparable = unscoped && !partial && !@score.nil? && !current_score.nil?
       score_drop = comparable && score_dropped?(aggregate, epsilon)
 
       Delta.new(new_survivors: new_survivors, fixed_survivors: fixed,
@@ -252,12 +285,66 @@ module Mutineer
       foreign && !File.exist?(key) ? "foreign_path" : "not_run"
     end
 
-    # Indexes results by their current id. The first result for an id wins.
+    # Indexes results by their current id, and by each id this run dropped as
+    # a repeat of that result (#566). The first result for an id wins. One run
+    # never has an id as a result and as a dropped copy ({JobPlan.collect_jobs}
+    # gives a copy no job), so one pass is enough.
     #
     # @param results [Array<Mutineer::Result>] the current results to index.
+    # @param copies [Hash{String => Array<String>}] kept id => dropped ids of this run.
     # @return [Hash{String => Mutineer::Result}]
-    def match_index(results)
-      results.each_with_object({}) { |r, index| index[r.id] ||= r unless r.id.nil? }
+    def match_index(results, copies)
+      index = {}
+      results.each do |r|
+        next if r.id.nil?
+
+        [r.id, *copies.fetch(r.id, [])].each { |id| index[id] ||= r }
+      end
+      index
+    end
+
+    # The current result in `index` that a stored survivor names under any of
+    # its ids, or nil. Only the stored survivor's own id equal to the result's
+    # own id needs no more evidence. Every other link (an id from its stored
+    # `copies`, or a copy this run dropped) counts only when the stored diff is
+    # this result's diff, site included: a false known survivor is silent.
+    #
+    # @param index [Hash{String => Mutineer::Result}] from {#match_index}.
+    # @param stored [Hash] a stored survivor.
+    # @param diff_of [#call, nil] result => its unified diff text.
+    # @return [Mutineer::Result, nil]
+    def stored_match(index, stored, diff_of)
+      stored_ids(stored).each_with_index do |id, i|
+        r = index[id]
+        return r if r && ((i.zero? && r.id == id) || same_edit?(stored, r, diff_of))
+      end
+      nil
+    end
+
+    # True when a stored survivor's `diff` and a current result's diff are the
+    # same text, the `@@` site line included, so the same edit at another
+    # occurrence does not match. A line shift above the edit breaks the match
+    # and reads as a new survivor. A missing diff on either side is no evidence.
+    #
+    # @param stored [Hash] a stored survivor.
+    # @param result [Mutineer::Result] a current result.
+    # @param diff_of [#call, nil] result => its unified diff text.
+    # @return [Boolean]
+    def same_edit?(stored, result, diff_of)
+      before = stored["diff"]
+      now = diff_of&.call(result)
+      before.is_a?(String) && now.is_a?(String) && before == now
+    end
+
+    # Every id that names a stored survivor: its own id first, then the ids
+    # its report listed as dropped repeats of the same edit (`copies`, #566).
+    # A `copies` value that is not a list counts as none.
+    #
+    # @param stored [Hash] a stored survivor.
+    # @return [Array<String>]
+    def stored_ids(stored)
+      listed = stored["copies"]
+      [stored["id"], *(listed.is_a?(Array) ? listed : [])]
     end
   end
 end

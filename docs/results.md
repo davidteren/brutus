@@ -26,6 +26,9 @@ Mutineer runs one copy and drops the other.
 The human report's `Dropped:` line counts the copies that did not run.
 They are not in the score.
 The JSON report lists their ids on the kept mutant as `copies`.
+`--baseline` treats a dropped copy as the mutant it repeats.
+A baseline survivor also matches through an id in `copies`, in the baseline report or in this run's report (#566).
+Such a link counts only when that survivor's stored `diff` equals the current one, its `@@` line included.
 
 The [JSON schema](https://davidteren.github.io/mutineer/json-schema.html#summary) explains the rarer Uncapturable, Unplaceable, and Ran at load results.
 
