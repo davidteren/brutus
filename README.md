@@ -276,7 +276,7 @@ List with `mutineer --list-operators`. Enable specific operators with `--operato
 |---|---|
 | Tier 1 (default) | `arithmetic`, `comparison`, `boolean_connector`, `boolean_literal`, `statement_removal` |
 | Tier 2 (opt-in) | `return_nil`, `literal_mutation`, `condition_negation`, `string_literal`, `regex`, `collection_method`, `safe_navigation`, `range`, `negation_removal`, `chain_link`, `call_to_receiver`, `operand_removal`, `array_literal`, `condition_true`, `condition_false`, `operator_assignment`, `rescue_body` |
-| Tier 3 (opt-in, `--test-command` only) | `macro_removal`, `macro_option_removal` (see [Class-body macros](#class-body-macros)) |
+| Tier 3 (opt-in, `--test-command` only) | `macro_removal`, `macro_option_removal` (see "Class-body macros" below) |
 
 The default operators give no mutant to some methods, such as a method whose body is one `if` with a `rescue`.
 The report counts these methods on its `No mutants:` line. `--dry-run --verbose` and the JSON report list them.
