@@ -1,0 +1,31 @@
+.expectation-fit/decisions/mutators-and-equivalent-skips.md
+  s_86a462b1b4a1b2::t_b4cb6ac3d67906 20-21
+docs/equivalent-skips.html
+  s_86a462b1b4a1b2::t_accd41a4f11d17 178,185
+docs/equivalent-skips.md
+  s_86a462b1b4a1b2::t_30f6187564c67a 240,251
+lib/mutineer/mutators/macro_option_removal.rb
+  s_86a462b1b4a1b2::t_8daae091d969e0 94-95,106-117
+lib/mutineer/mutators/macro_removal.rb
+  s_86a462b1b4a1b2::t_a42f6482b97991 38
+test/mutators/macro_option_removal_test.rb
+  s_86a462b1b4a1b2::t_1e1928450772e8 84-93
+test/support/macro_option_load_probe.rb
+  s_86a462b1b4a1b2::t_7d01e3cea1ebf5 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2e4c42d37171c8ad3190e3ef8bacefb92869d43",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
