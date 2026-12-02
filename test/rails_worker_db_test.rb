@@ -304,6 +304,51 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # 20-D2: provision refuses a SQLite primary that is not a file before the
+  # lock and before coverage. A refusal in the first mutant fork would be too
+  # late for the in-process fallback of a default daemon.
+  # 1.x took no lock for these and failed later, in the first mutant fork.
+  def test_provision_refuses_an_in_memory_sqlite_database
+    db = Mutineer::RailsWorkerDb
+    [":memory:", "", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared"].each do |name|
+      error = with_sqlite_provision(sqlite_db_config(name)) do
+        assert_raises(NotImplementedError) { db.provision(2) }
+      end
+      assert_equal "worker-DB isolation needs a file or named database (got #{name.inspect}).", error.message
+      assert_nil db.instance_variable_get(:@sqlite_lock_file), name
+    end
+  end
+
+  def test_provision_accepts_a_sqlite_file_database
+    Dir.mktmpdir do |dir|
+      config = sqlite_db_config(File.join(dir, "test.sqlite3"))
+      assert_nil(with_sqlite_provision(config) { Mutineer::RailsWorkerDb.provision(2) })
+    end
+  end
+
+  # 20-D2 KTD4: the PostgreSQL copy code wraps every StandardError in a plain
+  # RuntimeError. A defect inside it (NoMethodError) must still be kind
+  # "error", so it stops the run and never starts the in-process fallback.
+  # A server refusal keeps kind "refused".
+  def test_a_defect_inside_the_copy_code_is_not_a_refusal
+    require "mutineer/daemon_server"
+    defect = Object.new
+    def defect.escape_literal(text) = "'#{text}'"
+    def defect.exec(_sql) = nil.no_such_method
+    refusal = Object.new
+    def refusal.escape_literal(text) = "'#{text}'"
+    def refusal.exec(_sql) = raise(StandardError, "permission denied to create database")
+
+    kinds = [defect, refusal].map do |conn|
+      error = assert_raises(RuntimeError) do
+        Mutineer::RailsWorkerDb.recreate_from_template(conn, "app_test-mutineer-0", "app_test")
+      end
+      assert_match(/\Acould not provision app_test-mutineer-0 from app_test/, error.message)
+      Mutineer::DaemonServer.send(:failure_kind, error)
+    end
+    assert_equal %w[error refused], kinds
+  end
+
   # #222: a seeded worker reloads schema.rb only when its version differs.
   def test_schema_file_version_reads_the_declared_version
     assert_equal 20_240_102_030_405,
@@ -2227,15 +2272,6 @@ class RailsWorkerDbTest < Minitest::Test
       configs = [primary, SqliteConfig.new("extra", extra, "sqlite3")]
       with_sqlite_provision(primary, configs: configs) { Mutineer::RailsWorkerDb.provision(2) }
       assert File.exist?("#{extra}-mutineer.lock")
-    end
-  end
-
-  def test_sqlite_provision_of_memory_takes_no_lock
-    [":memory:", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared"].each do |name|
-      config = sqlite_db_config(name)
-      db = Mutineer::RailsWorkerDb
-      with_sqlite_provision(config) { db.provision(2) }
-      assert_nil db.instance_variable_get(:@sqlite_lock_file), name
     end
   end
 

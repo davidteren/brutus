@@ -102,6 +102,20 @@ module Mutineer
       target_session_attrs: :target_session_attrs
     }.freeze
 
+    # Another Mutineer run holds the run lock of this database. The daemon
+    # reports it as kind `locked`, so the run stops and never takes the
+    # in-process fallback (an in-process run takes no lock). A subclass of
+    # RuntimeError, so the rescues that read a provision failure still match.
+    class RunLocked < RuntimeError; end
+
+    # Raise {RunLocked} for `base`. Every lock site calls this, so the class
+    # and the text have one source.
+    #
+    # @param base [String] the database or file the other run holds.
+    # @return [void]
+    # @raise [RunLocked] always.
+    def self.run_locked!(base) = raise(RunLocked, "another Mutineer run is using #{base}")
+
     # True when the app has ActiveRecord loaded. The only condition under which
     # any other method here may touch AR. Never triggers an autoload/require of
     # AR itself.
@@ -298,8 +312,11 @@ module Mutineer
     #
     # @param slots [Integer] how many worker slots to create (0..slots-1).
     # @return [void]
-    # @raise [NotImplementedError] for an adapter other than SQLite, Postgres, or MySQL.
-    # @raise [RuntimeError] when the copy cannot be made, or another run holds the lock,
+    # @raise [NotImplementedError] for an adapter other than SQLite, Postgres, or MySQL,
+    #   and for a SQLite primary with no file (in memory, blank, or a memory URI).
+    #   A fork could not copy it, so the run stops here, before coverage.
+    # @raise [RunLocked] when another run holds the lock.
+    # @raise [RuntimeError] when the copy cannot be made,
     #   or (on a SQLite primary) a registered SQLite pool is an inline hash or a
     #   `file:` name, or a SQLite file config has a class with no `_database=`,
     #   so no worker can copy it (#332).
@@ -310,6 +327,15 @@ module Mutineer
       return if count < 1
       if sqlite_adapter?(current_adapter)
         verify_configured_pools!
+        # A primary with no file to lock has no file to copy. {after_fork}
+        # would refuse it in the first mutant fork, after coverage capture.
+        # The pool check above owns a `file:` name for a disk file (#626).
+        primary = primary_db_config
+        unless sqlite_lock_base(primary)
+          raise NotImplementedError,
+                "worker-DB isolation needs a file or named database (got #{primary.database.to_s.inspect})."
+        end
+
         provision_sqlite
         return
       end
@@ -374,7 +400,7 @@ module Mutineer
         lock = (@sqlite_database_locks[file] ||= File.open("#{file}#{SQLITE_LOCK_SUFFIX}", File::RDONLY | File::CREAT, 0o644))
         next if lock.flock((shared ? File::LOCK_SH : File::LOCK_EX) | File::LOCK_NB)
 
-        raise "another Mutineer run is using #{file}"
+        run_locked!(file)
       end
     end
 
@@ -410,7 +436,7 @@ module Mutineer
       end
       unless locked
         conn.close
-        raise "another Mutineer run is using #{base}"
+        run_locked!(base)
       end
 
       @lock_connection = conn
@@ -1462,7 +1488,7 @@ module Mutineer
       mode = shared ? File::LOCK_SH : File::LOCK_EX
       return if file.flock(mode | File::LOCK_NB)
 
-      raise "another Mutineer run is using #{base}"
+      run_locked!(base)
     end
 
     # @param adapter [String]
@@ -1520,7 +1546,7 @@ module Mutineer
       end
       unless locked
         conn.close
-        raise "another Mutineer run is using #{base}"
+        run_locked!(base)
       end
 
       begin
@@ -1531,7 +1557,7 @@ module Mutineer
         end
         # Share first, then release. The locks one session holds do not
         # conflict, and the unlock frees only the exclusive lock (#556).
-        raise "another Mutineer run is using #{base}" unless try_lock(conn, base, shared: true)
+        run_locked!(base) unless try_lock(conn, base, shared: true)
 
         unlock(conn, base)
       rescue StandardError => e
@@ -1846,7 +1872,7 @@ module Mutineer
       end
       unless locked
         conn.close
-        raise "another Mutineer run is using #{base}"
+        run_locked!(base)
       end
 
       begin
@@ -1863,7 +1889,7 @@ module Mutineer
             raise provision_failure(base, name, e.message)
           end
         end
-        raise "another Mutineer run is using #{base}" unless downgrade_mysql_lock_to_shared(conn, base)
+        run_locked!(base) unless downgrade_mysql_lock_to_shared(conn, base)
       rescue StandardError => e
         begin
           release_held_mysql_locks(conn)
@@ -1945,7 +1971,7 @@ module Mutineer
       end
       unless locked
         conn.close
-        raise "another Mutineer run is using #{base}"
+        run_locked!(base)
       end
 
       @lock_connection = conn

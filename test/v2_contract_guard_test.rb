@@ -33,6 +33,16 @@ class V2ContractGuardTest < Minitest::Test
     assert_empty hits.map { |path| path.delete_prefix("#{root}/") }
   end
 
+  # The in-process fallback must never start while another run holds the
+  # lock (20-D2 KTD4). The lock is typed (RailsWorkerDb::RunLocked) only when
+  # each lock site raises through run_locked!, so the text has one source. A
+  # new lock site that raises the plain text fails here.
+  def test_the_lock_message_has_one_source
+    text = File.read(File.expand_path("../lib/mutineer/rails_worker_db.rb", __dir__))
+    assert_equal 1, text.scan("another Mutineer run is using").size
+    assert_match(/def self\.run_locked!\(base\) = raise\(RunLocked, "another Mutineer run is using/, text)
+  end
+
   def test_schema_version_is_major_two
     assert_match(/\A2\./, Mutineer::Reporter::SCHEMA_VERSION)
   end

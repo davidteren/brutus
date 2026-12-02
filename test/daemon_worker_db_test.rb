@@ -772,6 +772,29 @@ class DaemonWorkerDbTest < Minitest::Test
     stop_holder(holder)
   end
 
+  # 20-D2 KTD4: a lock a daemon meets at boot keeps its class to the client.
+  # A "solo" daemon asks for the exclusive lock at boot, as the one worker of
+  # a fallback run does. The boot reply has kind "locked", so the client
+  # raises RunLockHeld, which never starts the in-process fallback.
+  def test_a_lock_met_at_worker_boot_raises_run_lock_held
+    skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    holder = spawn_holder(<<~RUBY)
+      require "./config/environment"
+      require #{WORKER_DB.inspect}
+      Mutineer::RailsWorkerDb.prepare_worker!
+      $stdout.puts "READY"
+      $stdout.flush
+      sleep 180
+    RUBY
+    client = Mutineer::DaemonClient.new(boot: boot_config.merge(db_role: "solo"), app_root: APP, errio: StringIO.new)
+    error = assert_raises(Mutineer::RunLockHeld) { client.start }
+    assert_includes error.message, "Mutineer::RailsWorkerDb::RunLocked: another Mutineer run is using #{SQLITE_BASE}"
+  ensure
+    client&.quit
+    stop_holder(holder)
+  end
+
   # A mutant fork closes its copy of the lock file. The parent's lock stays.
   def test_the_sqlite_lock_survives_a_fork_child_that_frees_its_copy
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?

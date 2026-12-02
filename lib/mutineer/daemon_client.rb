@@ -22,6 +22,19 @@ module Mutineer
   # daemon, which would wait just as long.
   class DaemonBootTimeout < DaemonBootError; end
 
+  # Another Mutineer run holds the run lock of the app's test database (the
+  # daemon reply kind `locked`). The run stops with exit 3 and never takes the
+  # in-process fallback: an in-process run takes no lock, so it would share
+  # the database with the other run.
+  class RunLockHeld < DaemonBootError; end
+
+  # The first daemon booted, and RailsWorkerDb refused to set up worker
+  # databases on purpose (the `provision` reply kind `refused`): an in-memory
+  # SQLite database, an adapter it cannot copy, or a server that refused the
+  # copy. The one signal for the in-process fallback of a default daemon
+  # (CLI.collect_run). A written `--daemon` exits 3.
+  class WorkerDatabaseRefused < DaemonBootError; end
+
   # Tool-side handle for the app-side daemon.
   #
   # Spawns `daemon_server.rb` UNDER THE APP'S BUNDLE/RUBY. The child gets the
@@ -123,11 +136,15 @@ module Mutineer
 
     # Ask the daemon to create `slots` worker databases. Raises when the copy
     # fails or another run holds the database, so the caller stops before any
-    # mutant is scored.
+    # mutant is scored. The class follows the reply's `kind`. A reply with no
+    # kind, or no reply, is a plain DaemonBootError: a lost signal stops the
+    # run, never starts the in-process fallback.
     #
     # @param slots [Integer] worker slots to create.
     # @return [void]
-    # @raise [Mutineer::DaemonBootError]
+    # @raise [Mutineer::WorkerDatabaseRefused] for kind `refused`.
+    # @raise [Mutineer::RunLockHeld] for kind `locked`.
+    # @raise [Mutineer::DaemonBootError] for any other failure.
     def provision(slots)
       raise DaemonBootError, "daemon is not running" if @stdin.nil?
 
@@ -136,7 +153,12 @@ module Mutineer
       return if reply && reply["ok"]
 
       detail = reply && reply["error"] ? reply["error"] : "provision failed"
-      raise DaemonBootError, detail
+      klass = case reply && reply["kind"]
+              when "refused" then WorkerDatabaseRefused
+              when "locked" then RunLockHeld
+              else DaemonBootError
+              end
+      raise klass, detail
     end
 
     # Run one mutant: ship the payload + covering tests, return the verdict string.
@@ -485,7 +507,11 @@ module Mutineer
           end
         timed_out = @timed_out
         close_io
-        raise (timed_out ? DaemonBootTimeout : DaemonBootError), "daemon failed to boot under the app bundle: #{detail}"
+        klass = if timed_out then DaemonBootTimeout
+                elsif ready && ready["kind"] == "locked" then RunLockHeld
+                else DaemonBootError
+                end
+        raise klass, "daemon failed to boot under the app bundle: #{detail}"
       end
       @databases = ready["databases"]
     end
