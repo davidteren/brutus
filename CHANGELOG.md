@@ -67,13 +67,15 @@ All notable changes to this project are documented here. The format is based on
 
 - **Breaking: an untrustworthy run exits 3 (#244).** Exit 1 now means only
   that the tests are too weak: a score below `--threshold`, or a
-  `--baseline` regression. A red unmutated suite, a boot, source or
-  `require:` file that fails to load, a daemon failure, another run that
-  owns the files, an unexpected error, and an incomplete run under
+  `--baseline` regression. A red unmutated suite, a source it cannot read,
+  a boot, source or `require:` file that fails to load, a daemon failure,
+  another run that owns the files, a failure to filter stdout and stderr,
+  an unexpected error, and an incomplete run under
   `--threshold` or `--baseline` exit 3. A run that is both incomplete and
   regressed exits 3. `mutineer migrate` exits 3 for a source it cannot read;
   an entry it cannot map still exits 1. The stderr line for an incomplete
-  run names exit 3.
+  run names exit 3. Known limit: a `SystemCallError` or `ArgumentError`
+  raised in the middle of a run still exits 2 (#631).
 - **Breaking: `.mutineer.yml` is strict (#244).** An unknown config key, an
   unknown operator name, and a config file that is not a YAML mapping exit
   2. So does each bad `ignore:` form: a value that is not a list, an entry

@@ -495,6 +495,7 @@ module Mutineer
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
       # Unknown --operators value surfaces here; no backtrace reaches the user.
+      # shortcut: one raised during the run also exits 2, not 3, #631.
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue Mutineer::ConfigError => e
@@ -505,6 +506,7 @@ module Mutineer
     rescue SystemCallError => e
       # A missing/unreadable path reaches here as Errno::ENOENT etc. A plain
       # message and usage exit, never a raw backtrace.
+      # shortcut: one raised during the run also exits 2, not 3, #631.
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue SyntaxError => e

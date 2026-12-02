@@ -665,7 +665,8 @@ module Mutineer
     # Child-side (after fork): route this process's ActiveRecord at the worker's
     # own database and confirm it is reachable. In a mutant fork a routing
     # failure ends the run (`worker_db_failed`, exit 3) rather than giving a
-    # false verdict; in a coverage capture fork it is a failed capture. It then records that database, so
+    # false verdict; in a coverage capture fork it is a failed capture whose
+    # message does not name the worker database (#632). It then records that database, so
     # {touched_outside_databases} still knows it when a test later connects
     # `ActiveRecord::Base` somewhere else. The route changes the declared
     # config of the primary in place, so a later `connects_to` in the primary
