@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_69bdd99ae26798 102-103
+docs/comparison.md
+  s_86a462b1b4a1b2::t_00184db86de57a 81
+docs/rails-setup.md
+  s_86a462b1b4a1b2::t_4c2695333dd137 185
+lib/mutineer/rails_worker_db.rb
+  s_86a462b1b4a1b2::t_cf33247990f1c7 1939,1942,1954
+test/daemon_mysql_test.rb
+  s_86a462b1b4a1b2::t_b81ea531cfb949 93
+test/rails_worker_db_test.rb
+  s_86a462b1b4a1b2::t_a1306c42b89141 614,624
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dbe02cdb1d867155469e24369f4dbb5c5acb513a",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
