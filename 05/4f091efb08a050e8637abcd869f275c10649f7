@@ -1,0 +1,69 @@
+test/v2_contract_guard_test.rb
+  s_86a462b1b4a1b2::t_efedf53d5e9848 1-26
+README.md
+  s_86a462b1b4a1b2::t_3f91ed1d08ad2c 242,258-261
+STABILITY.md
+  s_86a462b1b4a1b2::t_7d569e0009dd60 15,47-50,53
+action.yml
+  s_86a462b1b4a1b2::t_fe6c0a2a01bf84 42,125
+docs/agentic-coding.html
+  s_86a462b1b4a1b2::t_73f331074046db 168-171
+docs/agentic-coding.md
+  s_86a462b1b4a1b2::t_66068c4312b9ec 219-222
+docs/fragments/contract.yml
+  s_86a462b1b4a1b2::t_6056788754bf53 5-7,9-12,15-20,23,26-28,31-47
+docs/index.md
+  s_86a462b1b4a1b2::t_f7647190ffd7d0 103-106
+docs/json-schema.md
+  s_86a462b1b4a1b2::t_c850dcd1eb6dc3 572-575
+lib/mutineer/baseline.rb
+  s_86a462b1b4a1b2::t_bea655a526be41 13
+lib/mutineer/cli.rb
+  s_86a462b1b4a1b2::t_fd227b1dadbdfe 30-39,62-63,82-83,85-86,328,351-353,360,428,430,514,517,520,522,524,527,534,536,550,1215-1221
+lib/mutineer/daemon_client.rb
+  s_86a462b1b4a1b2::t_e652b9ccc87628 15
+lib/mutineer/external_backend.rb
+  s_86a462b1b4a1b2::t_1761f0176b1246 16
+lib/mutineer/reporter.rb
+  s_86a462b1b4a1b2::t_d67989ed9a03b5 151,154,261-265,273,811,1849
+lib/mutineer/runner.rb
+  s_86a462b1b4a1b2::t_21adc7694ea15a 30,122
+rake/fizzy_sample.rb
+  s_86a462b1b4a1b2::t_924c43c7685ccc 183
+skills/mutineer/SKILL.md
+  s_86a462b1b4a1b2::t_9a4eb8c8020b0e 86-89
+test/action_harness_test.rb
+  s_86a462b1b4a1b2::t_5115b7da7ad1ac 37,130
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_ee34db39492d9d 734,753,1258,1265,1282,1284,1297,1309,1322,1363,1374,1391,1397,1400,1412,1427,1532,1535,1554,1566,1579,1585,1620,1629,1647,1701,1720,1730,1739,3221,3225,3238,3249-3296,3376
+test/daemon_mysql_test.rb
+  s_86a462b1b4a1b2::t_b7a8db8471acf2 133,157,353
+test/daemon_postgres_test.rb
+  s_86a462b1b4a1b2::t_d015f58560e635 128,160,184,250,287
+test/daemon_worker_db_test.rb
+  s_86a462b1b4a1b2::t_fc1debf827d40e 700,731,758,810,877
+test/fixtures/action_harness.sh
+  s_86a462b1b4a1b2::t_02752809689808 573-576
+test/output_filter_test.rb
+  s_86a462b1b4a1b2::t_23c356c7996007 410,430,453,475
+test/reporter_test.rb
+  s_86a462b1b4a1b2::t_2f5464ded3c837 113-125,174,178,186-187,229,261,265,269
+test/runner_external_test.rb
+  s_86a462b1b4a1b2::t_0cf95469f800bd 199,206,211,360,563,574,588,602,617
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "054f091efb08a050e8637abcd869f275c10649f7",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
