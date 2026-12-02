@@ -1,0 +1,33 @@
+.expectation-fit/decisions/github-action-and-ci.md
+  s_86a462b1b4a1b2::t_5471c909952664 11
+CHANGELOG.md
+  s_86a462b1b4a1b2::t_ada6a25d1f8525 48-52,102-109
+STABILITY.md
+  s_86a462b1b4a1b2::t_ee7e74a8017f28 106-108,190-193
+action.yml
+  s_86a462b1b4a1b2::t_2cd5545891cd8b 15-16,20-22,111-114,184-186,456-457,459
+docs/ci.md
+  s_86a462b1b4a1b2::t_4e7456f9bfcc1d 196,219-226
+test/action_harness_test.rb
+  s_86a462b1b4a1b2::t_8a2e177287a1a8 37-38,134-135
+test/cli_test.rb
+  s_86a462b1b4a1b2::t_faa95665f976a7 2836-2858
+test/fixtures/action_harness.sh
+  s_86a462b1b4a1b2::t_5670748b538950 583-605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f91983a622132c563ae99a24c97f162254010774",
+  "prompts": {},
+  "sessions": {
+    "s_86a462b1b4a1b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04d7b22d-2dd4-4637-bc8c-8ec42a24053d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
