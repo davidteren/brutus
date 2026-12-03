@@ -220,6 +220,25 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "--strategy full_reload needs --daemon"
   end
 
+  # A dry run with --rails --strategy full_reload must keep the default daemon
+  # path so the check matches a real run (phase-3 cubic). Fake paths still fail
+  # later; the full_reload usage error must not fire.
+  def test_a_rails_dry_run_with_full_reload_keeps_the_default_daemon
+    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--rails", "--strategy", "full_reload",
+                       "--dry-run")
+    refute_includes err, "--strategy full_reload needs --daemon"
+  end
+
+  # RSpec turns the daemon off before the full_reload check; name the framework,
+  # not a missing --daemon that cannot fix the run.
+  def test_full_reload_with_rspec_names_the_framework
+    _, err, status = mutineer("run", "x.rb", "--test", "t_spec.rb", "--rails", "--strategy", "full_reload",
+                              "--framework", "rspec")
+    assert_equal 2, status.exitstatus, err
+    assert_includes err, "--strategy full_reload supports only --framework minitest"
+    refute_includes err, "--strategy full_reload needs --daemon"
+  end
+
   def test_full_reload_without_the_daemon_and_with_a_macro_operator_gives_the_20_g_message
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--no-daemon", "--strategy", "full_reload",
                               "--operators", "macro_removal")

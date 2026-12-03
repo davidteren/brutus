@@ -131,8 +131,9 @@ module Mutineer
         --rails              Boot config/environment. With Minitest tests: the
                              daemon, reload, and one worker per processor.
                              --no-daemon, RSpec tests, --matrix, --coverage-from
-                             and a written --strategy redefine stay in-process:
-                             redefine by default, one worker
+                             and a written --strategy redefine (with no written
+                             daemon) stay in-process: redefine by default, one
+                             worker. A written --daemon wins over redefine.
         --test-command CMD   Run the target suite in the app's own runtime as a
                              subprocess (for apps on Ruby < 3.4). CMD must contain
                              %{files}. Scrubs Mutineer Ruby PATH pins; set RAILS_ENV

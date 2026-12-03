@@ -1898,6 +1898,26 @@ module Mutineer
       %("#{name.gsub('"', '""')}")
     end
 
+    # Quote a MySQL identifier for a printed grant hint (backtick-escape).
+    #
+    # @param name [String]
+    # @return [String]
+    def self.quote_mysql_ident(name)
+      raise ArgumentError, "MySQL identifier is empty" if name.nil? || name.empty?
+
+      "`#{name.gsub('`', '``')}`"
+    end
+
+    # Quote a MySQL string literal for a printed grant hint.
+    #
+    # @param value [String]
+    # @return [String]
+    def self.quote_mysql_string(value)
+      raise ArgumentError, "MySQL string is empty" if value.nil? || value.empty?
+
+      "'#{value.gsub("\\", "\\\\").gsub("'", "\\\\'")}'"
+    end
+
     # Failure text for a copy that did not happen. Names the database and the
     # server's cause. A busy template also says to close other sessions. A
     # role that may not create databases also gets the grant that gives each
@@ -1926,8 +1946,10 @@ module Mutineer
       hash = current_config_hash
       role = hash[:username] || hash[:user] || ENV["PGUSER"] || ENV["USER"] || "<role>"
       if mysql_adapter?(hash[:adapter].to_s)
+        db = quote_mysql_ident("#{base}#{WORKER_NAME_MARK}%")
+        user = quote_mysql_string(role.to_s)
         "To give each worker its own copy, grant #{role} CREATE and DROP on the worker databases: " \
-          "GRANT ALL PRIVILEGES ON `#{base}#{WORKER_NAME_MARK}%`.* TO '#{role}'@'%';"
+          "GRANT ALL PRIVILEGES ON #{db}.* TO #{user}@'%';"
       else
         "To give each worker its own copy of #{base}, let the role create databases: ALTER ROLE #{quote_ident(role)} CREATEDB;"
       end

@@ -395,9 +395,9 @@ All notable changes to this project are documented here. The format is based on
   `baseline.fixed_survivors` no longer includes a survivor whose current
   result is undecided. Consumers that require schema `1.x` must support the
   new major and read `baseline.unverified_survivors` for those entries.
-  Existing full-run `1.x` reports with `summary.id_format` remain valid baseline inputs; `--since`
-  reports remain invalid baselines (exit 2). Mutant ids and the gem version
-  do not change.
+  A 1.x baseline is not valid in 2.0: `--baseline` exits 2 unless
+  `summary.id_format` is `3` (see the id-format entry above). `--since`
+  reports remain invalid baselines (exit 2).
 - **Breaking (Action): the Action rejects a JSON baseline report without a
   boolean `baseline.incomplete` (#283).** A gem selected through `version` or
   `use-bundler` that omits this field now gives exit 2 with an upgrade

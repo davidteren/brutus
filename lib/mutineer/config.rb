@@ -202,12 +202,14 @@ module Mutineer
     #   framework is not Minitest.
     def check_full_reload!
       return unless full_reload?
-      unless daemon
-        raise ConfigError, "--strategy full_reload needs --daemon (it reloads the app in each daemon fork)"
+      # Framework before daemon: RSpec / --matrix / --coverage-from turn the
+      # daemon off first, and naming --daemon would not make those runs valid.
+      unless framework.nil? || framework == "minitest"
+        raise ConfigError, "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)"
       end
-      return if framework.nil? || framework == "minitest"
+      return if daemon
 
-      raise ConfigError, "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)"
+      raise ConfigError, "--strategy full_reload needs --daemon (it reloads the app in each daemon fork)"
     end
 
     # Turn the default daemon on: the `reload` strategy unless the user wrote
@@ -412,8 +414,12 @@ module Mutineer
     # default daemon applies. In this order: a written `daemon: false`
     # (`--no-daemon`), RSpec tests, `--matrix` and `--coverage-from` (both work
     # in-process only), a written `--strategy redefine` (the daemon runs
-    # `reload` or `full_reload`), and `--dry-run` (it runs no tests). `--fail-fast` is not here:
-    # the daemon runs it with one worker.
+    # `reload` or `full_reload`), and `--dry-run` (it runs no tests). A dry
+    # run with `--strategy full_reload` still takes the default daemon so
+    # {#check_full_reload!} matches a real run. `--fail-fast` is not here:
+    # the daemon runs it with one worker. A written `--daemon` or
+    # `daemon: true` returns before this method runs ({.apply_rails_defaults!}),
+    # so it wins over a written `--strategy redefine`.
     #
     # @param config [Mutineer::Config]
     # @return [Symbol, nil] :daemon, :framework, :matrix, :coverage_from, :strategy, :dry_run or nil.
@@ -423,7 +429,9 @@ module Mutineer
       return :matrix if config.matrix
       return :coverage_from if config.coverage_from
       return :strategy if config.explicit?(:strategy) && config.strategy == "redefine"
-      return :dry_run if config.dry_run
+      # A dry run with full_reload must keep the default daemon path: otherwise
+      # check_full_reload! exits 2 while the same command without --dry-run is valid.
+      return :dry_run if config.dry_run && !config.full_reload?
 
       nil
     end

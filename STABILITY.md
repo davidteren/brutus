@@ -205,7 +205,8 @@ Issue #284 is the gate for the 2.0 release.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
-  It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`, `--coverage-from`, a written `--strategy redefine`, and `--dry-run`.
+  It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon, and `--dry-run` (except `--strategy full_reload`, which still needs the daemon path).
+  A written `--daemon` or `daemon: true` is applied first: it keeps the daemon, forces `reload` when the strategy was `redefine`, and does not cut jobs to 1.
   One daemon worker: an app with a database no worker copies, or with no ActiveRecord, runs one worker and stays on the daemon.
   The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
