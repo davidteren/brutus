@@ -1,0 +1,30 @@
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 1629-1633
+lib/mutineer/coverage_map.rb
+  h_e8a5bb9272fa34 169-183,230,234-236
+lib/mutineer/coverage_map/capture_reuse.rb
+  h_e8a5bb9272fa34 88-89,101-102
+lib/mutineer/daemon_backend.rb
+  h_e8a5bb9272fa34 73-75,100,194-195,229,345,347,384-391,393,405-409,412-419,538-552,715-716,721-727,738-751,867-869
+lib/mutineer/daemon_server.rb
+  h_e8a5bb9272fa34 445,461-463
+lib/mutineer/job_plan.rb
+  h_e8a5bb9272fa34 27-29,31-34,39,41,50-51,57-131
+test/cli_test.rb
+  h_e8a5bb9272fa34 213-226
+test/coverage_map_test.rb
+  h_e8a5bb9272fa34 3685-3707
+test/daemon_backend_contract_test.rb
+  h_e8a5bb9272fa34 11,542,544,954,1952-2245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ffb1e7783d9d7ade069db3aa6a42b967c3e2bebe",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
