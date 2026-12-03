@@ -1,0 +1,14 @@
+docs/index.html
+  h_e8a5bb9272fa34 229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25bb59e5a254ccb05b3b215b5e03ff16f870770b",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
