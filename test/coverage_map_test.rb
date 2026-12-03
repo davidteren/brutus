@@ -3618,7 +3618,7 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  def test_full_reload_drops_lines_a_stale_owner_ran
+  def test_full_reload_drops_a_source_that_old_code_ran_in
     Dir.mktmpdir do |dir|
       source = File.join(dir, "note.rb")
       test = File.join(dir, "note_test.rb")
@@ -3642,14 +3642,16 @@ class CoverageMapTest < Minitest::Test
       }) do
         payload = map.send(:fork_capture, test, [source], nil)
       end
-      assert_equal [nil], payload["coverage"][source]
+      assert_equal({}, payload["coverage"])
       assert_includes payload["stale_sources"], source
     end
   ensure
     Object.send(:remove_const, :FullReloadStaleNote) if defined?(FullReloadStaleNote)
   end
 
-  def test_full_reload_keeps_a_live_method_when_old_code_also_ran
+  # A live method in the same file does not keep the file. One call to a
+  # pre-reload class drops the whole source.
+  def test_full_reload_drops_the_file_when_a_live_method_also_ran
     Dir.mktmpdir do |dir|
       source = File.join(dir, "note.rb")
       test = File.join(dir, "note_test.rb")
@@ -3674,7 +3676,7 @@ class CoverageMapTest < Minitest::Test
       }) do
         payload = map.send(:fork_capture, test, [source], nil)
       end
-      assert_equal [0, nil, 3], payload["coverage"][source]
+      assert_equal({}, payload["coverage"])
       assert_includes payload["stale_sources"], source
     end
   ensure

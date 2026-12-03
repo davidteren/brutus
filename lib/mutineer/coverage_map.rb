@@ -138,8 +138,7 @@ module Mutineer
     attr_reader :clean_check_seconds
 
     # Tests that called a method of a class from before a full reload, and the
-    # sources they reached that way. Those tests get no credit for the lines
-    # that class ran. A method of the class the reload built still counts.
+    # sources they reached that way. Those tests get no credit for those sources.
     #
     # @return [Hash{String => Array<String>}] project-relative test path to source paths.
     attr_reader :stale_reach
@@ -214,8 +213,8 @@ module Mutineer
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
                    extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false,
                    strategy: nil)
-      # True for a full_reload capture: only a class the reload built counts.
-      # Lines a pre-reload class ran are dropped. A live method in that file stays.
+      # True for a full_reload capture: only a class the reload built counts,
+      # and a test that called a class from before the reload loses that file.
       @full_reload = strategy == "full_reload"
       @stale_reach = {}
       # True when the parent loaded every source's class before the capture

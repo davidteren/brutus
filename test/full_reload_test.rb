@@ -237,6 +237,46 @@ class FullReloadTest < Minitest::Test
     assert_equal ["kept.rb"], seen
   end
 
+  def test_a_clean_reload_raises_when_an_autoload_only_source_fails_to_load
+    error = assert_raises(LoadError) do
+      in_fork do
+        Dir.mktmpdir do |dir|
+          kept = File.join(dir, "kept.rb")
+          File.write(kept, "KEPT = 1\n")
+          with_rails(load_file: ->(_path) { raise LoadError, "cannot load kept" },
+                     cpath: ->(_path) { "Kept" }) do
+            Mutineer::FullReload.reload!(autoload_sources: [kept])
+          end
+        end
+      end
+    end
+
+    assert_equal "cannot load kept", error.message
+  end
+
+  def test_a_clean_reload_skips_a_source_whose_autoload_probe_raises
+    seen = in_fork do
+      Dir.mktmpdir do |dir|
+        kept = File.join(dir, "kept.rb")
+        broken = File.join(dir, "broken.rb")
+        File.write(kept, "KEPT = 1\n")
+        File.write(broken, "BROKEN = 1\n")
+        loaded = []
+        with_rails(load_file: ->(path) { loaded << File.basename(path) },
+                   cpath: lambda { |path|
+                     raise "no" if File.basename(path) == "broken.rb"
+
+                     "Kept"
+                   }) do
+          Mutineer::FullReload.reload!(autoload_sources: [broken, kept])
+        end
+        loaded
+      end
+    end
+
+    assert_equal ["kept.rb"], seen
+  end
+
   def test_unmanaged_lists_a_file_the_main_loader_does_not_manage
     listed = in_fork do
       Dir.mktmpdir do |dir|

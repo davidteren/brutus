@@ -74,10 +74,9 @@ All notable changes to this project are documented here. The format is based on
   #479 then get the verdict of a fresh process. The sixth, a value a
   validator reads while the class loads, stays `ran_at_load`. A source the
   reloading autoloader does not manage is `unplaceable`. A test that calls
-  a named class kept from boot gets no credit for the lines that class ran.
-  A method of the class the reload built still counts. A class with no name
-  counts as live, so a test that reaches a source only through one can still
-  get credit. The run says so.
+  a named class kept from boot gets no credit for that file. A class with no
+  name counts as live, so a test that reaches a source only through one can
+  still get credit. The run says so.
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
   verdict. A def behind a guard the reload does not re-run stays
@@ -112,7 +111,7 @@ All notable changes to this project are documented here. The format is based on
 
 - **`summary.backend` and `summary.strategy` in the JSON report (#245).**
   They name the path that made the verdicts: `daemon`, `in_process` or
-  `test_command`, and `reload` or `redefine`. The human and HTML reports
+  `test_command`, and `reload`, `redefine` or `full_reload`. The human and HTML reports
   print one `Backend:` row. A `--baseline` run whose baseline was recorded
   with the other strategy says so on stderr; its exit code does not change.
   Schema `2.0`.

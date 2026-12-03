@@ -114,6 +114,7 @@ module Mutineer
       # @return [void]
       # @raise [SyntaxError] when the mutant does not compile.
       # @raise [RuntimeError] when the reload never loaded the mutant.
+      # @raise [StandardError] when a clean reload cannot load an autoload-only source.
       def reload!(source_file = nil, mutant_path = nil, autoload_sources: nil)
         self.hits = 0
         self.target = if source_file
@@ -174,11 +175,13 @@ module Mutineer
 
       # Load run sources the eager load skipped and the main autoloader can
       # name. A file already loaded, or one the autoloader does not expect,
-      # stays as it is. A load error is left for the test: this path has no
-      # mutant to report.
+      # stays as it is. A path or autoload probe that raises is skipped. A
+      # load error propagates, so the clean capture fails instead of scoring
+      # a source that did not load.
       #
       # @param sources [Array<String>, nil] absolute source paths.
       # @return [void]
+      # @raise [StandardError] when such a source fails to load.
       def load_autoload_only!(sources)
         return if sources.nil? || sources.empty?
 
@@ -186,13 +189,14 @@ module Mutineer
         return unless loader.respond_to?(:load_file) && loader.respond_to?(:cpath_expected_at)
 
         Array(sources).each do |path|
-          real = File.realpath(path)
-          next if loaded_feature?(real)
-          next unless loader.cpath_expected_at(real)
-
+          begin
+            real = File.realpath(path)
+            next if loaded_feature?(real)
+            next unless loader.cpath_expected_at(real)
+          rescue StandardError
+            next
+          end
           loader.load_file(real)
-        rescue StandardError
-          nil
         end
       end
 

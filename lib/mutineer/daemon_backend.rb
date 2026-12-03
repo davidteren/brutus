@@ -457,15 +457,14 @@ module Mutineer
       sources = reach.values.flatten.uniq
       test_noun = tests.size == 1 ? "test file" : "test files"
       source_noun = sources.size == 1 ? "source" : "sources"
-      lines = sources.size == 1 ? "the lines that class ran" : "the lines those classes ran"
+      credit = sources.size == 1 ? "that source" : "those sources"
       whose = sources.size == 1 ? "its" : "their"
       shown = sources.first(3).map { |path| escape_warn(path) }
       text = shown.join(", ")
       text = "#{text} and #{sources.size - shown.size} more" if sources.size > shown.size
       warn "[mutineer] full_reload: #{tests.size} #{test_noun} ran code of #{sources.size} #{source_noun} " \
            "through a class from before the reload (a reference that the app keeps from boot). " \
-           "Those tests get no credit for #{lines}, so #{whose} mutants can score no_coverage. " \
-           "A method of the class the reload built still counts. " \
+           "Those tests get no credit for #{credit}, so #{whose} mutants can score no_coverage. " \
            "Set the reference in config.to_prepare. Sources: #{text}"
       return unless verbose
 

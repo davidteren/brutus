@@ -3804,6 +3804,9 @@ class CliTest < Minitest::Test
                           "--strategy redefine stay in-process: redefine by default, one worker"
     assert_includes flat, "--test-command, --fail-fast, or an in-process --rails run forces 1"
     assert_includes flat, "Minitest --rails turns it on."
+    assert_includes flat, "full_reload (an app on MRI Ruby 3.2 or later, with Rails, Minitest, " \
+                          "and the daemon: reloads the app for each mutant)"
+    assert_includes flat, "default: reload, except redefine on an in-process --rails run"
     refute_match(/2\.0 will/i, flat)
   end
 
