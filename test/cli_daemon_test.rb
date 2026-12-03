@@ -224,8 +224,10 @@ class CliDaemonTest < Minitest::Test
   # path so the check matches a real run (phase-3 cubic). Fake paths still fail
   # later; the full_reload usage error must not fire.
   def test_a_rails_dry_run_with_full_reload_keeps_the_default_daemon
-    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--rails", "--strategy", "full_reload",
-                       "--dry-run")
+    _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--rails", "--strategy", "full_reload",
+                              "--dry-run")
+    assert_equal 2, status.exitstatus, err
+    assert_includes err, "mutineer: no such file: x.rb, t.rb"
     refute_includes err, "--strategy full_reload needs --daemon"
   end
 

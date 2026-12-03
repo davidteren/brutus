@@ -1123,7 +1123,7 @@ class ConfigTest < Minitest::Test
                  error.message
   end
 
-  # When the daemon is already off (RSpec / --matrix path), name the framework,
+  # When RSpec has already turned the daemon off, name the framework,
   # not a missing --daemon that cannot fix the run.
   def test_check_full_reload_rejects_rspec_before_naming_a_missing_daemon
     config = Mutineer::Config.new(strategy: "full_reload", daemon: false, framework: "rspec")

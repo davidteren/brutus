@@ -144,8 +144,10 @@ CI compares each mutant's verdict by id between `--jobs 8` and `--jobs 1` on SQL
 An in-process run cannot run in parallel: its workers would share a test database and overwrite fixtures.
 So `--no-daemon` (or `daemon: false`), RSpec, `--matrix` and `--coverage-from` runs are in-process and serial,
 and use `redefine` unless `--strategy` is written. A written `--strategy redefine` also keeps the run in-process
-when daemon was not also written. A written `--daemon` or `daemon: true` wins: the run stays on the daemon,
-`--strategy redefine` is forced to `reload`, and jobs is not cut to 1.
+when daemon was not also written. A written `--daemon` or `daemon: true` wins for a Minitest run: the run stays
+on the daemon, `--strategy redefine` is forced to `reload`, and the requested `jobs` value is preserved
+(subject to daemon worker constraints such as one-worker fallback or `--fail-fast`). `--matrix --daemon` exits 2.
+RSpec with a written `--daemon` exits 2; use `--rails` without `--daemon`.
 
 When the default daemon cannot set up worker databases, because Mutineer refuses the database on purpose (SQLite in
 memory, an adapter it cannot copy, MySQL older than 8.0, a PostgreSQL role without CREATEDB, a lost connection, or a

@@ -1898,16 +1898,6 @@ module Mutineer
       %("#{name.gsub('"', '""')}")
     end
 
-    # Quote a MySQL identifier for a printed grant hint (backtick-escape).
-    #
-    # @param name [String]
-    # @return [String]
-    def self.quote_mysql_ident(name)
-      raise ArgumentError, "MySQL identifier is empty" if name.nil? || name.empty?
-
-      "`#{name.gsub('`', '``')}`"
-    end
-
     # Failure text for a copy that did not happen. Names the database and the
     # server's cause. A busy template also says to close other sessions. A
     # role that may not create databases also gets the grant that gives each
