@@ -1,0 +1,32 @@
+README.md
+  h_e8a5bb9272fa34 240
+STABILITY.md
+  h_e8a5bb9272fa34 6-7,18,27-32,39-43,162-163,165-166,171-176
+docs/cli.md
+  h_e8a5bb9272fa34 85
+docs/json-schema.md
+  h_e8a5bb9272fa34 32-37,42,49,106
+docs/results.md
+  h_e8a5bb9272fa34 107,110,146,157
+lib/mutineer/baseline.rb
+  h_e8a5bb9272fa34 72-74,95-102
+lib/mutineer/migrate.rb
+  h_e8a5bb9272fa34 9-19,40-41
+lib/mutineer/mutant_id.rb
+  h_e8a5bb9272fa34 57-60,64-65,71,73-76,78,81-82,101
+test/baseline_test.rb
+  h_e8a5bb9272fa34 38-40,395-408
+test/mutant_id_occurrence_test.rb
+  h_e8a5bb9272fa34 56-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "82fb57f80d92c99dda826e584f1cc86a63d3a4e0",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
