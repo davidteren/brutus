@@ -1,0 +1,14 @@
+CHANGELOG.md
+  h_e8a5bb9272fa34 185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17e192a0537c9e86432099098bb3577a8051d1c4",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
