@@ -276,7 +276,7 @@ List with `mutineer --list-operators`. Enable specific operators with `--operato
 |---|---|
 | Tier 1 (default) | `arithmetic`, `comparison`, `boolean_connector`, `boolean_literal`, `statement_removal` |
 | Tier 2 (opt-in) | `return_nil`, `literal_mutation`, `condition_negation`, `string_literal`, `regex`, `collection_method`, `safe_navigation`, `range`, `negation_removal`, `chain_link`, `call_to_receiver`, `operand_removal`, `array_literal`, `condition_true`, `condition_false`, `operator_assignment`, `rescue_body` |
-| Tier 3 (opt-in, `--test-command` or `--daemon --strategy full_reload`) | `macro_removal`, `macro_option_removal` (see "Class-body macros" below) |
+| Tier 3 (opt-in, `--test-command`, or `--daemon --strategy full_reload` on Minitest) | `macro_removal`, `macro_option_removal` (see "Class-body macros" below) |
 
 The default operators give no mutant to some methods, such as a method whose body is one `if` with a `rescue`.
 The report counts these methods on its `No mutants:` line. `--dry-run --verbose` and the JSON report list them.
@@ -306,7 +306,6 @@ it gives `nil` for the final expression of the body (or of the `else` clause whe
    ```yaml
    # .mutineer.yml
    rails: true
-   daemon: true
    operators:
      - arithmetic
      - comparison
@@ -317,15 +316,15 @@ it gives `nil` for the final expression of the body (or of the `else` clause whe
      - macro_option_removal
    ```
 
-   `--test-command` is the other way. It exits 2 when `.mutineer.yml` sets `rails: true` or `boot:`, and no flag turns `rails` off for one run (#660). Take those lines out for this run.
+   `--test-command` is the other way. It exits 2 when `.mutineer.yml` sets `rails: true` or `boot:`, and no flag turns `rails` off for one run (#660). Take those lines out for this run. The sample file has no `daemon:` key. `--test-command` and `daemon: true` cannot be combined, and the daemon command passes `--daemon` itself.
 
    ```sh
    SEED=1 mutineer run app/models --test test/models \
      --test-command "bin/rails test %{files}" \
      --operators arithmetic,comparison,boolean_connector,boolean_literal,statement_removal,macro_removal,macro_option_removal
    ```
-3. **Which backend.** `--daemon --strategy full_reload` and `--test-command` run macro mutants in 2.0. Each mutant needs a class body that Ruby runs from the start. The daemon reloads the app for each mutant. The external command must boot Rails itself (for example `bin/rails test %{files}`). An in-process run, `--strategy reload`, `--strategy redefine`, and RSpec on the daemon exit 2 and say what to use. A `.mutineer.yml` with `strategy: redefine` also exits 2 on `--test-command`, so take that line out for this run (#660). More backends can accept them in a minor release.
-4. **Which tests judge a macro mutant.** Only the test files of the run. On the daemon, a macro mutant runs every one of those files, because no line coverage can choose tests for a class body. Without `--test`, the files are the tests paired with the sources, so a test in another file that checks the macro does not run. On one real app that gave 2 false survivors in 38 macro mutants. Pass a wide `--test` that covers every test directory and root-level test file your app uses, such as `--test test/models --test test/controllers`. Mutineer prints one line that says so when a run has macro mutants. A test that holds the class from before the reload can miss the mutant ([#683](https://github.com/davidteren/mutineer/issues/683), the macro form of [#668](https://github.com/davidteren/mutineer/issues/668)). A cheaper selection that still matches a fresh process is [#684](https://github.com/davidteren/mutineer/issues/684).
+3. **Which backend.** `--daemon --strategy full_reload` (Minitest) and `--test-command` run macro mutants in 2.0. Each mutant needs a class body that Ruby runs from the start. The daemon reloads the app for each mutant. The external command must boot Rails itself (for example `bin/rails test %{files}`). An in-process run, `--strategy reload`, `--strategy redefine`, and RSpec on the daemon exit 2 and say what to use. `strategy` is not a `.mutineer.yml` key. `--strategy redefine` with `--test-command` exits 2, because that command supports only `--strategy reload`. More backends can accept them in a minor release.
+4. **Which tests judge a macro mutant.** Only the test files of the run. On the daemon, a macro mutant runs those files except a file whose capture failed and a file that reached the source through a class from before the reload, because no line coverage can choose tests for a class body. Without `--test`, the files are the tests paired with the sources, so a test in another file that checks the macro does not run. On one real app that gave 2 false survivors in 38 macro mutants. Pass a wide `--test` that covers every test directory and root-level test file your app uses, such as `--test test/models --test test/controllers`. Mutineer prints one line that says so when a run has macro mutants. A test that holds the class from before the reload, and that calls no method the source defines, is not in that dropped set and can miss the mutant ([#683](https://github.com/davidteren/mutineer/issues/683), the macro form of [#668](https://github.com/davidteren/mutineer/issues/668)). A cheaper selection that still matches a fresh process is [#684](https://github.com/davidteren/mutineer/issues/684).
 5. **The cost.** The models of one real Rails app gave 589 macro mutants, next to 731 mutants of the default operators. A survivor takes about as long as the whole test set. On that app, a survivor with 108 test files took 55 s on the daemon. `--test-command` runs one mutant at a time. With the 7 paired test files, each mutant took about 5 s. With the wide set `--test test/models` (108 files, 685 tests), the same app took about 30 s for each mutant on average and 59 s at most, measured with a fresh load of the app for each mutant. A run with only the two macro operators lists each method under "No mutants". That is true and expected. Those operators do not change a method.
 6. **Not mutated.** The body of a scope's lambda or a callback's block (#656). A macro that is not on the list, such as `delegate`, `enum` or `normalizes` (#657). A listed macro inside `with_options`, a condition or `class << self` (#658). So an empty result can mean "not found", not "tested".
 7. **`--only` needs quotes.** A macro name has parentheses, so quote it for the shell: `--only 'Card.has_many(:entropies)'`. To hide an equivalent macro mutant, see [Suppressing equivalent mutants](https://github.com/davidteren/mutineer/blob/main/docs/equivalent-skips.md).

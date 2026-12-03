@@ -191,12 +191,13 @@ module Mutineer
     #   after the one-worker fallback ({use_base_database}), else nil.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
-    # @param macros [Boolean] the run has a macro job, so an empty map says so (#397).
+    # @param macros [Boolean] the run has a macro job. The coverage daemon then
+    #   checks every test file, and an empty map says so (#397).
     def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false, macros: false)
       client = nil
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
-        client = DaemonClient.new(boot: boot_config(config, abs_tests, coverage: true),
+        client = DaemonClient.new(boot: boot_config(config, abs_tests, coverage: true, macros: macros),
                                   app_root: config.project_root).start
       rescue DaemonBootTimeout
         raise
@@ -383,7 +384,8 @@ module Mutineer
         if full
           warn(if macros
                   "[mutineer] full_reload: no test ran a line of the sources after the reload, so every method " \
-                    "mutant that did not run at load scores no_coverage. Macro mutants still run every test file."
+                    "mutant that did not run at load scores no_coverage. Macro mutants still run the test files " \
+                    "of the run, except a failed capture and a test that reached the source before the reload."
                 else
                   "[mutineer] full_reload: no test ran a line of the sources after the reload, so every mutant " \
                     "that did not run at load scores no_coverage. Read the line above about classes from before the " \
@@ -821,8 +823,11 @@ module Mutineer
     # @param parallel [Boolean] whether this daemon is one of several workers.
     #   Only then does it check, after each mutant, `shared_databases` and
     #   every other database its tests used (#337).
+    # @param macros [Boolean] this run has a macro job. Each clean check then
+    #   covers every test file (#397). A macro operator in the config is not
+    #   enough: `--only` can select a method and leave no macro job.
     # @return [Hash] the boot config shipped to the daemon.
-    def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false)
+    def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false, macros: false)
       extra_dirs = JobPlan.extra_load_dirs(config)
       {
         project_root: config.project_root,
@@ -865,8 +870,9 @@ module Mutineer
         verbose: config.verbose,
         sources: config.sources.map { |s| File.expand_path(s, config.project_root) },
         tests: abs_tests,
-        # A macro mutant runs every test file, so each clean check does too (#397).
-        check_every_test: (config.operators || MutatorRegistry::DEFAULT_NAMES).any? { |name| MutatorRegistry.macro?(name) }
+        # A macro job runs the test files of the run, so each clean check does
+        # too (#397). The caller passes `macros` from the jobs this run kept.
+        check_every_test: macros
       }
     end
 

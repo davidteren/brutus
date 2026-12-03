@@ -27,6 +27,8 @@ class RailsMacroFullReloadTest < Minitest::Test
 
     assert_equal status_by_id(strong), status_by_id(daemon_strong), report(daemon_strong)
     assert_equal status_by_id(weak), status_by_id(daemon_weak), report(daemon_weak)
+    refute_empty daemon_strong.results, report(daemon_strong)
+    refute_empty daemon_weak.results, report(daemon_weak)
     assert daemon_strong.results.all?(&:killed?), report(daemon_strong)
     assert daemon_weak.results.all?(&:survived?), report(daemon_weak)
   end
@@ -40,8 +42,10 @@ class RailsMacroFullReloadTest < Minitest::Test
     end
     option = weak.results.find { |result| token(result) == "dependent: :destroy" }
     refute_nil option, report(weak)
+    refute_empty weak.results, report(weak)
     assert_predicate option, :survived?
     match = combined.results.find { |result| result.id == option.id }
+    refute_nil match, report(combined)
     assert_predicate match, :killed?
     refute_includes err, "every mutant that did not run at load scores no_coverage"
 
@@ -119,12 +123,9 @@ class RailsMacroFullReloadTest < Minitest::Test
   end
 
   def lines_ran_by(map, file)
-    rel = Mutineer::ProjectPath.relative(file, APP)
     found = []
-    map.instance_variable_get(:@map).each do |key, tests|
-      next unless map.send(:key_source, key) == rel
-
-      Array(tests).each { |test| found << test unless found.include?(test) }
+    File.foreach(file).with_index(1) do |_line, number|
+      map.tests_for(file, number).each { |test| found << test unless found.include?(test) }
     end
     found
   end

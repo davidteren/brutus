@@ -348,7 +348,7 @@ On Postgres or MySQL, an extra database keeps the run on one worker.
 ### Class-body macros
 
 The operators `macro_removal` and `macro_option_removal` change a class-body macro, such as a `has_many`, a `validates`, a `scope` or a callback ([#397](https://github.com/davidteren/mutineer/issues/397)).
-They are off by default. In 2.0 they run with `--daemon --strategy full_reload`, and with `--test-command`. Each mutant needs a class body that Ruby runs from the start.
+They are off by default. In 2.0 they run with `--test-command`, and with `--daemon --strategy full_reload` on Minitest. Each mutant needs a class body that Ruby runs from the start.
 On any other backend Mutineer exits 2 and names both commands.
 
 On a Rails app, use the daemon. `strategy` has no key in `.mutineer.yml`, so the command needs `--strategy full_reload`. A run from the file below without that flag exits 2.
@@ -362,7 +362,6 @@ SEED=1 mutineer run app/models --test test/models \
 ```yaml
 # .mutineer.yml
 rails: true
-daemon: true
 operators:
   - arithmetic
   - comparison
@@ -373,12 +372,12 @@ operators:
   - macro_option_removal
 ```
 
-Pass a wide `--test`, such as `--test test/models`. Only the test files of the run judge a macro mutant, so a test in another file that checks the macro cannot kill it.
-A macro mutant runs every test file of that set, because no line coverage can choose tests for a class body. A survivor takes about as long as the whole test set. On one Rails app, a survivor with 108 test files took 55 s.
-A test that holds the class from before the reload can miss the mutant ([#683](https://github.com/davidteren/mutineer/issues/683), the macro form of [#668](https://github.com/davidteren/mutineer/issues/668)). A cheaper selection that still matches a fresh process is [#684](https://github.com/davidteren/mutineer/issues/684).
+Pass a wide `--test` that includes every test directory and root-level test file the app uses, such as `--test test/models --test test/controllers`. Only the test files of the run judge a macro mutant, so a test in another file that checks the macro cannot kill it.
+A macro mutant runs those files except a failed capture and a test that reached the source through a class from before the reload, because no line coverage can choose tests for a class body. A survivor takes about as long as the whole test set. On one Rails app, a survivor with 108 test files took 55 s.
+A test that holds the class from before the reload, and that calls no method the source defines, is not in that dropped set and can miss the mutant ([#683](https://github.com/davidteren/mutineer/issues/683), the macro form of [#668](https://github.com/davidteren/mutineer/issues/668)). A cheaper selection that still matches a fresh process is [#684](https://github.com/davidteren/mutineer/issues/684).
 
 `--test-command` is the other way. It exits 2 when `.mutineer.yml` sets `rails: true` or `boot:`, and no flag turns `rails` off for one run ([#660](https://github.com/davidteren/mutineer/issues/660)).
-Mutineer reads one `.mutineer.yml`, so take those lines out of it for this run, for example on a branch or with a copy you restore after.
+Mutineer reads one `.mutineer.yml`, so take those lines out of it for this run, for example on a branch or with a copy you restore after. The sample file has no `daemon:` key. `--test-command` and `daemon: true` cannot be combined, and the daemon command passes `--daemon` itself.
 
 ```sh
 SEED=1 mutineer run app/models --test test/models \

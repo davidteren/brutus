@@ -231,8 +231,8 @@ module Mutineer
       # True for a full_reload capture: only a class the reload built counts,
       # and a test that called a class from before the reload loses that file.
       @full_reload = strategy == "full_reload"
-      # A macro mutant runs every test file of the run, so each clean check
-      # covers every one of them (#397).
+      # A macro job runs the test files of the run, except a failed capture and
+      # a stale-reach file, so each clean check covers every test file (#397).
       @check_every_test = check_every_test == true
       @stale_reach = {}
       # True when the parent loaded every source's class before the capture

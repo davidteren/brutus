@@ -2135,13 +2135,27 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
-  def test_boot_config_asks_for_every_test_only_with_a_macro_operator
+  def test_boot_config_asks_for_every_test_only_when_the_caller_says_the_run_has_a_macro_job
     config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
     refute Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
-    config.operators = %w[arithmetic]
-    refute Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
     config.operators = %w[arithmetic macro_removal]
-    assert Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
+    refute Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
+    assert Mutineer::DaemonBackend.boot_config(config, [], macros: true)[:check_every_test]
+  end
+
+  # `--only` on a method leaves the macro operators in the config and no macro
+  # job. The clean check must not cover every test file for that run (#397).
+  def test_a_method_only_does_not_check_every_test_when_macro_operators_are_configured
+    with_macro_app do |root, _subject, config, _source|
+      path = File.join(root, "app/models/card.rb")
+      File.write(path, "class Card\n  validates :name, presence: true\n  def total(a, b)\n    a + b\n  end\nend\n")
+      config.operators = %w[arithmetic macro_removal]
+      ops = Mutineer::MutatorRegistry.resolve(config.operators)
+      assert_equal true, coverage_boot_flag(config, ops)
+
+      config.only = "Card#total"
+      assert_equal false, coverage_boot_flag(config, ops)
+    end
   end
 
   def test_the_empty_map_line_of_a_macro_run_does_not_say_every_mutant
@@ -2155,7 +2169,8 @@ class DaemonBackendContractTest < Minitest::Test
         Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {}, macros: true)
       end
       assert_includes err, "every method mutant that did not run at load scores no_coverage"
-      assert_includes err, "Macro mutants still run every test file."
+      assert_includes err, "Macro mutants still run the test files of the run, except a failed capture " \
+                           "and a test that reached the source before the reload."
       refute_includes err, "every mutant that did not run at load"
     end
   end
@@ -2164,14 +2179,15 @@ class DaemonBackendContractTest < Minitest::Test
     jobs = Array.new(37) { macro_job("macro_removal") } + [macro_job("macro_option_removal")]
     files = Array.new(108) { |i| "test/models/m#{i}_test.rb" }
     line = Mutineer::JobPlan.macro_notice(jobs, files, project_root: Dir.pwd, cost: true)
-    assert_includes line, "38 macro mutants (macro_removal, macro_option_removal): each runs every test file of the run, 108 here"
+    kept = "except a failed capture and a test that reached the source before the reload"
+    assert_includes line, "38 macro mutants (macro_removal, macro_option_removal): each runs the 108 test files of the run, #{kept}"
     one = Mutineer::JobPlan.macro_notice([macro_job("macro_removal")], files, project_root: Dir.pwd, cost: true)
-    assert_includes one, "1 macro mutant (macro_removal): it runs every test file of the run, 108 here"
+    assert_includes one, "1 macro mutant (macro_removal): it runs the 108 test files of the run, #{kept}"
     single = Mutineer::JobPlan.macro_notice(jobs, ["test/models/m0_test.rb"], project_root: Dir.pwd, cost: true)
-    assert_includes single, "each runs the one test file of the run, because"
+    assert_includes single, "each runs the one test file of the run, unless its capture failed"
     refute_includes single, "1 here"
     dry = Mutineer::JobPlan.macro_notice(jobs, [], project_root: Dir.pwd, cost: true)
-    assert_includes dry, "each runs every test file of the run, because"
+    assert_includes dry, "each runs the test files of the run, #{kept}"
     refute_includes dry, "0"
 
     with_macro_app do |root, _subject, config, _source|
@@ -2209,6 +2225,20 @@ class DaemonBackendContractTest < Minitest::Test
       assert_equal [nil, nil], [sent.first["reach_path"], sent.first["hook_def"]]
       assert_equal Mutineer::DaemonBackend::DEFAULT_TIMEOUT, seen
     end
+  end
+
+  def coverage_boot_flag(config, ops)
+    boots = []
+    stop = Class.new(StandardError)
+    capture_io do
+      Mutineer::DaemonClient.stub(:new, lambda { |boot:, **|
+        boots << boot
+        raise stop
+      }) do
+        assert_raises(stop) { Mutineer::DaemonBackend.execute(config, ops) }
+      end
+    end
+    boots.fetch(0)[:check_every_test]
   end
 
   def with_macro_app

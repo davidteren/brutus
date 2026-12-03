@@ -30,8 +30,9 @@ module Mutineer
     #
     # A --test-command run (`cost` false) keeps a --test directory as typed, so
     # the count expands each directory to its test files. The daemon (`cost`
-    # true) says each mutant runs every one of those files, and what that
-    # costs. A dry run with no --test leaves the file count out.
+    # true) says each mutant runs those files except a failed capture and a
+    # test that reached the source before the reload, and what that costs.
+    # A dry run with no --test leaves the file count out.
     #
     # @param macro_jobs [Array<Array>] the run's jobs whose operator is a macro operator.
     # @param test_paths [Array<String>] the --test paths of the run: files or directories.
@@ -65,11 +66,11 @@ module Mutineer
       verb = job_count == 1 ? "it runs" : "each runs"
       scope =
         if file_count.zero?
-          "every test file of the run"
+          "the test files of the run, except a failed capture and a test that reached the source before the reload"
         elsif file_count == 1
-          "the one test file of the run"
+          "the one test file of the run, unless its capture failed or it reached the source before the reload"
         else
-          "every test file of the run, #{file_count} here"
+          "the #{file_count} test files of the run, except a failed capture and a test that reached the source before the reload"
         end
       "[mutineer] #{mutants} (#{names.join(', ')}): #{verb} #{scope}, because no line coverage can choose " \
         "tests for a class body. A survivor takes about as long as the whole test set. " \

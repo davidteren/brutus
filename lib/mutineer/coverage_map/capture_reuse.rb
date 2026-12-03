@@ -84,15 +84,18 @@ module Mutineer
         self
       end
 
-      # The tests the clean check runs: the tests that cover a line of this run's
-      # sources (#398). With `check_every_test`, every test file of the run,
-      # because a macro mutant runs each of them (#397). A mutant runs only tests from the map
+      # The tests the clean check runs. For a mutant that is not a macro, those
+      # are the tests that cover a line of this run's sources (#398). That map
+      # rule does not choose a macro mutant's tests. With `check_every_test`,
+      # a macro run checks every test file, because a macro mutant runs each
+      # of them except a failed capture and a stale-reach file (#397). A
+      # non-macro mutant runs only tests from the map
       # ({JobPlan.coverage_selection}), so a test outside this set never runs
-      # with a mutant and cannot change a verdict. Mutants exist only in the
+      # with that mutant and cannot change its verdict. Mutants exist only in the
       # sources, so only source keys count: standalone capture also maps the
       # other project files a test ran, its own file too. A map with no source
       # key keeps every test, because the daemon then runs every test for each
-      # mutant. A new way to choose a mutant's tests must add those tests here,
+      # non-macro mutant. A new way to choose a mutant's tests must add those tests here,
       # or a red test could reach a mutant run.
       #
       # @api private
