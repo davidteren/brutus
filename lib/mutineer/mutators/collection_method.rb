@@ -115,16 +115,13 @@ module Mutineer
         replacement = REPLACEMENTS[node.name]
         loc = node.message_loc
         if replacement && loc
-          if equivalent_swap?(node)
-            decline
-          else
-            @mutations << Mutation.new(
-              start_offset: loc.start_offset,
-              end_offset: loc.end_offset,
-              replacement: replacement,
-              operator: :collection_method
-            )
-          end
+          mutation = Mutation.new(
+            start_offset: loc.start_offset,
+            end_offset: loc.end_offset,
+            replacement: replacement,
+            operator: :collection_method
+          )
+          equivalent_swap?(node) ? decline(mutation) : @mutations << mutation
         end
         super
       end

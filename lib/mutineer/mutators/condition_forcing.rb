@@ -62,15 +62,15 @@ module Mutineer
       def force(node)
         predicate = node.predicate
         return if LITERALS.include?(unwrap(predicate).class)
-        return decline if heredoc?(predicate)
 
         loc = predicate.location
-        @mutations << Mutation.new(
+        mutation = Mutation.new(
           start_offset: loc.start_offset,
           end_offset: loc.end_offset,
           replacement: replacement(predicate),
           operator: self.class::OPERATOR
         )
+        heredoc?(predicate) ? decline(mutation) : @mutations << mutation
       end
 
       # Returns the forced value for the condition, always in parentheses, so it

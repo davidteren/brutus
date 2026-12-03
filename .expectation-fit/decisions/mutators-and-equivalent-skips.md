@@ -1,5 +1,6 @@
 # Mutators and equivalent skips
 
+- **A Decline Keeps Its Number.** A new skip of something the operator mutated before is a decline: build the mutation and pass it to `decline`. Never turn it into a plain `return`, which moves later ids (#508).
 - **Condition Operator Applicability.** For methods with an `if`, `unless`, ternary, or modifier condition, recommend `condition_true` and `condition_false` to force branches; do not recommend them for empty methods or `case` bodies. Not when: Do not recommend these operators for an empty method or a `case`; they also do not mutate a one-statement `rescue` body. (cubic `86058bb7`)
 - **Decline Discarded Inert Rescue Values.** When `rescue_body` encounters a discarded rescue-body or rescue-modifier value containing only literals, `self`, and local or instance-variable reads, decline the mutation and count it in `summary.declined_by_operator`. (cubic `1fdd8270`, updated 2026-11-16)
 - **Skip Nil Rescue Expressions.** In `rescue_body`, skip emitting mutants for rescue-clause bodies and modifier values that are `nil`, `(nil)`, or `()`, because replacing them with `nil` changes nothing. (cubic `49d573d4`)

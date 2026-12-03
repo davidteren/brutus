@@ -125,15 +125,15 @@ module Mutineer
         name = node.name.to_s
         return unless name.match?(WORD_NAME)
         return if name.end_with?("=")
-        return decline if SKIPPED.include?(node.name)
 
         receiver = node.receiver.location
-        @mutations << Mutation.new(
+        mutation = Mutation.new(
           start_offset: node.location.start_offset,
           end_offset: node.location.end_offset,
           replacement: @source.byteslice(receiver.start_offset, receiver.end_offset - receiver.start_offset),
           operator: :call_to_receiver
         )
+        SKIPPED.include?(node.name) ? decline(mutation) : @mutations << mutation
       end
 
       # Returns whether a node is a call through `.`, `&.` or `::`.

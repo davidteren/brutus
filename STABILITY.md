@@ -3,7 +3,8 @@
 This file says what a Mutineer release promises not to break.
 Mutineer uses Semantic Versioning.
 A breaking change waits for the next major version.
-This file describes Mutineer 1.8.0.
+The contract table is the unreleased 2.0 contract.
+Published 1.8.0 reports `summary.id_format` `2`.
 The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer).
 
 ## What SemVer covers
@@ -14,7 +15,7 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 | CLI flags | the flags in `mutineer --help` | the flag and its meaning |
 | Exit codes | `0`, `1`, `2`, and `3` | which result uses which code |
 | JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`) | existing keys and their meaning |
-| Mutant ids | `summary.id_format` `2` | the same id for the same mutant |
+| Mutant ids | `summary.id_format` `3` (published 1.8.0 reports `2`) | the same id for the same mutant |
 | Config keys | the `.mutineer.yml` keys below | the key and what a value means |
 | Action inputs | the `action.yml` inputs below | the input and its meaning |
 
@@ -23,18 +24,23 @@ It does not remove one or change what an existing one means.
 A fix to how Mutineer names a method can change the ids of mutants in that
 method, and of a method with the same name in the same file.
 The CHANGELOG names each such fix.
-When an operator starts or stops declining a swap, the ids of later swaps of the same name in that method can change.
-A saved `ignore:` entry or baseline for an old id can then match a different mutant.
-Check saved ignores and baselines after an upgrade whose CHANGELOG names such a change.
-The CHANGELOG names each such change.
-Issue #508 tracks the fix, which is planned for 2.0.
+From 2.0, a declined swap keeps its number.
+When an operator starts or stops declining a swap, no other id changes (#508).
+When an operator starts to mutate a new kind of code, or changes the order of its visit,
+the ids of later mutants of the same operator and code in that method can change.
+That remaining limit is #676.
+The CHANGELOG of the release that moves those ids names them.
 The JSON rules are in [docs/json-schema.md](docs/json-schema.md).
 The JSON `schema_version` is not the gem version.
 Each number moves on its own.
 
 The unreleased report uses JSON schema `2.0` because `baseline.fixed_survivors`
-now excludes undecided survivors. Consumers must support the new schema major;
-saved full-run `1.x` reports with `summary.id_format` remain valid baseline inputs. Reports written with
+now excludes undecided survivors. Consumers must support the new schema major.
+A saved 1.x report is not a valid baseline.
+From 1.3.0 its ids are format 2.
+A report from before 1.3.0 uses the pre-path id and has no `summary.id_format`.
+Run `mutineer migrate` on the last 1.x release for that older id before 2.0.
+Reports written with
 `--since` remain invalid as baselines and exit 2. The `integration/v2.0`
 branch already holds some of the planned gem `2.0` changes below; no 1.x
 release has them. Published gem `1.7.0` reports schema `1.8`.
@@ -46,7 +52,7 @@ release has them. Published gem `1.7.0` reports schema `1.8`.
 |------|---------|
 | `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
 | `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
-| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one with no `summary.id_format`, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
+| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
 | `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
@@ -152,12 +158,23 @@ Issue #284 is the gate for the 2.0 release.
 - **Old ids stop matching.** 1.8.0 warns.
   An old `ignore:` entry that matches a mutant warns that it uses the old id format, which did not include the file path.
   An old baseline whose ids match this run warns that the baseline uses the old id format.
-  In 2.0 those old ids stop matching. Built on `integration/v2.0`.
-  No old id matches, bare or in an `ignore:` mapping. The run warns once for each old entry that equals the old id of a mutant in the run.
-  A baseline with no `summary.id_format` exits 2.
+  In 2.0 those old ids stop matching. Every 1.x id is an old id in 2.0 (see the next item). Built on `integration/v2.0`.
+  No old id matches, bare or in an `ignore:` mapping. The run prints one stderr line for every such entry that equals the old id of a mutant in the run.
+  A baseline with no `summary.id_format`, or whose `summary.id_format` is not 3, exits 2.
   `summary.legacy_id_matches` leaves the JSON report.
-  Run `mutineer migrate` to rewrite old `ignore:` entries.
+  Run `mutineer migrate` to rewrite format-2 `ignore:` entries.
+  For an id written before 1.3.0, run `mutineer migrate` on the last 1.x release first.
   Regenerate a baseline with `--format json`.
+- **Every mutant id changes (id format 3).** Documented only.
+  The CHANGELOG entries of #460, #506 and #550 name the id shift that this ends.
+  In 2.0 the id hash holds the format number, and a declined swap keeps its number (#508).
+  A 1.x `ignore:` entry matches nothing.
+  `mutineer run` prints one stderr line for every format-2 entry in the run.
+  `mutineer migrate` rewrites those entries.
+  For an id written before 1.3.0, run `mutineer migrate` on the last 1.x release first.
+  A 1.x report used as `--baseline` exits 2, including a report with no `summary.id_format`.
+  Generate a new baseline.
+  Built on `integration/v2.0`.
 - **JSON `schema_version` 2.0.** Documented only.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.

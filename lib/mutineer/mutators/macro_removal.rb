@@ -16,15 +16,15 @@ module Mutineer
       # @return [void]
       def visit_call_node(node)
         return unless node.equal?(@body)
-        return decline if needed_at_load?(node)
 
         loc = node.location
-        @mutations << Mutation.new(
+        mutation = Mutation.new(
           start_offset: loc.start_offset,
           end_offset: loc.end_offset,
           replacement: "nil",
           operator: :macro_removal
         )
+        needed_at_load?(node) ? decline(mutation) : @mutations << mutation
       end
 
       private

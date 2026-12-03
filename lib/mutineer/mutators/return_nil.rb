@@ -8,24 +8,6 @@ module Mutineer
     #
     # Replaces explicit return values and final expressions with nil.
     class ReturnNil < Base
-      # Collects return-nil mutations for a subject.
-      #
-      # @param subject [Mutineer::Subject] subject to inspect.
-      # @param source [String] full source text.
-      # @return [Array<Mutineer::Mutation>] collected mutations.
-      def mutations_for(subject, source)
-        @source = source
-        @mutations = []
-        @declined = 0
-        @body = subject.def_node.body
-        if @body
-          @body.accept(self)       # rule 1 (explicit return nodes in this body)
-          final_expression_nil(@body) # rule 2 (method's final expression)
-        end
-        drop_dangling_heredocs
-        @mutations
-      end
-
       # Visits return nodes.
       #
       # @param node [Prism::ReturnNode] node to inspect.
@@ -42,6 +24,17 @@ module Mutineer
       end
 
       private
+
+      # Visits the body for explicit returns (rule 1), then mutates the
+      # method's final expression (rule 2).
+      #
+      # @return [void]
+      def walk
+        return unless @body
+
+        @body.accept(self)
+        final_expression_nil(@body)
+      end
 
       # Mutates a method's final expression to nil when eligible.
       #

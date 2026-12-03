@@ -461,8 +461,8 @@ Those mutants have a place in the unrun share, except under `--fail-fast`, which
 
 A new status for a mutant that exists but could not run ships with a count in the report and a
 place in the unrun share (`AggregateResult#unrun_count`, the stderr warning above 10%). A new place
-where an operator declines a candidate calls `decline` (`Mutators::Base`), so it is counted in
-`summary.declined_by_operator`.
+where an operator declines a candidate calls `decline` (`Mutators::Base`) with the mutation it would emit. It is then counted in
+`summary.declined_by_operator`, and it keeps its occurrence number, so later ids do not move (#508).
 
 ## Multi-agent hand-off
 

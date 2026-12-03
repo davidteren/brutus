@@ -56,7 +56,7 @@ module Mutineer
                                                      survivors and for each copy
                                                      dropped as a repeat of one.
                                                      Does not edit files.
-        migrate [options] <source...>                Rewrite old ignore ids in
+        migrate [options] <source...>                Rewrite 1.x ignore ids in
                                                      .mutineer.yml. --dry-run lists
                                                      each change and every entry
                                                      that matches no mutant, writes
@@ -404,12 +404,12 @@ module Mutineer
       exit 0
     end
 
-    # Rewrites old-format ids in the loaded `.mutineer.yml` `ignore:` list.
-    # Prints each change. With `--dry-run`, writes nothing. Exits 1 when any
-    # id matched no mutant in these sources and operators, or when an id in a
-    # `{ id:, reason: }` entry now matches several mutants (split it by hand).
-    # Those ids stay in the file. Exits 0 when every id is current or was
-    # rewritten.
+    # Rewrites 1.x ids in the loaded `.mutineer.yml` `ignore:` list. Each
+    # 1.x id maps to one mutant. Prints each change. With `--dry-run`, writes
+    # nothing. Exits 1 when any id matched no mutant in these sources and
+    # operators, or when an id in a `{ id:, reason: }` entry now matches
+    # several mutants (split it by hand). Those ids stay in the file. Exits 0
+    # when every id is current or was rewritten.
     # An unsupported `ignore:` shape exits 2 and leaves the file unchanged.
     #
     # @param config [Mutineer::Config] run configuration, sources already set.
@@ -1536,9 +1536,9 @@ module Mutineer
       end
     end
 
-    # The old-format ids of the mutants in this run (the values of `id_map`
-    # and `dropped_id_map`). An `ignore:` entry equal to one of them is an old
-    # id that 2.0 no longer matches.
+    # The 1.x ids of the mutants in this run (the values of `id_map` and
+    # `dropped_id_map`). An `ignore:` entry equal to one of them is a 1.x id
+    # that 2.0 no longer matches.
     #
     # @param extras [Hash] the {JobPlan.collect_jobs} extras.
     # @return [Set<String>]
@@ -1575,25 +1575,33 @@ module Mutineer
       rows.each { |name, file| warn "[mutineer]   #{name.inspect[1...-1]} (#{file.inspect[1...-1]})" }
     end
 
-    # Warns once per `ignore:` entry that matched no mutant (#377). An entry
-    # that is the old-format id of a mutant in this run gets the `mutineer
-    # migrate` text: 2.0 does not match old ids. Any other text says the list
-    # covers only this run, so a run of some files does not claim an entry is
-    # stale in the rest of the project. The exit code does not change.
+    # Warns for `ignore:` entries that matched no mutant (#377). Every 1.x id
+    # is one warning for the whole run: 2.0 does not match them. Any other
+    # entry keeps its own line. That line says the list covers only this run,
+    # so a run of some files does not claim an entry is stale in the rest of
+    # the project. `summary.unmatched_ignores` is still one id per entry. The
+    # exit code does not change.
     #
     # @param ids [Array<String>] unmatched ids, in file order.
-    # @param old_ids [Set<String>] the old-format ids of this run's mutants ({old_ids}).
+    # @param old_ids [Set<String>] the 1.x ids of this run's mutants ({old_ids}).
     # @return [void]
     def self.warn_unmatched_ignores(ids, old_ids)
+      legacy = ids.select { |id| old_ids.include?(id) }
+      unless legacy.empty?
+        noun = if legacy.size == 1
+                 "1 ignore entry is a Mutineer 1.x id"
+               else
+                 "#{legacy.size} ignore entries are Mutineer 1.x ids"
+               end
+        warn "[mutineer] #{noun}: #{legacy.join(', ')}. Mutineer 2.0 does not match them, " \
+             "so the mutants they ignored now run. Run `mutineer migrate` with the sources and --operators " \
+             "of this run to rewrite them."
+      end
       ids.each do |id|
-        if old_ids.include?(id)
-          warn "[mutineer] ignore entry #{id} is an old-format id. Mutineer 2.0 does not match old ids, " \
-               "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
-               "of this run to rewrite it."
-        else
-          warn "[mutineer] ignore entry #{id} matched no mutant in this run's sources and operators. " \
-               "If those cover its code, the entry is stale: remove it."
-        end
+        next if old_ids.include?(id)
+
+        warn "[mutineer] ignore entry #{id} matched no mutant in this run's sources and operators. " \
+             "If those cover its code, the entry is stale: remove it."
       end
     end
 

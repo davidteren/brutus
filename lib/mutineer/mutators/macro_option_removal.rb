@@ -53,15 +53,14 @@ module Mutineer
 
         pairs = keywords.elements.select { |element| element.is_a?(Prism::AssocNode) }
         pairs.each do |pair|
-          next decline if raises_at_load?(node, pairs, pair)
-
           loc = pair.location
-          @mutations << Mutation.new(
+          mutation = Mutation.new(
             start_offset: loc.start_offset,
             end_offset: loc.end_offset,
             replacement: "**{}",
             operator: :macro_option_removal
           )
+          raises_at_load?(node, pairs, pair) ? decline(mutation) : @mutations << mutation
         end
       end
 

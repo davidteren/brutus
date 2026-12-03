@@ -6,13 +6,17 @@ require_relative "job_plan"
 require_relative "mutator_registry"
 
 module Mutineer
-  # Rewrites old-format mutant ids in a `.mutineer.yml` `ignore:` list to the
-  # current id format. The map is the inverse of the `id_map` and
-  # `dropped_id_map` from {JobPlan.collect_jobs}: each old id goes to every new
-  # id that still hashes to it, reported ids first, each group in collection
-  # order. A dropped repeat of an edit is not reported, but its id is still
-  # current (#275). The map covers only the configured operators and the
-  # sources on the command line. Ids are static hashes, so this runs no tests.
+  # Rewrites format-2 mutant ids (Mutineer 1.3.0 through 1.x) in a
+  # `.mutineer.yml` `ignore:` list to the current id format. An id written
+  # before 1.3.0 is absent from the map (#678). Each format-2 id maps to one
+  # mutant, the mutant that formula still names. After a 1.x release that
+  # changed a decline rule, that mutant can be a later swap of the same name
+  # (#680). The map is the inverse of the `id_map` and `dropped_id_map` from
+  # {JobPlan.collect_jobs}: each format-2 id goes to the new id that formula
+  # still names, reported ids first, each group in collection order. A dropped
+  # repeat of an edit is not reported, but its id is still current (#275). The
+  # map covers only the configured operators and the sources on the command
+  # line. Ids are static hashes, so this runs no tests.
   #
   # The file is edited as text. A YAML load and dump would drop comments and
   # reorder keys. Only a bare id inside `ignore:` is replaced. A flow list may
@@ -33,6 +37,9 @@ module Mutineer
     #
     # `split` holds old ids in a mapping entry that now match several new ids,
     # as {Replacement}s: one mapping holds one id, so the user splits it by hand.
+    # Each format-2 id maps to one mutant, so the command does not fill this
+    # list. An id from before 1.3.0 is absent from the map (#678).
+    # Removing the hand-split path is #679.
     Outcome = Data.define(:replacements, :unmapped, :split, :text)
 
     # Builds the id maps for `config`'s sources and operators.

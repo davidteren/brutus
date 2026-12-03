@@ -100,19 +100,19 @@ module Mutineer
         link = top.receiver
         while dotted?(link)
           @links[link] = true
-          SKIPPED.include?(link.name) ? decline : drop(link)
+          SKIPPED.include?(link.name) ? decline(removal(link)) : @mutations << removal(link)
           link = link.receiver
         end
       end
 
-      # Emits the removal of one link: from the end of its receiver to the end
+      # Builds the removal of one link: from the end of its receiver to the end
       # of its arguments and block, so a chain split across lines keeps the
       # layout of the lines that remain.
       #
       # @param link [Prism::CallNode] the dotted call to drop.
-      # @return [void]
-      def drop(link)
-        @mutations << Mutation.new(
+      # @return [Mutineer::Mutation] the removal, declined or kept by the caller.
+      def removal(link)
+        Mutation.new(
           start_offset: link.receiver.location.end_offset,
           end_offset: link.location.end_offset,
           replacement: "",

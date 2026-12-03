@@ -656,7 +656,7 @@ class JsonReporterTest < Minitest::Test
   # ids include the file path. 2.0 removes summary.legacy_id_matches.
   def test_summary_records_the_id_format_and_omits_legacy_matches
     doc = render([killed_mutant, survivor])
-    assert_equal 2, doc["summary"]["id_format"]
+    assert_equal 3, doc["summary"]["id_format"]
     refute doc["summary"].key?("legacy_id_matches")
     assert_equal [], doc["summary"]["unmatched_ignores"]
   end

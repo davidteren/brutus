@@ -23,7 +23,16 @@ class CliTest < Minitest::Test
   # old id matches nothing, and the warning names `mutineer migrate`).
   # The unmatched-entry warning starts the same way and is not one of these.
   def legacy_warnings(err)
-    err.lines.grep(/\A\[mutineer\] ignore entry .* is an old-format id/)
+    err.lines.grep(/\A\[mutineer\] \d+ ignore entr/)
+  end
+
+  # The one stderr line for every 1.x ignore id in a run (#508).
+  def old_id_line(ids)
+    list = Array(ids)
+    noun = list.size == 1 ? "1 ignore entry is a Mutineer 1.x id" : "#{list.size} ignore entries are Mutineer 1.x ids"
+    "[mutineer] #{noun}: #{list.join(', ')}. Mutineer 2.0 does not match them, " \
+      "so the mutants they ignored now run. Run `mutineer migrate` with the sources and --operators " \
+      "of this run to rewrite them.\n"
   end
 
   # The [mutineer] warning for an ignore entry that matched no mutant (#377).
@@ -77,7 +86,7 @@ class CliTest < Minitest::Test
     source = File.read(path)
     subject = Mutineer::Project.discover([path]).find { |s| Mutineer::Mutators::Arithmetic.new.mutations_for(s, source).any? }
     mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
-    [Mutineer::MutantId.legacy_for(subject, mutation, source),
+    [Mutineer::MutantId.legacy_for(subject, mutation, source, path: "calculator.rb"),
      Mutineer::MutantId.for(subject, mutation, source, path: "calculator.rb")]
   end
 
@@ -89,7 +98,7 @@ class CliTest < Minitest::Test
       mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
       next unless mutation
 
-      [Mutineer::MutantId.legacy_for(subject, mutation, source),
+      [Mutineer::MutantId.legacy_for(subject, mutation, source, path: "calculator.rb"),
        Mutineer::MutantId.for(subject, mutation, source, path: "calculator.rb")]
     end
   end
@@ -938,7 +947,7 @@ class CliTest < Minitest::Test
         Mutineer::MutatorRegistry.resolve(%w[string_literal])
       ).first.first.last
       assert_equal [string_id], listed.first["copies"]
-      assert_equal "fc98a5d59649", string_id
+      assert_equal "dbbe61663631", string_id
     end
   end
 
@@ -1126,7 +1135,7 @@ class CliTest < Minitest::Test
       assert_equal Mutineer::Reporter::SCHEMA_VERSION, doc["schema_version"]
       assert_operator doc["mutants"].size, :>, 0
       assert_equal doc["summary"]["total"], doc["mutants"].size
-      assert_equal 2, doc["summary"]["id_format"]
+      assert_equal 3, doc["summary"]["id_format"]
       entry = doc["mutants"].first
       assert_equal %w[subject file line operator token id], entry.keys
       assert_match(/\A[0-9a-f]{12}\z/, entry["id"])
@@ -2192,15 +2201,88 @@ class CliTest < Minitest::Test
       assert_equal 0, status.exitstatus, err
       warnings = legacy_warnings(err)
       assert_equal 1, warnings.size, err
-      assert_equal "[mutineer] ignore entry #{old} is an old-format id. Mutineer 2.0 does not match old ids, " \
-                   "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
-                   "of this run to rewrite it.\n", warnings.first
+      assert_equal old_id_line(old), warnings.first
       doc = JSON.parse(out)
       assert_equal 0, doc["summary"]["ignored"]
       assert_includes doc["killed"].map { |row| row["id"] }, new
       assert_equal [old], doc["summary"]["unmatched_ignores"]
       refute doc["summary"].key?("legacy_id_matches")
       assert_empty unmatched_warnings(err)
+    end
+  end
+
+  # AE8: migrate rewrites the 1.x id, and the next run ignores that mutant
+  # with no warning.
+  def test_migrate_then_run_ignores_the_same_mutant_with_no_warning
+    with_project do |proj|
+      old, new = calculator_ids(proj)
+      path = File.join(proj, ".mutineer.yml")
+      File.write(path, "ignore:\n  - #{old}\noperators:\n  - arithmetic\n")
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--jobs", "1", "--format", "json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, legacy_warnings(err).size, err
+      assert_includes JSON.parse(out)["killed"].map { |row| row["id"] }, new
+
+      _, err, status = mutineer("migrate", "calculator.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes File.read(path), "- #{new}\n"
+      refute_match(/^[[:space:]]*- #{old}$/, File.read(path))
+
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--jobs", "1", "--format", "json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_empty legacy_warnings(err), err
+      assert_empty unmatched_warnings(err), err
+      doc = JSON.parse(out)
+      assert_includes doc["ignored"].map { |row| row["id"] }, new
+      refute_includes doc["killed"].map { |row| row["id"] }, new
+      assert_equal [], doc["summary"]["unmatched_ignores"]
+    end
+  end
+
+  # AE10. Limit L9 (#680): migrate keeps the match the last 1.x release made.
+  # `3e6f2df2f256` is line 4 of Shop#pick after #460 declined line 3, not line 3.
+  def test_migrate_keeps_the_match_of_the_last_1_x_release
+    source = "class Shop\n  def pick(xs, ys)\n    xs.first\n    ys.first\n  end\nend\n"
+    Dir.mktmpdir("mutineer-shop") do |root|
+      FileUtils.mkdir_p(File.join(root, "lib"))
+      file = File.join(root, "lib/shop.rb")
+      File.write(file, source)
+      File.write(File.join(root, ".mutineer.yml"), "ignore:\n  - 3e6f2df2f256\noperators:\n  - collection_method\n")
+      subject = Mutineer::Project.discover([file]).first
+      open = Class.new(Mutineer::Mutators::CollectionMethod) do
+        def equivalent_swap?(_node) = false
+      end
+      operator = open.new
+      live = operator.mutations_for(subject, source)
+      ids = Mutineer::MutantId.for_subject(subject, source, live, path: "lib/shop.rb",
+                                                              candidates: operator.candidates)
+      line3 = live.zip(ids).find { |mutation, _id| Mutineer::Parser.line_at(source, mutation.start_offset) == 3 }.last
+      out, err, status = mutineer("migrate", "--dry-run", "lib/shop.rb", chdir: root)
+      assert_equal 0, status.exitstatus, err
+      assert_includes out, "[mutineer] 3e6f2df2f256 -> a7d42844c460"
+      refute_includes out, "3e6f2df2f256 -> #{line3}"
+    end
+  end
+
+  # AE12: every 1.x ignore entry of the run is one stderr line.
+  def test_many_old_ignore_entries_print_one_line
+    Dir.mktmpdir("mutineer-olds") do |root|
+      body = Array.new(30) { |i| "  def m#{i}(a, b)\n    a + b\n  end" }.join("\n")
+      File.write(File.join(root, "sums.rb"), "class Sums\n#{body}\nend\n")
+      config = Mutineer::Config.new(sources: [File.join(root, "sums.rb")], project_root: root,
+                                    operators: %w[arithmetic])
+      _jobs, _ignored, _source_map, extras = Mutineer::JobPlan.collect_jobs(config, [Mutineer::Mutators::Arithmetic])
+      olds = extras[:id_map].values
+      assert_equal 30, olds.size
+      File.write(File.join(root, ".mutineer.yml"),
+                 "ignore:\n#{olds.map { |id| "  - #{id}\n" }.join}operators:\n  - arithmetic\n")
+      _out, err, status = mutineer("run", "sums.rb", "--dry-run", "--operators", "arithmetic", chdir: root)
+      assert_equal 0, status.exitstatus, err
+      warnings = legacy_warnings(err)
+      assert_equal [old_id_line(olds)], warnings, err
+      assert_empty unmatched_warnings(err), err
     end
   end
 
@@ -2358,7 +2440,7 @@ class CliTest < Minitest::Test
       end
       mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
       new_id = Mutineer::MutantId.for(subject, mutation, source, path: "lib/b.rb")
-      old_id = Mutineer::MutantId.legacy_for(subject, mutation, source)
+      old_id = Mutineer::MutantId.legacy_for(subject, mutation, source, path: "lib/b.rb")
       stale = "0123456789ab"
       File.write(File.join(proj, ".mutineer.yml"), <<~YML)
         ignore:
@@ -3358,7 +3440,7 @@ class CliTest < Minitest::Test
   def test_dry_run_allows_output_same_file_as_baseline_without_writing_it
     with_project do |proj|
       baseline = File.join(proj, "base.json")
-      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => 2 }, "survivors" => [])
+      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => Mutineer::MutantId::FORMAT }, "survivors" => [])
       File.write(baseline, before)
       File.write(File.join(proj, ".mutineer.yml"), "baseline: base.json\n")
 
@@ -3376,7 +3458,7 @@ class CliTest < Minitest::Test
   def test_json_dry_run_rejects_output_same_file_as_baseline
     with_project do |proj|
       baseline = File.join(proj, "base.json")
-      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => 2 }, "survivors" => [])
+      before = JSON.generate("schema_version" => "1.8", "summary" => { "id_format" => Mutineer::MutantId::FORMAT }, "survivors" => [])
       File.write(baseline, before)
       File.symlink("base.json", File.join(proj, "link.json"))
 
@@ -3913,9 +3995,47 @@ class CliTest < Minitest::Test
         out, err, status = run.("--baseline", "base.json")
         assert_equal 2, status.exitstatus, "backend #{backend.inspect}: #{err}"
         assert_equal "", out
-        assert_includes err, "base.json has no summary.id_format, so it stores old-format ids, which " \
-                             "Mutineer 2.0 does not match. Generate a new baseline with --format json."
+        assert_includes err, "base.json has no summary.id_format, so Mutineer 1.x wrote it."
+        assert_includes err, "id_format 3 (#508)"
       end
+    end
+  end
+
+  # AE9: a format-2 baseline exits 2 and runs no test. The same report with
+  # format 3 is read. Taking `baseline:` out of `.mutineer.yml` for one run
+  # writes a new baseline.
+  def test_a_1_x_baseline_exits_two_and_a_run_without_the_key_writes_a_new_one
+    with_project do |proj|
+      run = lambda { |*extra|
+        mutineer("run", "calculator.rb", "--test", "calculator_weak_test.rb",
+                 "--operators", "arithmetic", "--jobs", "1", "--format", "json", *extra, chdir: proj)
+      }
+      out, err, first = run.call("--output", "base.json")
+      assert_equal 0, first.exitstatus, err
+      doc = JSON.parse(File.read(File.join(proj, "base.json")))
+      assert_equal Mutineer::MutantId::FORMAT, doc["summary"]["id_format"]
+      doc["summary"]["id_format"] = 2
+      File.write(File.join(proj, "base.json"), JSON.generate(doc))
+      File.write(File.join(proj, ".mutineer.yml"), "baseline: base.json\n")
+
+      out, err, status = run.call
+      assert_equal 2, status.exitstatus, err
+      assert_equal "", out
+      assert_includes err, "summary.id_format 2"
+      refute_includes err, "killed"
+
+      File.write(File.join(proj, "base.json"), JSON.generate(doc.merge("summary" => doc["summary"].merge("id_format" => 3))))
+      out, err, status = run.call
+      assert_equal 0, status.exitstatus, err
+      assert_includes out, '"id"'
+
+      doc["summary"]["id_format"] = 2
+      File.write(File.join(proj, "base.json"), JSON.generate(doc))
+      File.write(File.join(proj, ".mutineer.yml"), "threshold: 0\n")
+      _out, err, status = run.call("--output", "new.json")
+      assert_equal 0, status.exitstatus, err
+      written = JSON.parse(File.read(File.join(proj, "new.json")))
+      assert_equal 3, written["summary"]["id_format"]
     end
   end
 
@@ -3992,9 +4112,7 @@ class CliTest < Minitest::Test
       Mutineer::CLI.warn_unmatched_ignores(%w[aaaaaaaaaaaa 0123456789ab], Set["aaaaaaaaaaaa"])
     end
     lines = err.lines
-    assert_equal "[mutineer] ignore entry aaaaaaaaaaaa is an old-format id. Mutineer 2.0 does not match old ids, " \
-                 "so the mutants it ignored now run. Run `mutineer migrate` with the sources and --operators " \
-                 "of this run to rewrite it.\n", lines[0]
+    assert_equal old_id_line("aaaaaaaaaaaa"), lines[0]
     refute_includes lines[1], "migrate"
   end
 
@@ -4522,7 +4640,7 @@ class CliTest < Minitest::Test
         end
       RUBY
       File.write(File.join(proj, "base.json"), JSON.generate("schema_version" => Mutineer::Reporter::SCHEMA_VERSION,
-                                                             "summary" => { "id_format" => 2 }, "survivors" => []))
+                                                             "summary" => { "id_format" => Mutineer::MutantId::FORMAT }, "survivors" => []))
       File.write(File.join(proj, ".mutineer.yml"), yaml)
       [%w[init -q], %w[config user.email t@t], %w[config user.name t], %w[add .], %w[commit -qm base]].each do |args|
         assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), args.join(" ")

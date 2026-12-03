@@ -87,14 +87,14 @@ module Mutineer
       # @return [void]
       def emit(node, discarded)
         return if node.nil? || nil_value?(node)
-        return decline if discarded && inert?(node)
 
-        @mutations << Mutation.new(
+        mutation = Mutation.new(
           start_offset: node.location.start_offset,
           end_offset: node.location.end_offset,
           replacement: "nil",
           operator: :rescue_body
         )
+        discarded && inert?(node) ? decline(mutation) : @mutations << mutation
       end
 
       # Returns whether the node is `nil`, alone or in parentheses, or `()`.

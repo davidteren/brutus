@@ -13,11 +13,24 @@ All notable changes to this project are documented here. The format is based on
    operators, bad `ignore:` entries, empty runs. One more warning has no
    such phrase and is an error in 2.0: "expected a YAML mapping of keys to
    values".
-2. Still on 1.x, or on 2.0: run `mutineer migrate` with the sources and
-   `--operators` of a full run. It rewrites old-format `ignore:` ids. In 2.0
-   an old id ignores nothing.
-3. Make a new baseline with `--format json` if the old one has no
-   `summary.id_format` (a report of Mutineer 1.3 or older).
+2. Do this before the new baseline. On 2.0, run `mutineer migrate --dry-run`
+   and then `mutineer migrate`, with the sources and `--operators` of a full
+   run. It rewrites each 1.x id in `ignore:` to its 2.0 id. Until then each
+   such entry ignores nothing, and `mutineer run` warns. `migrate` exits 1
+   and leaves an id that it cannot map: check the sources and `--operators`,
+   and for an id written by a version older than 1.3.0, run `mutineer migrate`
+   on the last 1.x release first (#678). `migrate` keeps the match that the
+   last 1.x release made. An entry saved before a 1.x release that changed a
+   decline rule (the CHANGELOG entries of #460, #506 and #550) can name a
+   later swap of the same name in that method (#680): find the mutant of each
+   rewritten id with `mutineer run <sources> --dry-run` and compare it with
+   the entry's reason.
+3. Only after that migrate: make a new baseline with 2.0, and commit it in
+   the pull request that moves to 2.0. Run it with no baseline: leave out
+   `--baseline`, take the `baseline:` key out of `.mutineer.yml`, or leave
+   the Action's `baseline` input empty for that run. A run that names the
+   1.x baseline exits 2. A baseline made before `migrate` records the mutants
+   that the ignore list must hide.
 4. Where an empty run is expected, pass `--allow-empty`. Action users pass
    `extra-args: --allow-empty`. A `@v1` workflow with a blank `version`
    input and `use-bundler: false` installs the newest gem, so it gets 2.0
@@ -149,6 +162,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: every mutant id changes (id format 3), and a declined swap keeps its number (#508).**
+  The id hash starts with the format number, so no 2.0 id equals a 1.x id.
+  A declined candidate keeps its occurrence, so a later mutant keeps its id
+  when an operator starts or stops declining a swap. A 1.x `ignore:` entry
+  matches nothing. `mutineer run` prints one line that names every such entry
+  in the run. `mutineer migrate` rewrites each one. A 1.x report used as
+  `--baseline` exits 2. Make a new baseline only after `migrate`. The steps
+  are the Upgrade from 1.x list above.
 - **Breaking: `--baseline` refuses `--fail-fast`, and skips the score check
   under `--only` (#570).** A fail-fast run stops at the first survivor. When
   the baseline already had that survivor, the run never reached a later new
