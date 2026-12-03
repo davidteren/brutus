@@ -233,7 +233,7 @@ On the Fizzy copy measured for #418, this skip declined none of the rescue bodie
 
 ## Macro option removal
 
-The `macro_option_removal` operator is not in the default set, and in 2.0 it runs only with `--test-command` ([#397](https://github.com/davidteren/mutineer/issues/397)).
+The `macro_option_removal` operator is not in the default set. In 2.0 it runs with `--test-command` or with `--daemon --strategy full_reload` ([#397](https://github.com/davidteren/mutineer/issues/397)).
 It replaces one keyword option of a class-body macro with `**{}`. It skips an option when Rails raises without it while the file loads:
 
 - The last validator key of `validates`, such as `presence:` in `validates :name, presence: true, allow_nil: true`. `if`, `unless`, `on`, `allow_blank`, `allow_nil`, `strict` and `except_on` are not validators.

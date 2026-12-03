@@ -192,9 +192,10 @@ When that matrix says your app does not fit, set `daemon: false` in `.mutineer.y
 ## Class-body macros
 
 The operators `macro_removal` and `macro_option_removal` remove a class-body macro, such as `has_many` or `validates`, or one of its options ([#397](https://github.com/davidteren/mutineer/issues/397)).
-They are off by default, and in 2.0 they run only with `--test-command`.
+They are off by default. In 2.0 they run with `--daemon --strategy full_reload`, and with `--test-command`.
+`strategy` has no key in `.mutineer.yml`, so a daemon command needs `--strategy full_reload`. A run from a file that names the operators, without that flag, exits 2.
 The external command must boot Rails itself (for example `bin/rails test %{files}`), and `--strategy redefine` (or a config `strategy: redefine`) is refused with exit 2.
 `--test-command` also exits 2 when `.mutineer.yml` sets `rails: true` or `boot:`, and no flag turns `rails` off for one run ([#660](https://github.com/davidteren/mutineer/issues/660)), so take those lines out for this run.
-Pass a wide `--test` that includes every test directory and root-level test file the app uses, such as `--test test/models --test test/controllers`: only the test files of the run judge a macro mutant.
+Pass a wide `--test` that includes every test directory and root-level test file the app uses, such as `--test test/models --test test/controllers`. Only the test files of the run judge a macro mutant. On the daemon, each macro mutant runs every one of those files.
 If the clean run fails with `Gem::LoadError` for `uri`, your Mutineer has issue [#611](https://github.com/davidteren/mutineer/issues/611): no setting of Mutineer avoids it, so update to a release with its fix.
 The command and the limits: [Class-body macros](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#class-body-macros).

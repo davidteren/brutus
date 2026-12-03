@@ -117,7 +117,7 @@ Tier 2 (off until `--operators`): `return_nil`, `literal_mutation`, `condition_n
 `array_literal`, `condition_true`, `condition_false`, `operator_assignment`,
 `rescue_body`.
 
-Tier 3 (off until `--operators`, and only with `--test-command`): `macro_removal`,
+Tier 3 (off until `--operators`, and only with `--test-command` or `--daemon --strategy full_reload`): `macro_removal`,
 `macro_option_removal`. They change a class-body macro, such as `has_many` or
 `validates`. See "Class-body macros" in the README.
 

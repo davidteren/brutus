@@ -100,8 +100,9 @@ All notable changes to this project are documented here. The format is based on
 - **Macro mutants on `--test-command` (#397).** Two Tier-3 operators,
   `macro_removal` and `macro_option_removal`, remove a class-body macro
   (`has_many`, `validates`, `scope`, a callback and others) or one of its
-  keyword options. They are off by default. In 2.0 they run only with
-  `--test-command`; every other backend exits 2 and names that flag, and a
+  keyword options. They are off by default. In 2.0 they run with
+  `--test-command`, and with `--daemon --strategy full_reload` (below).
+  Every other backend exits 2 and names both, and a
   minor release can let more backends run them. `macro_option_removal`
   declines an option that Rails needs while the file loads, including a
   dependent key beside a remaining keyword splat, and `multiline:` beside an
@@ -121,6 +122,17 @@ All notable changes to this project are documented here. The format is based on
   (`with_options`, conditions, `class << self`), #659 (share of load-error
   mutants), #660 (no flag turns `rails` off), #661 (ids of calls that share
   a name).
+
+- **Macro mutants on the full-reload daemon (#397).** `--daemon --strategy full_reload`
+  accepts `macro_removal` and `macro_option_removal`. Each macro mutant runs
+  every test file of the run, because a class-body line runs at load and the
+  reload clears that coverage. The combined clean check then covers each of
+  those files. `strategy` has no `.mutineer.yml` key, so the command needs
+  `--strategy full_reload`. A run that names the operators and omits the flag
+  exits 2. On one Rails app, a survivor with 108 test files took 55 s.
+  A test that holds the class from before the reload can miss the mutant
+  (#683, the macro form of #668). A cheaper selection that still matches a
+  fresh process is #684. See `docs/rails-setup.md`.
 
 - **`summary.backend` and `summary.strategy` in the JSON report (#245).**
   They name the path that made the verdicts: `daemon`, `in_process` or
