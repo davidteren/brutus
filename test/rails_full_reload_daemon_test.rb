@@ -241,17 +241,83 @@ class RailsFullReloadDaemonTest < Minitest::Test
     end
   end
 
+  # #507 limit 1. Eager load stores the macro's blocks before the mutant, as an
+  # in-process redefine run does. full_reload builds the calling class again.
+  # `limits[:language] = 35` still has no test after the load (#669).
+  LANGUAGE_STALE = {
+    "call_to_receiver value.strip" => "ran_at_load",
+    "comparison ==" => "ran_at_load",
+    "call_to_receiver record.language" => "ran_at_load",
+    "call_to_receiver record.language.downcase" => "ran_at_load",
+    "call_to_receiver record.errors" => "ran_at_load",
+    "statement_removal normalizers[:language] = ->(value) { value.strip }" => "ran_at_load",
+    "statement_removal limits[:language] = 35" => "ran_at_load",
+    "comparison >" => "survived",
+    "statement_removal @language = self.class.normalizers[:language].call(language)" => "killed",
+    "statement_removal @errors = []" => "killed",
+    "statement_removal self.class.checks.each { |check| check.call(self) }" => "killed",
+    "call_to_receiver self.class.normalizers[:language].call(language)" => "killed",
+    "call_to_receiver self.class.normalizers" => "killed",
+    "call_to_receiver self.class.checks.each { |check| check.call(self) }" => "killed",
+    "call_to_receiver check.call(self)" => "killed",
+    "call_to_receiver @language.size" => "killed",
+    "call_to_receiver self.class.limits" => "killed"
+  }.freeze
+
+  LANGUAGE_FRESH = LANGUAGE_STALE.merge(
+    "call_to_receiver value.strip" => "killed",
+    "comparison ==" => "killed",
+    "call_to_receiver record.language" => "killed",
+    "call_to_receiver record.language.downcase" => "killed",
+    "call_to_receiver record.errors" => "killed",
+    "statement_removal normalizers[:language] = ->(value) { value.strip }" => "killed"
+  ).freeze
+
+  def test_full_reload_gives_a_stored_block_of_another_file_its_verdict
+    sources = %w[app/models/language_record.rb app/models/language_product.rb]
+    tests = ["test/models/language_product_test.rb"]
+    operators = %w[comparison statement_removal call_to_receiver]
+    reloaded = full = nil
+    with_env("MUTINEER_EAGER_LOAD" => "1") do
+      capture_subprocess_io do
+        reloaded, = run_app(sources, tests, strategy: "reload", operators: operators)
+        full, = run_app(sources, tests, operators: operators)
+      end
+    end
+
+    assert_equal LANGUAGE_STALE, language_rows(reloaded)
+    assert_equal LANGUAGE_FRESH, language_rows(full)
+    limits = full.results.find { |result| language_key(result) == "statement_removal limits[:language] = 35" }
+    assert limits.ran_at_load?
+    refute limits.tested_at_load?, "no test is selected for a line that runs only at load (#669)"
+  end
+
+  def language_key(result)
+    mutation = result.mutation
+    text = File.read(result.subject.file)
+    snippet = text.byteslice(mutation.start_offset, mutation.end_offset - mutation.start_offset)
+    "#{mutation.operator} #{snippet}"
+  end
+
+  def language_rows(aggregate)
+    rows = aggregate.results.to_h { |result| [language_key(result), result.status.to_s] }
+    assert_equal rows.size, aggregate.results.size, "two mutants share a name: #{rows.keys}"
+    rows
+  end
+
   # Runs the daemon on the fixture app. `strategy` defaults to full_reload.
   #
   # @return [Array] Runner.execute's aggregate, ignored list and extras.
-  def run_app(sources, tests, strategy: "full_reload", jobs: 1, cache: nil, verbose: false)
+  def run_app(sources, tests, strategy: "full_reload", jobs: 1, cache: nil, verbose: false, operators: nil)
     Dir.mktmpdir do |dir|
+      options = {}
+      options[:operators] = operators if operators
       config = Mutineer::Config.new(
         sources: sources.map { |path| File.join(APP, path) },
         tests: tests.map { |path| File.join(APP, path) },
         project_root: APP, boot: "config/environment",
         rails: true, daemon: true, strategy: strategy, framework: "minitest", jobs: jobs,
-        cache_dir: cache || dir, verbose: verbose
+        cache_dir: cache || dir, verbose: verbose, **options
       )
       return Mutineer::Runner.execute(config)
     end

@@ -361,9 +361,9 @@ below. Such a mutant can be a missing test or a kill that this run cannot see. I
 selected for the line, so the mutant never ran. `summary.ran_at_load_tested` counts the `true` entries. To get a
 verdict, run the load again with the mutant in place. `--test-command` does that for every case: for the file, or
 with `--only Class#method` for one method. It refuses a boot file (`--rails`, `--boot`, or a `rails:` or `boot:` key in
-`.mutineer.yml`), because the test command boots the app itself, and it refuses `--strategy redefine`. Two coverage-guided runs can kill such a mutant: `--strategy reload` with no boot file, when the
+`.mutineer.yml`), because the test command boots the app itself, and it refuses `--strategy redefine`. Three coverage-guided runs can kill such a mutant: `--strategy reload` with no boot file, when the
 class body of the mutated file made the call. In such a run, only a conventionally paired test and a test that a `tests:` map entry adds judge a line that runs only at load (#467), so map the test that checks the value. The second run is `--daemon` with eager load off, when another class made the call
-after the mutant loaded. A mutant that survives there is still `ran_at_load`, so only `--test-command` confirms a
+after the mutant loaded. The third is a daemon run with `--strategy full_reload`, when another class made the call: it builds that class again with the mutant in place. A mutant that survives there is still `ran_at_load`, so only `--test-command` confirms a
 survivor.
 
 After 1.9.0, an in-process or `--daemon` run also gives this status to a survivor in another block or lambda literal
@@ -401,7 +401,7 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   also with `--only` (1.11.0, #596). A class that only calls the macro and defines no method still loads after
   the mutant. When the macro and
   the class that calls it are both sources, a mutant that only the stored block runs is `ran_at_load` there.
-  `--daemon` with lazy loading can kill it (#507).
+  `--daemon` with lazy loading can kill it, and so can a daemon run with `--strategy full_reload` (#507).
 
 Several mutants can share a line, so `operator` and `token` name the change and `id` identifies the mutant.
 The `id` is the value that `.mutineer.yml` `ignore:` takes. Before schema `1.6` these entries were
