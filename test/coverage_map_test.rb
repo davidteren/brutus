@@ -1405,6 +1405,51 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # A directory run can select a symlink spelling and its target. Their
+  # `tests_by_source` rows normalize to one key; the mapped tests merge so
+  # the alias's mapped killer still judges the load-only line when the
+  # target's convention test is in the run.
+  def test_symlink_and_target_map_rows_merge_mapped_tests
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib/shared"))
+      FileUtils.mkdir_p(File.join(dir, "test/shared"))
+      File.write(File.join(dir, "lib/shared/price.rb"), STANDALONE_PRICE)
+      File.symlink("shared/price.rb", File.join(dir, "lib/price.rb"))
+      File.write(File.join(dir, "test/shared/price_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "../../lib/shared/price"
+        class StandalonePriceTest < Minitest::Test
+          def test_called; assert_equal 4, StandalonePrice.called(2); end
+        end
+      RUBY
+      File.write(File.join(dir, "test/report_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "../lib/shared/price"
+        class StandaloneReportTest < Minitest::Test
+          def test_ok; assert_equal 1, 1; end
+        end
+      RUBY
+      map = Mutineer::CoverageMap.new(
+        source_paths: %w[lib/price.rb lib/shared/price.rb],
+        test_paths: %w[test/shared/price_test.rb test/report_test.rb],
+        cache_dir: File.join(dir, "cache"),
+        project_root: dir,
+        tests_by_source: {
+          "lib/price.rb" => ["test/report_test.rb"],
+          "lib/shared/price.rb" => ["test/shared/price_test.rb"]
+        }
+      )
+      assert_equal %w[test/report_test.rb test/shared/price_test.rb],
+                   map.instance_variable_get(:@tests_by_source).fetch("lib/shared/price.rb").sort
+      pairs = map.send(:load_line_pairs)
+      assert_equal %w[test/report_test.rb test/shared/price_test.rb],
+                   pairs.fetch("lib/shared/price.rb").sort
+      assert_equal true, map.send(:credit_load_only_line?, "lib/shared/price.rb", "test/report_test.rb")
+      assert_equal true, map.send(:credit_load_only_line?, "lib/shared/price.rb",
+                                  "test/shared/price_test.rb")
+    end
+  end
+
   # The same credit for an RSpec map entry.
   def test_a_mapped_spec_keeps_the_load_only_line
     Dir.mktmpdir do |dir|

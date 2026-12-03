@@ -227,7 +227,9 @@ module Mutineer
     # @param tests_by_source [Hash{String => Array<String>}] the paired tests of
     #   each source, used by a standalone map only (#467). A map with
     #   `boot_path:` ignores it. With no convention test in the run, every
-    #   test keeps the load-only lines, whatever the row holds.
+    #   test keeps the load-only lines, whatever the row holds. Rows whose
+    #   sources normalize to the same real path (a symlink and its target)
+    #   merge their test lists.
     def initialize(source_paths:, test_paths:, cache_dir: ".mutineer",
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
@@ -262,9 +264,12 @@ module Mutineer
       # The paired tests of each source, for a standalone map only (#467).
       # A map built with `boot_path:` never credits a load-only line, so the
       # value does not change that map. With no convention test in the run,
-      # every test keeps the lines, whatever the row holds.
-      @tests_by_source = tests_by_source.to_h do |source, tests|
-        [relativize(absolute(source)), Array(tests).map { |test| relativize(absolute(test)) }]
+      # every test keeps the lines, whatever the row holds. A symlink spelling
+      # and its target share one key: their mapped tests are unioned.
+      @tests_by_source = tests_by_source.each_with_object({}) do |(source, tests), normalized|
+        key = relativize(absolute(source))
+        mapped = Array(tests).map { |test| relativize(absolute(test)) }
+        normalized[key] = (normalized[key] || []) | mapped
       end
       @capture_timeout = capture_timeout
       @boot_path    = boot_path

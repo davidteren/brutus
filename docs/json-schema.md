@@ -362,9 +362,9 @@ selected for the line, so the mutant never ran. `summary.ran_at_load_tested` cou
 verdict, run the load again with the mutant in place. `--test-command` does that for every case: for the file, or
 with `--only Class#method` for one method. It refuses a boot file (`--rails`, `--boot`, or a `rails:` or `boot:` key in
 `.mutineer.yml`), because the test command boots the app itself, and it refuses `--strategy redefine`. Three coverage-guided runs can kill such a mutant: `--strategy reload` with no boot file, when the
-class body of the mutated file made the call. In such a run, only a conventionally paired test and a test that a `tests:` map entry adds judge a line that runs only at load (#467), so map the test that checks the value. The second run is `--daemon` with eager load off, when another class made the call
-after the mutant loaded. The third is a daemon run with `--strategy full_reload`, when another class made the call: it builds that class again with the mutant in place. A mutant that survives there is still `ran_at_load`, so only `--test-command` confirms a
-survivor.
+class body of the mutated file made the call. In such a run, a conventionally paired test and any test that a `tests:` map entry adds judge a line that runs only at load (#467); when no conventionally paired test is in the run, every selected test keeps the line. Map the test that checks the value. The second run is `--daemon` with eager load off, when another class made the call
+after the mutant loaded. The third is a Rails Minitest daemon run on MRI Ruby 3.2 or later with `--strategy full_reload`, when another class made the call: it builds that class again with the mutant in place. A mutant that a test still exercises after that rebuild can be `survived` or `killed`. A mutant that no test exercises after the reload stays `ran_at_load`, so only `--test-command` confirms a
+survivor of that kind.
 
 After 1.9.0, an in-process or `--daemon` run also gives this status to a survivor in another block or lambda literal
 (#493). Two conditions apply: the call that holds the block ran at load, and the mutated expression did not return

@@ -109,7 +109,7 @@ All probes ran on 2026-11-29. The scratch worktrees are removed.
 | P1b | Only `lib/language_record.rb` is a source, lazy boot, `redefine` | 16 | 1 | 0 |
 | P1c | Both sources, lazy boot, `reload` | 16 | 1 | 0 |
 | P1d | Both sources, `language_eager_boot.rb`, `reload` | 9 | 1 | 7 (6) |
-| P1e | Both sources, `--test-command` with the eager boot file | 16 | 1 | 0 |
+| P1e | Both sources, `--test-command` whose command loads the eager boot itself (no `--boot` / `--rails` on Mutineer; `--test-command` refuses those) | 16 | 1 | 0 |
 
 **On `origin/main` at `f998b2b3` plus `plans/20-G-spike.patch`**, in the Rails fixture app, with the same two classes as `app/models/language_record.rb` and `app/models/language_product.rb` and the same test as an `ActiveSupport::TestCase`:
 
