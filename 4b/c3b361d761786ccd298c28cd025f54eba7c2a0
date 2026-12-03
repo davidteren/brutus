@@ -1,0 +1,36 @@
+lib/mutineer/config.rb
+  h_e8a5bb9272fa34 272-277,281,283,287-288,291-296
+lib/mutineer/mutator_registry.rb
+  h_e8a5bb9272fa34 73-74,103-104,106-107
+lib/mutineer/project.rb
+  h_e8a5bb9272fa34 1403-1406,1423-1424
+lib/mutineer/runner.rb
+  h_e8a5bb9272fa34 87
+lib/mutineer/subject.rb
+  h_e8a5bb9272fa34 107-108,114-115
+test/cli_daemon_test.rb
+  h_e8a5bb9272fa34 223-238
+test/cli_test.rb
+  h_e8a5bb9272fa34 189,231-232
+test/config_test.rb
+  h_e8a5bb9272fa34 336,341,345-365
+test/mutator_registry_test.rb
+  h_e8a5bb9272fa34 113-114
+test/project_test.rb
+  h_e8a5bb9272fa34 2081-2096
+test/runner_test.rb
+  h_e8a5bb9272fa34 2070
+test/subject_test.rb
+  h_e8a5bb9272fa34 75-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4bc3b361d761786ccd298c28cd025f54eba7c2a0",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
