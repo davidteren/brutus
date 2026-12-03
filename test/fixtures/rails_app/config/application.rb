@@ -12,6 +12,9 @@ module Dummy
   class Application < Rails::Application
     config.load_defaults 7.1
     config.root = File.expand_path("..", __dir__)
+    # extras/ is autoload-only: Rails does not eager-load it, so a mutant there
+    # loads through the autoloader after the reload (#389).
+    config.autoload_paths << File.expand_path("../extras", __dir__) if ENV["MUTINEER_AUTOLOAD_ONLY"] == "1"
     # MUTINEER_EAGER_LOAD=1 loads every class at boot, as production apps
     # often do, so a reload of a parent reaches loaded subclasses (#414).
     config.eager_load = ENV["MUTINEER_EAGER_LOAD"] == "1"

@@ -11,6 +11,88 @@ require "tmpdir"
 # gets a fast check here; the AR-backed routing is proven end-to-end in
 # test/daemon_worker_db_test.rb (daemon suite, under the fixture app bundle).
 class RailsWorkerDbTest < Minitest::Test
+  def test_route_again_reconnects_the_declared_config_when_the_database_moved
+    with_route_again(current: "test.sqlite3", stored: "test-0.sqlite3") do |calls, target|
+      assert_equal [target], calls
+      assert_equal "test-0.sqlite3", target.database
+    end
+  end
+
+  def test_route_again_does_nothing_when_the_declared_config_is_current
+    with_route_again(current: "test-0.sqlite3", stored: "test-0.sqlite3") do |calls, _target|
+      assert_empty calls
+    end
+  end
+
+  def test_route_again_replaces_an_inline_pool_that_names_the_worker_database
+    with_route_again(current: "test-0.sqlite3", stored: "test-0.sqlite3", inline: true) do |calls, target|
+      assert_equal [target], calls
+      assert_equal "test-0.sqlite3", target.database
+    end
+  end
+
+  def test_route_again_reconnects_the_config_from_the_first_route
+    with_route_again(current: "extra.sqlite3", stored: "test-0.sqlite3", current_name: "extra") do |calls, target|
+      assert_equal [target], calls
+      assert_equal "test-0.sqlite3", target.database
+    end
+  end
+
+  def with_route_again(current:, stored:, inline: false, routed_name: "primary", current_name: nil)
+    db = Mutineer::RailsWorkerDb
+    calls = []
+    hash_config = Class.new do
+      attr_accessor :database, :name
+
+      def replica? = false
+
+      def _database=(value)
+        @database = value
+      end
+    end
+    target = hash_config.new
+    target.database = "base.sqlite3"
+    target.name = routed_name
+    configs = [target]
+    current_config = if inline
+                       Object.new.tap { |item| item.define_singleton_method(:database) { current } }
+                     elsif current_name
+                       extra = hash_config.new
+                       extra.database = current
+                       extra.name = current_name
+                       configs << extra
+                       extra
+                     else
+                       target.tap { |item| item.database = current }
+                     end
+    base = Class.new do
+      define_singleton_method(:establish_connection) { |config| calls << config }
+      define_singleton_method(:remove_connection) { nil }
+      define_singleton_method(:connection_db_config) { current_config }
+      define_singleton_method(:connection) do
+        Object.new.tap { |conn| conn.define_singleton_method(:execute) { |_sql| 1 } }
+      end
+    end
+    saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    Object.const_set(:ActiveRecord, Module.new)
+    ActiveRecord.const_set(:Base, base)
+    ActiveRecord.const_set(:DatabaseConfigurations, Module.new)
+    ActiveRecord::DatabaseConfigurations.const_set(:HashConfig, hash_config)
+    db.instance_variable_set(:@routed_config, { adapter: "sqlite3", database: stored })
+    db.instance_variable_set(:@routed_config_name, routed_name)
+    db.stub(:available?, true) do
+      db.stub(:test_configs, configs) do
+        db.stub(:primary_database_name, current_name || routed_name) { db.route_again }
+      end
+    end
+    yield calls, target
+  ensure
+    db.instance_variable_set(:@routed_config, nil)
+    db.instance_variable_set(:@routed_config_name, nil)
+    Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    Object.const_set(:ActiveRecord, saved) if saved
+  end
+
   def test_worker_database_path_inserts_worker_before_extension
     assert_equal "storage/test-0.sqlite3",
                  Mutineer::RailsWorkerDb.worker_database_path("storage/test.sqlite3", 0)
@@ -957,6 +1039,57 @@ class RailsWorkerDbTest < Minitest::Test
       end
     end
   ensure
+    Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
+    Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # The stored worker path is the copy route_sqlite_configs wrote, not a path
+  # computed from the primary config when another alias of the same file is first.
+  def test_after_fork_stores_the_sqlite_copy_route_sqlite_configs_chose
+    db = Mutineer::RailsWorkerDb
+    saved = nil
+    Dir.mktmpdir do |dir|
+      alias_path = File.join(dir, "alias.sqlite3")
+      primary_path = File.join(dir, "test.sqlite3")
+      File.write(alias_path, "alias")
+      File.symlink("alias.sqlite3", primary_path)
+      alias_config = SqliteConfig.new("alias", alias_path, "sqlite3")
+      primary = SqliteConfig.new("primary", primary_path, "sqlite3")
+      saved = Object.const_defined?(:ActiveRecord) ? Object.send(:remove_const, :ActiveRecord) : nil
+      base = Class.new
+      base.define_singleton_method(:connection_db_config) { primary }
+      Object.const_set(:ActiveRecord, Module.new.tap { |mod| mod.const_set(:Base, base) })
+      wrong = db.worker_database_path(primary_path, 0)
+      chosen = db.worker_database_path(alias_path, 0)
+      db.stub(:available?, true) do
+        db.stub(:current_adapter, "sqlite3") do
+          db.stub(:forget_lock_connection_after_fork!, nil) do
+            db.stub(:worker_db_config, { adapter: "sqlite3", database: wrong }) do
+              db.stub(:test_configs, [alias_config, primary]) do
+                db.stub(:verify_routing!, nil) do
+                  db.stub(:verify_connection!, nil) do
+                    db.stub(:database_key, "sqlite") do
+                      db.stub(:copies_every_sqlite_file?, true) do
+                        db.after_fork(0)
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+      assert_equal chosen, db.instance_variable_get(:@routed_config)[:database]
+      assert_equal "primary", db.instance_variable_get(:@routed_config_name)
+      assert_equal chosen, primary.database
+      refute_equal wrong, chosen
+    end
+  ensure
+    db.instance_variable_set(:@routed_config, nil)
+    db.instance_variable_set(:@routed_config_name, nil)
+    db.instance_variable_set(:@routing, nil)
+    db.instance_variable_set(:@own_database, nil)
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
   end

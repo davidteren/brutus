@@ -249,6 +249,7 @@ module Mutineer
         digest_extra_load_dirs(d)
         d.update("preloadedowners\0") if @preloaded_owners
         d.update("framework\0#{@framework}\0")
+        d.update("strategy\0full_reload\0") if @full_reload
         digest_test_seed(d)
         d.hexdigest
       end
@@ -425,7 +426,8 @@ module Mutineer
                  "dependencies" => @loaded_dependencies, "map" => @map,
                  "load_lines" => @load_lines.to_a.sort, "load_methods" => @load_methods.to_a.sort,
                  "timings" => @timings, "parallel_workers" => ENV.fetch("PARALLEL_WORKERS", nil),
-                 NARROW_LOAD_LINES => true, "run_inputs" => run_inputs_digest,
+                 NARROW_LOAD_LINES => true, DEF_ENTRY => true, "stale_reach" => @stale_reach,
+                 "run_inputs" => run_inputs_digest,
                  "sources" => sources, "skeletons" => source_skeletons,
                  "tests" => tests, "load_method_bodies" => current_load_method_bodies,
                  "work_tree" => @work_tree&.merge("own" => own_rels, "during_run" => during_run_rels(sources.merge(tests))) }

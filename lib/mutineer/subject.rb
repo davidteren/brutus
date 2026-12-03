@@ -101,11 +101,15 @@ module Mutineer
     # a kept builder block that does not run again, #528, or a `||=` value or
     # a `defined?` guard, #529), a def that calls `define_callbacks`
     # ({#calls_define_callbacks}, #504), or a def that feeds a skip the file runs
-    # while it loads ({#makes_load_time_skip}, #543).
+    # while it loads ({#makes_load_time_skip}, #543). `full_reload` builds a new
+    # class, so those defs run once with the mutant. A def behind a guard on a
+    # constant the reload does not remove ({#not_reloaded}) stays unplaceable.
+    # A macro edit is placeable there: the class body runs once (#397).
     #
-    # @param strategy [String] `"reload"` or `"redefine"`.
+    # @param strategy [String] `"reload"`, `"redefine"` or `"full_reload"`.
     # @return [Boolean]
     def unplaceable?(strategy)
+      return not_reloaded == true if strategy == "full_reload"
       # A macro edit changes the class body. Reload and redefine cannot load it (#397).
       return true if macro?
       return owner_unknown == true if strategy == "redefine"

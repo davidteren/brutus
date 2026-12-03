@@ -102,7 +102,11 @@ module Mutineer
         --jobs N             Parallel worker count (default: processor count);
                              --test-command, --fail-fast, or an in-process
                              --rails run forces 1
-        --strategy NAME      reload (whole-file) or redefine (surgical); default: reload
+        --strategy NAME      reload (whole file), redefine (one method) or full_reload
+                             (an app on MRI Ruby 3.2 or later, with Rails, Minitest,
+                             and the daemon: reloads the app for each mutant);
+                             default: reload, except redefine on an in-process
+                             --rails run
         --timeout SECONDS    Per-mutant time limit for in-process runs (default: 10;
                              not with --daemon or --test-command; the daemon limit
                              is 60 seconds); a mutant over it is a timeout,
@@ -611,6 +615,9 @@ module Mutineer
       # cannot bypass the RSpec rejection (framework would still be minitest if we
       # validated before discovery).
       validate_daemon!(config) if config.daemon
+      # After the rails path is final, and after --test-command has exited
+      # with its own text. A dry run reaches this too.
+      config.check_full_reload!
       warn_unused_coverage_from(config)
       warn_unused_since_paired_tests(config)
       warn_unused_dry_run_settings(config)
@@ -640,6 +647,11 @@ module Mutineer
       if config.boot
         warn "mutineer: --test-command cannot be combined with --boot/--rails " \
              "(the external subprocess boots the app itself)"
+        exit 2
+      end
+      if config.strategy == "full_reload"
+        warn "mutineer: --test-command cannot be combined with --strategy full_reload " \
+             "(full_reload needs --daemon; --test-command already gives each mutant a new process)"
         exit 2
       end
       if config.strategy == "redefine"
@@ -693,8 +705,8 @@ module Mutineer
     # --daemon selects the persistent-daemon backend (boot once, fork per mutant,
     # per-worker DB isolation on SQLite, Postgres, and MySQL). Usage errors exit 2:
     # cannot combine with --test-command; requires --rails or --boot; minitest only;
-    # reload strategy only (redefine needs a shared VM surgical path the daemon
-    # does not ship).
+    # `reload` or `full_reload` (redefine needs a shared VM surgical path the
+    # daemon does not ship).
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
@@ -715,7 +727,7 @@ module Mutineer
       end
       # A default daemon must not name a flag nobody wrote.
       warn_unused_settings(config, config.daemon_by_default? ? "the default daemon" : "--daemon", %i[timeout])
-      return if config.strategy == "reload"
+      return if %w[reload full_reload].include?(config.strategy)
 
       # A written --strategy redefine with --daemon: the daemon always whole-file loads.
       warn "[mutineer] --daemon uses --strategy reload " \
@@ -1556,7 +1568,10 @@ module Mutineer
       warn "[mutineer] after a reload, #{count} #{noun} a callback more than once (#479). " \
            "A test that counts callback runs or errors can then kill mutants falsely. " \
            "This warning does not change the score or the exit code. To check those kills, " \
-           "run the file with --no-daemon --strategy redefine, or with --test-command."
+           "run the file with --no-daemon --strategy redefine, or with --test-command. " \
+           "On a --rails --daemon Minitest run, --strategy full_reload builds each class once, " \
+           "so no class runs a callback twice. It needs an app that is safe to reload " \
+           "(docs/rails-setup.md, Full reload)."
       rows.each { |name, file| warn "[mutineer]   #{name.inspect[1...-1]} (#{file.inspect[1...-1]})" }
     end
 

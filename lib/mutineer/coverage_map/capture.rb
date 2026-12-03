@@ -127,10 +127,19 @@ module Mutineer
               coverage = Coverage.result(stop: false)
                                  .to_h { |f, v| [FsPath.read(f), v] }
                                  .select { |f, _| wanted.include?(f) }
-                                 .transform_values { |v| v.is_a?(Hash) ? lines_with_called_defs(v) : v }
+              stale = []
+              if @full_reload
+                coverage = coverage.reject do |file, value|
+                  drop = value.is_a?(Hash) && stale_owner_ran?(value[:methods])
+                  stale << file if drop
+                  drop
+                end
+              end
+              coverage = coverage.transform_values { |v| v.is_a?(Hash) ? lines_with_called_defs(v) : v }
               { "passed" => passed, "coverage" => coverage,
                 "failure_report" => passed ? nil : report,
-                "loaded_files" => capture_loaded_files }
+                "loaded_files" => capture_loaded_files,
+                "stale_sources" => stale }
             rescue Exception => e # rubocop:disable Lint/RescueException
               # Stringify (an arbitrary Exception may not marshal); a String
               # marshals safely over the pipe. Without --verbose it is one
@@ -228,6 +237,23 @@ module Mutineer
         payload.is_a?(Hash) && payload.key?("passed") && payload.key?("coverage")
       end
 
+      # Remembers the sources a test reached through a class from before the
+      # reload. An empty list removes the test's entry.
+      #
+      # @api private
+      # @param test_path [String]
+      # @param sources [Array<String>]
+      # @return [void]
+      def record_stale_reach(test_path, sources)
+        rel = relativize(test_path)
+        list = Array(sources).map { |path| relativize(path) }.uniq.sort
+        if list.empty?
+          @stale_reach.delete(rel)
+        else
+          @stale_reach[rel] = list
+        end
+      end
+
       # Records a wrapped capture: assertion failures go to {#failed_clean_tests};
       # successful coverage is inverted into the map. Capture crashes stay in
       # {#failed_test_files} via {#fail_test}.
@@ -244,6 +270,7 @@ module Mutineer
 
         record_loaded(payload["loaded_files"])
         record_load(payload["load_coverage"])
+        record_stale_reach(test_path, payload["stale_sources"]) if payload.key?("stale_sources")
 
         unless payload["passed"]
           record_failed_clean(relativize(test_path), payload["failure_report"])

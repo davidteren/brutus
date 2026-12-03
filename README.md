@@ -203,7 +203,7 @@ This gap is common in rushed tests and tests written by AI agents.
    A source that needs other files loaded first can use `--boot` or `boot:`, or be listed after the file that loads them.
    Without a boot file, `require:` files load after the sources.
    Children run in parallel on Linux and macOS.
-   Each loads the changed file (`reload`) or replaces the changed method (`redefine`).
+   Each loads the changed file (`reload`), replaces the changed method (`redefine`), or reloads the Rails app (`full_reload`, daemon and Minitest only).
    Only covering test files run: paired tests first, then fastest to slowest. In-process runs stop at the first failure unless `--matrix` requests every covering test. `--daemon` mutant runs always stop at the first failure: `--matrix` with `--daemon` exits 2.
    The clean check and each mutant run share one seed: Minitest uses `SEED` or `1`, and a random RSpec order uses seed `1` unless the suite sets one. See the [CLI reference](https://github.com/davidteren/mutineer/blob/main/docs/cli.md#test-order).
 5. **Score.** A failing test kills the mutant; all tests passing means it survived.
@@ -250,7 +250,7 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--since REF` | Mutate only lines changed since git `REF`, such as `origin/main` |
 | `--[no-]since-paired-tests` | With `--since`, run only the tests paired with the sources that have a mutant on a changed line (in-process and `--daemon`). Default: on for a `--since` run with no `--threshold` above 0 and no `--baseline`; `--no-since-paired-tests` runs every test. Not with `--test`, `--test-command`, `--baseline`, or `--coverage-from` on an in-process `--rails` or `--boot` run |
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior JSON report from a full run. Exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. |
-| `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--no-daemon`, RSpec, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
+| `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--strategy full_reload` reloads the app for each mutant (daemon and Minitest only). `--no-daemon`, RSpec, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
 | `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb`. `require:` files load after this file |
 | `--[no-]daemon` | Use or skip the daemon: isolated worker databases, Minitest only. On by default for Minitest `--rails` |
 | `--jobs N` | Worker count; default: one per CPU. `--test-command`, `--fail-fast`, or an in-process `--rails` run forces 1 |

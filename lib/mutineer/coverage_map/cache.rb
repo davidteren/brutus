@@ -54,7 +54,7 @@ module Mutineer
         cached && cached["digest"] == @digest && dependencies_match?(cached) &&
           cached.key?("load_methods") && cached.key?("timings") && well_formed_timings?(cached["timings"]) &&
           parallel_workers_match?(cached) && standalone_load_lines_current?(cached) &&
-          partial_cache?(cached)
+          cached.key?(DEF_ENTRY) && partial_cache?(cached)
       end
 
       # True when `timings` is nil or a Hash of finite, non-negative numbers, so a
@@ -95,6 +95,7 @@ module Mutineer
         @clean_timeouts = {}
         @clean_check_seconds = nil
         @loaded_dependencies = cached["dependencies"] || {}
+        @stale_reach = cached["stale_reach"].is_a?(Hash) ? cached["stale_reach"] : {}
       end
 
       # How to recapture part of `cached`, or nil when the run must capture
@@ -106,7 +107,7 @@ module Mutineer
       # @param cached [Hash, nil] parsed coverage.json.
       # @return [Hash, nil] `"removed"`, `"recapture"`, and `"changed_sources"`.
       def partial_plan(cached)
-        return nil unless cached.is_a?(Hash) && partial_cache?(cached)
+        return nil unless cached.is_a?(Hash) && partial_cache?(cached) && cached.key?(DEF_ENTRY)
         return nil unless cached.key?("load_methods") && cached.key?("timings") && well_formed_timings?(cached["timings"])
         return nil unless parallel_workers_match?(cached) && standalone_load_lines_current?(cached)
         return nil unless cached["run_inputs"] == run_inputs_digest
@@ -143,7 +144,10 @@ module Mutineer
         edited = (new_rels & old_rels).select { |rel| tests[rel] != current_tests[rel] }
         failed = Array(cached["failed_test_files"]) & new_rels
         touching = tests_in_source_entries(cached["map"], changed_sources) & new_rels
-        recapture = (added + edited + failed + touching).uniq
+        # A test dropped for a stale class is absent from the line map. A
+        # same-line edit can make that class live, so the test is captured again.
+        stale = tests_in_stale_reach(cached["stale_reach"], changed_sources) & new_rels
+        recapture = (added + edited + failed + touching + stale).uniq
         # Keeping nothing is a full capture. It rebuilds load lines in one pass.
         return nil if removed.empty? && recapture.size == new_rels.size
 
@@ -200,6 +204,7 @@ module Mutineer
         @map.each_value { |tests| tests.delete(rel) if tests.is_a?(Array) }
         @map.delete_if { |_key, tests| !tests.is_a?(Array) || tests.empty? }
         @timings.delete(rel)
+        @stale_reach.delete(rel)
       end
 
       # Puts every map entry in `@test_paths` order, which is the order a full
@@ -273,6 +278,24 @@ module Mutineer
           next unless wanted.include?(key_source(key))
 
           Array(tests).each { |test| list << test if test.is_a?(String) && !list.include?(test) }
+        end
+      end
+
+      # Tests whose cached stale-reach list names one of `source_rels`.
+      #
+      # @api private
+      # @param reach [Hash, nil] test path to source paths.
+      # @param source_rels [Array<String>] project-relative source paths.
+      # @return [Array<String>] project-relative test paths.
+      def tests_in_stale_reach(reach, source_rels)
+        return [] unless reach.is_a?(Hash)
+
+        wanted = source_rels.to_set
+        reach.each_with_object([]) do |(test, sources), list|
+          next unless test.is_a?(String)
+          next unless Array(sources).any? { |source| source.is_a?(String) && wanted.include?(source) }
+
+          list << test
         end
       end
 
@@ -419,6 +442,9 @@ module Mutineer
         digest_extra_load_dirs(digest)
         digest.update("preloadedowners\0") if @preloaded_owners
         digest.update("framework\0#{@framework}\0")
+        # Same bit as {#compute_digest}. A partial plan must not reuse a map
+        # captured under another strategy.
+        digest.update("strategy\0full_reload\0") if @full_reload
         digest_test_seed(digest)
         digest.hexdigest
       end

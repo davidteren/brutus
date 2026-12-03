@@ -455,7 +455,7 @@ module Mutineer
       # a subclass that only inherited the growth is left out, and one that
       # skipped the parent's entry still shows its own. A class that did not
       # exist before the load is left out. The full fix is the full-reload
-      # strategy (#389).
+      # strategy (#389): use `--strategy full_reload`.
       #
       # @param sizes [Hash{Class => Hash{Symbol => Integer}}] from {.sizes}.
       # @return [Array<Class>]

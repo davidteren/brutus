@@ -100,7 +100,7 @@ module Mutineer
 
     attr_reader :score
 
-    # The strategy (`reload` or `redefine`) of the run that recorded this
+    # The strategy (`reload`, `redefine` or `full_reload`) of the run that recorded this
     # baseline, from `summary.strategy` (2.0). nil for a report without the
     # key, so for each 1.x baseline.
     #

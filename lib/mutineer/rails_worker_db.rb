@@ -477,6 +477,7 @@ module Mutineer
     # @return [void]
     def self.connect(slot)
       config = worker_db_config(slot)
+      @routed_config = config
       base = database_key(primary_db_config)
       # Read the name here: no pool exists between the two calls at the end.
       name = primary_database_name
@@ -484,6 +485,9 @@ module Mutineer
         c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base
       end
       target = declared.find { |c| c.name == name } || declared.first
+      # A later reload can move ActiveRecord::Base onto another config.
+      # Reconnect uses this name, not the name after the reload.
+      @routed_config_name = target&.name
       unless target
         ActiveRecord::Base.establish_connection(config)
         return
@@ -494,6 +498,63 @@ module Mutineer
       ActiveRecord::Base.remove_connection
       ActiveRecord::Base.establish_connection(target)
       nil
+    end
+
+    # After a full reload, connect the config of the first route again when a
+    # class body moved `ActiveRecord::Base` off the worker database, or when
+    # the reload left an inline hash pool. A hash pool cannot be copied per
+    # worker ({refused_sqlite_pool?}). The reconnect uses the declared
+    # {HashConfig}, the same object {connect} uses, so a later `connects_to`
+    # keeps the worker database. A second {after_fork} would build a new name
+    # from the current config.
+    #
+    # @return [void]
+    # @raise [StandardError] when the connection cannot be verified.
+    def self.route_again
+      return unless available? && @routed_config
+
+      wanted = @routed_config[:database].to_s
+      config = ActiveRecord::Base.connection_db_config
+      return if config.database.to_s == wanted && declared_config?(config)
+
+      reconnect_routed!(wanted)
+    end
+
+    # Point `ActiveRecord::Base` at the stored worker database through the
+    # config the first route used. An app with no declared config connects
+    # from the stored hash, as {connect} does. The name is the one stored
+    # then: a reload can move `ActiveRecord::Base` onto another config.
+    #
+    # @param wanted [String] the worker database from the first route.
+    # @return [void]
+    # @raise [StandardError] when the connection cannot be verified.
+    def self.reconnect_routed!(wanted)
+      declared = test_configs.select { |item| item.is_a?(hash_config_class) && !item.replica? }
+      target = @routed_config_name && declared.find { |item| item.name == @routed_config_name }
+      if target
+        target._database = wanted
+        ActiveRecord::Base.remove_connection
+        ActiveRecord::Base.establish_connection(target)
+      else
+        ActiveRecord::Base.establish_connection(@routed_config)
+      end
+      verify_connection!
+    end
+
+    # True when `config` is one of the test environment's declared configs.
+    # An inline `establish_connection` hash is a different object.
+    #
+    # @param config [Object] the pool's database config.
+    # @return [Boolean]
+    def self.declared_config?(config)
+      config.is_a?(hash_config_class) && test_configs.include?(config)
+    end
+
+    # The Rails class of a database.yml entry. Stubbed in unit tests.
+    #
+    # @return [Class]
+    def self.hash_config_class
+      ActiveRecord::DatabaseConfigurations::HashConfig
     end
 
     # The database config names the test environment declares, the primary
@@ -718,6 +779,8 @@ module Mutineer
     # @raise [RuntimeError] when a pool still points at a base file (see {verify_routing!}).
     def self.after_fork(worker, schema_path = nil, seed: false, shared: [])
       @routing = nil
+      @routed_config = nil
+      @routed_config_name = nil
       return unless available?
 
       forget_lock_connection_after_fork!
@@ -734,8 +797,15 @@ module Mutineer
               "worker-DB isolation needs a SQLite database file (got #{primary.database.inspect})."
       end
 
+      # The copy name comes from the first alias of the primary's file, which
+      # can differ from a path computed off the primary config alone.
+      snapshot = worker_db_config(worker)
       @routing = route_sqlite_configs(worker, seed: seed, shared: shared, primary: sqlite_file(primary),
                                       copy_all: copies_every_sqlite_file?)
+      @routed_config_name = primary.name
+      routed = test_configs.find { |item| item.name == primary.name && sqlite_file_config?(item) }
+      snapshot[:database] = routed.database.to_s if routed
+      @routed_config = snapshot
       verify_routing!(*@routing)
       load_schema(schema_path) if schema_path && !schema_current?(schema_path)
       load_other_schemas(primary, routed: @routing.first) if seed

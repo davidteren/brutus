@@ -206,7 +206,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `baseline-epsilon` | `""` | Allowed score drop; CLI default 0 |
 | `operators` | `""` | Comma-separated operators; empty uses Tier-1 (default set) |
 | `framework` | `""` | `minitest` or `rspec`; empty auto-detects |
-| `strategy` | `""` | `reload` or `redefine` |
+| `strategy` | `""` | `reload`, `redefine` or `full_reload` (`full_reload` needs the daemon and Minitest; see `docs/rails-setup.md`) |
 | `jobs` | `""` | Parallel workers; empty uses CPU count. `--test-command`, `--fail-fast`, or an in-process `rails` run forces one worker |
 | `rails` | `"false"` | Boot `config/environment`. Minitest uses the daemon; `--no-daemon` in `extra-args` keeps the run in-process |
 | `format` | `"json"` | `human`, `json`, or `html`; JSON enables summaries and annotations |

@@ -236,12 +236,15 @@ module Mutineer
     # @param framework [String, nil] the run's framework (nil is Minitest, as in
     #   {TestRunners.for}). The message names the seed: an order-dependent
     #   suite can pass in a random order and fail in the pinned one (#282).
+    # @param full_reload [Boolean] add the reload-safety note after each file list.
     # @return [void]
     # @raise [Mutineer::SmokeCheckError] when any captured test failed clean,
     #   or when no test recorded coverage and a capture failed.
-    def self.abort_if_unclean!(coverage_map, framework: nil)
+    def self.abort_if_unclean!(coverage_map, framework: nil, full_reload: false)
+      note = full_reload ? FULL_RELOAD_UNCLEAN : ""
       if coverage_map.map.empty? && coverage_map.failed_test_files.any?
-        raise SmokeCheckError, "no test recorded coverage, and capture failed for #{coverage_map.failed_test_files.join(', ')}"
+        files = coverage_map.failed_test_files.join(", ")
+        raise SmokeCheckError, "no test recorded coverage, and capture failed for #{files}#{full_reload ? '.' : ''}#{note}"
       end
 
       files = coverage_map.failed_clean_tests
@@ -261,8 +264,16 @@ module Mutineer
       also = timeouts.empty? ? "" : " Also, #{clean_timeout_message(timeouts)}"
       detail = clean_failure_detail(coverage_map, files)
       raise SmokeCheckError,
-            "#{ExternalBackend.generic_env_hint}. Failed: #{files.join(', ')}.#{seed_hint}#{also}#{detail}"
+            "#{ExternalBackend.generic_env_hint}. Failed: #{files.join(', ')}.#{note}#{seed_hint}#{also}#{detail}"
     end
+
+    # Text added after the file list when a full_reload check is red. The
+    # reload ran first, so a suite that is green without the strategy lost
+    # state that the boot set outside `config.to_prepare`.
+    FULL_RELOAD_UNCLEAN = " This run uses --strategy full_reload, so each check reloads the app first. " \
+                          "If these tests pass without --strategy full_reload, the app sets state at boot " \
+                          "outside config.to_prepare and the reload loses it. Move that setup into " \
+                          "config.to_prepare, or run without --strategy full_reload."
 
     # Says which clean checks hit their deadline and how to raise it. It names
     # the longest deadline that passed: the combined check's deadline can be
@@ -787,15 +798,15 @@ module Mutineer
     # block is the original method when the call's line ran at load (#435).
     # The line of `each` on an empty array counts without the block, so a block
     # that is not one of those calls is not `ran_at_load` here (#286). The
-    # reach probe decides it ({stored_block_verdict}, #493). Re-running the
-    # caller's class body is #389. `CI` is not read here. Rails eager load,
+    # reach probe decides it ({stored_block_verdict}, #493). Giving a verdict
+    # to a line that full_reload runs again is #669. `CI` is not read here. Rails eager load,
     # which the test env turns on when `CI` is set, is what puts the line in
     # the load set.
     #
     # A one-line or endless def keeps its body on the `def` line, so it uses
     # the method's own call count at load instead (#209), for code that runs
     # each time the method does ({StatementLines.runs_with_method?}). A block
-    # on that `def` line is unchanged (#389).
+    # on that `def` line is unchanged (#669).
     #
     # @param source_file [String] the mutated source file path.
     # @param mutation [Mutineer::Mutation] the mutation.
@@ -834,7 +845,7 @@ module Mutineer
     #
     # False for a `:maybe` selection: {selection_verdict} decides it (#254,
     # #345). False for a body on the `def` line: that line counts when the
-    # method is defined (#389). False for a def that reload places from a
+    # method is defined (#669). False for a def that reload places from a
     # concern's hook block ({hook_mutant}): the probe is only in the placed
     # def, and a class that includes the concern during a test gets its def
     # from the file text, which has no probe. A test can run that def with

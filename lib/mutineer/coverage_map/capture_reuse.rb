@@ -243,6 +243,7 @@ module Mutineer
           cached["sources"].is_a?(Hash) && cached["sources"].all? { |k, v| k.is_a?(String) && v.is_a?(String) } &&
           cached["map"].all? { |k, v| k.is_a?(String) && strings.(v) } &&
           %w[load_lines load_methods].all? { |key| cached[key].nil? || strings.(cached[key]) } &&
+          cached.key?(DEF_ENTRY) &&
           well_formed_timings?(cached["timings"]) &&
           (!cached.key?("work_tree") || well_formed_work_tree?(cached["work_tree"]))
       end

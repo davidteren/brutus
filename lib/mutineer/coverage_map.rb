@@ -106,6 +106,11 @@ module Mutineer
     # map (#421). A cache saved before these keys existed is rebuilt once.
     PARTIAL_CACHE_KEYS = %w[run_inputs sources skeletons tests load_method_bodies].freeze
 
+    # A cache saved before one method entry per def (start line and start
+    # column, summed across owners) is rebuilt once. Two owners of one def
+    # used to look like two methods on the line, so the line was skipped.
+    DEF_ENTRY = "def_entry"
+
     # Key for the paired tests that kept load-only lines when the map was
     # saved. {Pairing.infer_tests} reads files that are not in this run. An
     # exact spec replaces split tests, and the content digest does not see a
@@ -131,6 +136,12 @@ module Mutineer
     #
     # @return [Float, nil]
     attr_reader :clean_check_seconds
+
+    # Tests that called a method of a class from before a full reload, and the
+    # sources they reached that way. Those tests get no credit for those sources.
+    #
+    # @return [Hash{String => Array<String>}] project-relative test path to source paths.
+    attr_reader :stale_reach
 
     # The source lines that ran while the app booted or the sources and the
     # `--require` files loaded, before any test ran, as a Set of "file:line"
@@ -173,12 +184,13 @@ module Mutineer
     # @param timings [Hash{String => Float}] capture seconds per test file ({#timings}).
     # @param clean_timeouts [Hash{String => Numeric}] clean checks that timed out ({#clean_timeouts}).
     # @param clean_check_seconds [Float, nil] seconds the clean checks ran ({#clean_check_seconds}).
+    # @param stale_reach [Hash] tests that called a pre-reload class ({#stale_reach}).
     # @param fallback [Boolean] the daemon could not build a map ({#fallback?}).
     # @return [Mutineer::CoverageMap] a query-only map.
     def self.from_data(map:, failed_test_files:, project_root:, failed_clean_tests: [],
                        failed_clean_details: {}, load_lines: [],
                        load_methods: [], timings: {}, clean_timeouts: {}, clean_check_seconds: nil,
-                       fallback: false)
+                       stale_reach: {}, fallback: false)
       instance = allocate
       instance.instance_variable_set(:@fallback, fallback)
       instance.instance_variable_set(:@map, map || {})
@@ -190,6 +202,7 @@ module Mutineer
       instance.instance_variable_set(:@failed_clean_details, failed_clean_details || {})
       instance.instance_variable_set(:@clean_timeouts, clean_timeouts || {})
       instance.instance_variable_set(:@clean_check_seconds, clean_check_seconds)
+      instance.instance_variable_set(:@stale_reach, stale_reach.is_a?(Hash) ? stale_reach : {})
       instance.instance_variable_set(:@project_root, FsPath.read(project_root))
       instance
     end
@@ -198,7 +211,12 @@ module Mutineer
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
-                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false)
+                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false,
+                   strategy: nil)
+      # True for a full_reload capture: only a class the reload built counts,
+      # and a test that called a class from before the reload loses that file.
+      @full_reload = strategy == "full_reload"
+      @stale_reach = {}
       # True when the parent loaded every source's class before the capture
       # (redefine with a boot file, Runner.preload_owners). Those class bodies
       # then run in no test, so the map differs from one without the preload;

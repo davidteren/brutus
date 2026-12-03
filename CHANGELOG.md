@@ -66,6 +66,24 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
+  The default stays `reload`. It needs `--daemon` and Minitest, and an app
+  on MRI Ruby 3.2 or later that can reload. Each daemon boots with class
+  reloading on, and each fork reloads the app and loads every class before
+  the tests, so a class body runs once. Five of the six callback cases in
+  #479 then get the verdict of a fresh process. The sixth, a value a
+  validator reads while the class loads, stays `ran_at_load`. A source the
+  reloading autoloader does not manage is `unplaceable`. A test that calls
+  a named class kept from boot gets no credit for that file. A class with no
+  name counts as live, so a test that reaches a source only through one can
+  still get credit. The run says so.
+  On Fizzy the reload adds about 0.5 seconds to each fork, and each
+  coverage capture reloads once. A line the reload runs again still has no
+  verdict. A def behind a guard the reload does not re-run stays
+  `unplaceable`. There is no in-process mode, no RSpec, and no lazy-load
+  mode. A second database role, such as `reading:`, keeps the shared
+  database. See `docs/rails-setup.md`.
+
 - **Macro mutants on `--test-command` (#397).** Two Tier-3 operators,
   `macro_removal` and `macro_option_removal`, remove a class-body macro
   (`has_many`, `validates`, `scope`, a callback and others) or one of its
@@ -93,7 +111,7 @@ All notable changes to this project are documented here. The format is based on
 
 - **`summary.backend` and `summary.strategy` in the JSON report (#245).**
   They name the path that made the verdicts: `daemon`, `in_process` or
-  `test_command`, and `reload` or `redefine`. The human and HTML reports
+  `test_command`, and `reload`, `redefine` or `full_reload`. The human and HTML reports
   print one `Backend:` row. A `--baseline` run whose baseline was recorded
   with the other strategy says so on stderr; its exit code does not change.
   Schema `2.0`.
@@ -371,6 +389,14 @@ All notable changes to this project are documented here. The format is based on
   `--coverage-from` refuses a capture from an earlier version (exit 2, `it records no git state`), and refuses every capture while the project holds a path that cannot be fingerprinted.
 
 ### Fixed
+
+- **One coverage entry for each def, on every strategy (#389). Score change.**
+  A def in a hook block that two classes include used to list two methods
+  on one line, so that line was skipped and its mutants were `no_coverage`
+  on an eager-loaded run. The line now counts once, with the calls of every
+  owner added. The first run after the upgrade captures every test again.
+  A score, a `--threshold` result and a `--baseline` new-survivor list can
+  change. The Fizzy sample did not move.
 
 - **Reload keeps a class builder when a `redo` restarts only an inner block (#643).**
   Since 1.11.0, any `redo` in a class-builder block made `--strategy reload` and `--daemon` treat that constant as code that runs again, so each load built a new class. A `redo` in a method, a nested block, a lambda or a loop body restarts that one, not the builder. A subclass or an instance in another file then kept the old class, and a mutant in the builder scored `survived` with no message. Reload now keeps the class unless the `redo` restarts the builder block itself: one in the block's own statements, in a class or module body inside it, in a block's or lambda's parameter default, in a def's receiver, or in a `for` collection or index (a `redo` in a rescue inside the index restarts the block around the `for`). `--strategy redefine` and `--test-command` already ran that mutant. After the upgrade, `survived` can fall and `killed` can rise for such a file, so a score, a `--threshold` result and a `--baseline` new-survivor list can change. The 1.11.0 note for this rule says "the body of a `for` loop"; the index is rerun code too, and has been since that release.
