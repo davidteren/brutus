@@ -28,6 +28,7 @@ DAEMON_TESTS = %w[
   test/daemon_mysql_test.rb
   test/daemon_isolation_test.rb
   test/rails_macro_test_command_test.rb
+  test/rails_macro_full_reload_test.rb
 ].freeze
 
 Rake::TestTask.new(:test) do |t|

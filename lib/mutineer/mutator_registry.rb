@@ -70,7 +70,8 @@ module Mutineer
                        chain_link call_to_receiver operand_removal array_literal
                        condition_true condition_false operator_assignment rescue_body].freeze
 
-    # Class-body macro operators. They are opt-in and need --test-command (#397).
+    # Class-body macro operators. They are opt-in and need --test-command or
+    # the full-reload daemon (#397).
     # {.macro?} is the only test for a macro operator.
     MACRO_NAMES = %w[macro_removal macro_option_removal].freeze
 
@@ -99,9 +100,11 @@ module Mutineer
       "operator_assignment" => "+= <-> -=, *= <-> /=, %= -> *=, **= -> *= (not ||=, &&=)",
       "rescue_body"        => "rescue clause body -> nil, x rescue y -> x rescue nil",
       "macro_removal"      => "replace a class-body macro call with nil " \
-                              "(needs --test-command; --operators replaces the defaults, so list them too)",
+                              "(needs --test-command, or --daemon --strategy full_reload on Minitest; " \
+                              "--operators replaces the defaults, so list them too)",
       "macro_option_removal" => "replace one keyword option of a class-body macro call with **{} " \
-                                "(needs --test-command; --operators replaces the defaults, so list them too)"
+                                "(needs --test-command, or --daemon --strategy full_reload on Minitest; " \
+                                "--operators replaces the defaults, so list them too)"
     }.freeze
 
     # Resolves operator names to classes.

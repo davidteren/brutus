@@ -269,25 +269,31 @@ module Mutineer
     end
 
     # Refuse the class-body macro operators on a backend that cannot place a
-    # class-body edit (#397). Only `--test-command` runs each mutant in a new
-    # process that loads the edited file once. No flag turns a file's `rails:`
-    # off for one run, so the text says to drop that key (#660).
+    # class-body edit (#397). `--test-command` and `--daemon --strategy
+    # full_reload` each load the edited file in a process that builds the class
+    # once. This passes on {#full_reload?} alone, so {#check_full_reload!} still
+    # gives its own message when that strategy has no daemon. No flag turns a
+    # file's `rails:` off for one run, so the text says to drop that key (#660).
+    # `strategy` has no config-file key.
     #
     # @return [void]
     # @raise [Mutineer::ConfigError] when `operators` names a macro operator
-    #   and `test_command` is not set.
+    #   and neither `test_command` nor `full_reload` is set.
     def check_macro_operators!
-      return if test_command
+      return if test_command || full_reload?
       return unless (operators || MutatorRegistry::DEFAULT_NAMES).any? { |name| MutatorRegistry.macro?(name) }
 
       raise ConfigError,
-            "the operators macro_removal and macro_option_removal need --test-command. They change a class body. " \
+            "the operators macro_removal and macro_option_removal need --test-command, " \
+            "or --daemon with --strategy full_reload. They change a class body. " \
             "--strategy reload loads the file again over the class that exists, so a removed macro stays in effect. " \
             "--strategy redefine loads one method only, so it cannot load a class-body edit. " \
-            "Use --test-command \"bin/rails test %{files}\" or \"bundle exec rspec %{files}\" " \
-            "(without --rails, --boot or --daemon, and with no rails: or boot: key in #{CONFIG_FILE}), " \
-            "or remove both names from #{origin(:operators)}. " \
-            "See https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#class-body-macros"
+            "For the daemon, add --daemon --strategy full_reload on the command line " \
+            "(Minitest only; strategy has no #{CONFIG_FILE} key). " \
+            "Or use --test-command \"bin/rails test %{files}\" or \"bundle exec rspec %{files}\" " \
+            "(without --rails, --boot or --daemon, and with no rails: or boot: key in #{CONFIG_FILE}). " \
+            "Or remove both names from #{origin(:operators)}. " \
+            "See docs/rails-setup.md, \"Class-body macros\"."
     end
 
     # Walk from `start` toward `home`, returning the first .mutineer.yml path found

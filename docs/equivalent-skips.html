@@ -171,7 +171,7 @@ ignore:
     <p>On the Fizzy copy measured for <a href="https://github.com/davidteren/mutineer/issues/418">#418</a>, this skip declined none of the rescue bodies in <code>app/</code> and <code>lib/</code>.</p>
 
     <h2 id="macro-option-removal">Macro option removal</h2>
-    <p>The <code>macro_option_removal</code> operator is not in the default set, and in 2.0 it runs only with <code>--test-command</code> (<a href="https://github.com/davidteren/mutineer/issues/397">#397</a>). It replaces one keyword option of a class-body macro with <code>**{}</code>. It skips an option when Rails raises without it while the file loads:</p>
+    <p>The <code>macro_option_removal</code> operator is not in the default set. In 2.0 it runs with <code>--test-command</code> or with <code>--daemon --strategy full_reload</code> on Minitest (<a href="https://github.com/davidteren/mutineer/issues/397">#397</a>). It replaces one keyword option of a class-body macro with <code>**{}</code>. It skips an option when Rails raises without it while the file loads:</p>
     <ul>
       <li>The last validator key of <code>validates</code>, such as <code>presence:</code> in <code>validates :name, presence: true, allow_nil: true</code>. <code>if</code>, <code>unless</code>, <code>on</code>, <code>allow_blank</code>, <code>allow_nil</code>, <code>strict</code> and <code>except_on</code> are not validators.</li>
       <li>The last required key of a <code>validates_*_of</code> call, such as <code>with:</code> of <code>validates_format_of</code> or <code>in:</code> of <code>validates_inclusion_of</code>.</li>

@@ -220,6 +220,22 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "--strategy full_reload needs --daemon"
   end
 
+  def test_full_reload_without_the_daemon_and_with_a_macro_operator_gives_the_20_g_message
+    _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--no-daemon", "--strategy", "full_reload",
+                              "--operators", "macro_removal")
+    assert_equal 2, status.exitstatus, err
+    assert_equal 1, err.scan("mutineer:").size, err
+    assert_includes err, "--strategy full_reload needs --daemon"
+    refute_includes err, "macro_removal and macro_option_removal need"
+  end
+
+  def test_test_command_with_full_reload_and_a_macro_operator_gives_the_20_g_message
+    _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--strategy", "full_reload",
+                              "--operators", "macro_option_removal", "--test-command", "ruby %{files}")
+    assert_equal 2, status.exitstatus, err
+    assert_includes err, "--test-command cannot be combined with --strategy full_reload"
+  end
+
   def test_full_reload_with_rspec_keeps_the_daemon_rejection
     _, err, status = mutineer("run", "x.rb", "--test", "t_spec.rb", "--daemon", "--rails",
                               "--framework", "rspec", "--strategy", "full_reload")

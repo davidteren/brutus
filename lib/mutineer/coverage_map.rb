@@ -166,6 +166,21 @@ module Mutineer
     # @return [Hash{String => Float}]
     attr_reader :timings
 
+    # Capture seconds shipped beside a daemon map for a macro mutant's deadline
+    # (#397). {#order_tests} does not read these: on the daemon they would
+    # reorder a method mutant's tests.
+    #
+    # @return [Hash{String => Numeric}]
+    def capture_timings
+      @capture_timings || {}
+    end
+
+    # @param timings [Hash] project-relative path to capture seconds.
+    # @return [Hash]
+    def capture_timings=(timings)
+      @capture_timings = timings.is_a?(Hash) ? timings : {}
+    end
+
     # Build a QUERY-ONLY map from data captured elsewhere (the daemon builds the
     # map app-side and ships `map` + `failed_test_files` over IPC; the tool
     # reconstructs it here for per-mutant selection). Skips the capture machinery
@@ -212,10 +227,13 @@ module Mutineer
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
                    extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false,
-                   strategy: nil)
+                   strategy: nil, check_every_test: false)
       # True for a full_reload capture: only a class the reload built counts,
       # and a test that called a class from before the reload loses that file.
       @full_reload = strategy == "full_reload"
+      # A macro job runs the test files of the run, except a failed capture and
+      # a stale-reach file, so each clean check covers every test file (#397).
+      @check_every_test = check_every_test == true
       @stale_reach = {}
       # True when the parent loaded every source's class before the capture
       # (redefine with a boot file, Runner.preload_owners). Those class bodies

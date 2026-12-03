@@ -104,14 +104,15 @@ module Mutineer
     # while it loads ({#makes_load_time_skip}, #543). `full_reload` builds a new
     # class, so those defs run once with the mutant. A def behind a guard on a
     # constant the reload does not remove ({#not_reloaded}) stays unplaceable.
-    # A macro edit is placeable there: the class body runs once (#397).
+    # A macro edit is placeable only under `full_reload`, and there the same
+    # {#not_reloaded} rule decides: the class body runs once (#397).
     #
     # @param strategy [String] `"reload"`, `"redefine"` or `"full_reload"`.
     # @return [Boolean]
     def unplaceable?(strategy)
-      return not_reloaded == true if strategy == "full_reload"
       # A macro edit changes the class body. Reload and redefine cannot load it (#397).
-      return true if macro?
+      return true if macro? && strategy != "full_reload"
+      return not_reloaded == true if strategy == "full_reload"
       return owner_unknown == true if strategy == "redefine"
 
       (hook_block == true && reload_hook_call.nil?) || in_superclass_block == true || not_reloaded == true ||

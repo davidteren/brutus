@@ -1626,6 +1626,14 @@ module Mutineer
       # matches the printed list. `unscoped` counts every source, as the real
       # run's empty-run rule does.
       jobs, ignored_results, unscoped = JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
+      if config.daemon
+        macro_jobs = jobs.select { |_subject, mutation, _id| MutatorRegistry.macro?(mutation.operator.to_s) }
+        # The same list a real run boots with. `since_tests` is `config.tests`
+        # when this dry run did not pair, which is the CLI path.
+        notice = JobPlan.macro_notice(macro_jobs, JobPlan.since_tests(config, jobs),
+                                      project_root: config.project_root, cost: true)
+        warn notice if notice
+      end
       warn_dry_run_empty(config, jobs, ignored_results, unpaired_files, unscoped, in_unpaired)
       ignored = ignored_results.size
       # One valid? pass for both formats: Mutation#valid? re-parses the whole file.

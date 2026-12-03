@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "minitest/mock"
 require "open3"
 require "tmpdir"
 require "fileutils"
@@ -186,6 +187,7 @@ class CliTest < Minitest::Test
       assert_equal 2, status.exitstatus, err
       err.each_line { |line| assert_match(/\Amutineer:/, line, line) }
       assert_includes err, "--test-command"
+      assert_includes err, "--strategy full_reload"
       assert_includes err, "remove both names from --operators."
       refute Dir.exist?(File.join(dir, ".mutineer")), "nothing ran"
     end
@@ -209,6 +211,53 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_daemon_dry_run_with_no_test_omits_the_macro_file_count
+    Dir.mktmpdir("mutineer-macro-dry-daemon") do |dir|
+      File.write(File.join(dir, "card.rb"), "class Card\n  validates :name, presence: true\nend\n")
+      File.write(File.join(dir, "boot.rb"), "\n")
+      _out, err, status = mutineer("run", "card.rb", "--dry-run", "--daemon", "--boot", "boot.rb",
+                                   "--strategy", "full_reload", "--operators", "macro_removal", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "1 macro mutant (macro_removal): it runs the test files of the run, except a failed capture"
+      refute_includes err, "0 here"
+      refute_includes err, ", 0"
+      assert_equal 1, err.lines.grep(/\A\[mutineer\] \d+ macro mutant/).size, err
+    end
+  end
+
+  # A dry run that already holds pairing rows names the same tests a real run
+  # would boot, not the list from before `--since` (#397).
+  def test_a_daemon_dry_run_notice_uses_the_narrowed_since_tests
+    Dir.mktmpdir("mutineer-macro-dry-since") do |dir|
+      source = File.join(dir, "card.rb")
+      File.write(source, "class Card\n  validates :name, presence: true\nend\n")
+      File.write(File.join(dir, "boot.rb"), "\n")
+      kept = File.join(dir, "kept_test.rb")
+      other = File.join(dir, "other_test.rb")
+      File.write(kept, "class T; end\n")
+      File.write(other, "class T; end\n")
+      config = Mutineer::Config.new(
+        sources: [source], tests: [kept, other], project_root: dir,
+        operators: %w[macro_removal], daemon: true, boot: "boot.rb",
+        strategy: "full_reload", framework: "minitest", since: "HEAD",
+        since_paired_tests: true, dry_run: true
+      )
+      config.tests_by_source = { source => [kept] }
+      pass = lambda { |jobs, ignored, *_rest, **_kwargs|
+        [jobs, ignored, jobs.size]
+      }
+      _out, err = capture_io do
+        status = nil
+        Mutineer::JobPlan.stub(:scope_since, pass) do
+          status = assert_raises(SystemExit) { Mutineer::CLI.dry_run(config) }
+        end
+        assert_equal 0, status.status
+      end
+      assert_includes err, "the one test file of the run"
+      refute_includes err, "2 test files"
+    end
+  end
+
   def test_runs_without_macro_operators_are_unchanged
     Dir.mktmpdir("mutineer-macro-default") do |dir|
       File.write(File.join(dir, "plain.rb"), "class Card\n  def total(a, b)\n    a + b\n  end\nend\n")
@@ -227,8 +276,8 @@ class CliTest < Minitest::Test
   def test_list_operators_marks_macro_operators
     out, _, status = mutineer("--list-operators")
     assert_equal 0, status.exitstatus
-    assert_match(/macro_removal\s+tier 3\s+disabled.*needs --test-command/, out)
-    assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command/, out)
+    assert_match(/macro_removal\s+tier 3\s+disabled.*needs --test-command, or --daemon --strategy full_reload on Minitest/, out)
+    assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command, or --daemon --strategy full_reload on Minitest/, out)
   end
 
   # An --only that names a macro matches nothing without a macro operator, so

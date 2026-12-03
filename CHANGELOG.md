@@ -100,8 +100,9 @@ All notable changes to this project are documented here. The format is based on
 - **Macro mutants on `--test-command` (#397).** Two Tier-3 operators,
   `macro_removal` and `macro_option_removal`, remove a class-body macro
   (`has_many`, `validates`, `scope`, a callback and others) or one of its
-  keyword options. They are off by default. In 2.0 they run only with
-  `--test-command`; every other backend exits 2 and names that flag, and a
+  keyword options. They are off by default. In 2.0 they run with
+  `--test-command`, and with `--daemon --strategy full_reload` on Minitest (below).
+  Every other backend exits 2 and names both, and a
   minor release can let more backends run them. `macro_option_removal`
   declines an option that Rails needs while the file loads, including a
   dependent key beside a remaining keyword splat, and `multiline:` beside an
@@ -113,7 +114,9 @@ All notable changes to this project are documented here. The format is based on
   such as `Card.has_many(:entropies)` or `Card.before_save()`, in the JSON
   `subject` field and in `--only`; it is not a method name, so do not split
   it as `Class.method`. Only the test files of the run judge a macro mutant,
-  so pass a wide `--test`. `--test-command` keeps `BUNDLE_WITH` so optional
+  so pass a wide `--test`. On the daemon, that run drops a failed capture and
+  a test that reached the source through a class from before the reload.
+  `--test-command` keeps `BUNDLE_WITH` so optional
   Gemfile groups still activate. If the clean run fails with
   `Gem::LoadError` for `uri`, your Mutineer has issue #611: no setting of
   Mutineer avoids it, so update to a release with its fix. Limits: #656
@@ -121,6 +124,19 @@ All notable changes to this project are documented here. The format is based on
   (`with_options`, conditions, `class << self`), #659 (share of load-error
   mutants), #660 (no flag turns `rails` off), #661 (ids of calls that share
   a name).
+
+- **Macro mutants on the full-reload daemon (#397).** `--daemon --strategy full_reload`
+  (Minitest) accepts `macro_removal` and `macro_option_removal`. Each macro mutant runs
+  the test files of the run except a failed capture and a test that reached the
+  source through a class from before the reload, because a class-body line runs at load and the
+  reload clears that coverage. The combined clean check then covers each test
+  file of a run that has a macro job. `strategy` has no `.mutineer.yml` key, so the command needs
+  `--strategy full_reload`. A run that names the operators and omits the flag
+  exits 2. On one Rails app, a survivor with 108 test files took 55 s.
+  A test that holds the class from before the reload, and that calls no method
+  the source defines, is not in that dropped set and can miss the mutant
+  (#683, the macro form of #668). A cheaper selection that still matches a
+  fresh process is #684. See `docs/rails-setup.md`.
 
 - **`summary.backend` and `summary.strategy` in the JSON report (#245).**
   They name the path that made the verdicts: `daemon`, `in_process` or
