@@ -491,11 +491,13 @@ module Mutineer
         worker_db = @worker_db
         schema = @schema_path
         full = @full_reload
+        sources = Array(@cfg["sources"])
         lambda do
           close_protocol
           worker_db&.after_fork(0, schema, seed: true)
           if full
-            FullReload.reload!
+            # Same autoload-only load as a mutant fork, before the test runs.
+            FullReload.reload!(autoload_sources: sources)
             worker_db&.route_again
           end
         end

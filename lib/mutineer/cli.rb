@@ -102,7 +102,7 @@ module Mutineer
         --jobs N             Parallel worker count (default: processor count);
                              --test-command, --fail-fast, or an in-process
                              --rails run forces 1
-        --strategy NAME      reload (whole file), redefine (one method) or full_reload (a Rails app with --daemon only: reloads the app for each mutant); default: reload
+        --strategy NAME      reload (whole file), redefine (one method) or full_reload (Rails, Minitest, the daemon, MRI Ruby 3.2 or later: reloads the app for each mutant); default: reload
         --timeout SECONDS    Per-mutant time limit for in-process runs (default: 10;
                              not with --daemon or --test-command; the daemon limit
                              is 60 seconds); a mutant over it is a timeout,

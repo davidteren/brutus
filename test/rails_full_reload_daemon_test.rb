@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require "mutineer/config"
+require "mutineer/rails_worker_db"
 require "mutineer/runner"
 
 # Daemon proof for --strategy full_reload (#389, #479). The fixture app has
@@ -78,6 +79,8 @@ class RailsFullReloadDaemonTest < Minitest::Test
       full, = run_app(source, test)
     end
 
+    refute_empty reloaded.results
+    refute_empty full.results
     assert reloaded.results.all?(&:unplaceable?), reloaded.results.map(&:status).tally.inspect
     assert full.results.all?(&:killed?), full.results.map(&:status).tally.inspect
   end
@@ -203,8 +206,7 @@ class RailsFullReloadDaemonTest < Minitest::Test
           capture_subprocess_io { run_app(["app/models/order.rb"], ["test/models/route_probe_test.rb"], jobs: 2) }
         end
         lines = File.readlines(log, chomp: true)
-        refute_empty lines
-        lines.each { |line| assert_includes %w[test-0.sqlite3 test-1.sqlite3], line }
+        assert_equal worker_database_names.sort, lines.uniq.sort
       end
     end
     refute File.exist?(File.join(APP, "storage", "test-0-0.sqlite3"))
@@ -291,6 +293,24 @@ class RailsFullReloadDaemonTest < Minitest::Test
 
   def ids(aggregate)
     aggregate.results.map { |result| [result.id, result.status] }.sort
+  end
+
+  # Names the route probe logs for worker 0 and worker 1. The probe writes
+  # `File.basename` of the database, which is the worker name on Postgres and MySQL.
+  #
+  # @return [Array<String>]
+  def worker_database_names
+    db = Mutineer::RailsWorkerDb
+    case ENV["DB"]
+    when "postgres"
+      base = ENV.fetch("PGDATABASE", "mutineer_rails_test")
+      [0, 1].map { |slot| db.postgres_worker_database(base, slot) }
+    when "mysql"
+      base = ENV.fetch("MYSQL_DATABASE", "mutineer_rails_test")
+      [0, 1].map { |slot| db.mysql_worker_database(base, slot) }
+    else
+      %w[test-0.sqlite3 test-1.sqlite3]
+    end
   end
 
   def with_env(pairs)

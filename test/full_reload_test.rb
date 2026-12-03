@@ -208,7 +208,7 @@ class FullReloadTest < Minitest::Test
         File.write(source, "def widget_value; :original; end\n")
         File.write(mutant, "def widget_value; :mutant; end\n")
         $VERBOSE = true
-        with_rails(reload: -> { raise "stop" if $VERBOSE }) do
+        with_rails(reload: -> { raise "stop" }) do
           Mutineer::FullReload.reload!(source, mutant) rescue nil
         end
         $VERBOSE
@@ -216,6 +216,25 @@ class FullReloadTest < Minitest::Test
     end
 
     assert_equal true, verbose
+  end
+
+  def test_a_clean_reload_loads_an_autoload_only_source
+    seen = in_fork do
+      Dir.mktmpdir do |dir|
+        kept = File.join(dir, "kept.rb")
+        other = File.join(dir, "other.rb")
+        File.write(kept, "KEPT = 1\n")
+        File.write(other, "OTHER = 1\n")
+        loaded = []
+        with_rails(load_file: ->(path) { loaded << File.basename(path) },
+                   cpath: ->(path) { File.basename(path) == "kept.rb" ? "Kept" : nil }) do
+          Mutineer::FullReload.reload!(autoload_sources: [kept, other])
+        end
+        loaded
+      end
+    end
+
+    assert_equal ["kept.rb"], seen
   end
 
   def test_unmanaged_lists_a_file_the_main_loader_does_not_manage
@@ -330,11 +349,10 @@ class FullReloadTest < Minitest::Test
 
   def with_rails(cache_classes: false, reload: nil, load_file: nil, cpath: nil)
     loader = Object.new
-    if load_file
-      loader.define_singleton_method(:load_file) { |path| load_file.call(path) }
-    elsif cpath == false
+    loader.define_singleton_method(:load_file) { |path| load_file.call(path) } if load_file
+    if cpath == false
       # An older Zeitwerk: no cpath_expected_at.
-    else
+    elsif cpath || !load_file
       answer = cpath || ->(_path) { nil }
       loader.define_singleton_method(:cpath_expected_at) { |path| answer.call(path) }
     end

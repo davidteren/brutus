@@ -475,6 +475,10 @@ class DaemonPostgresTest < Minitest::Test
   def test_full_reload_connects_to_uses_the_worker_database
     log = File.join(APP, "tmp", "postgres-routes-#{Process.pid}")
     FileUtils.rm_f(log)
+    prior = {
+      "MUTINEER_CONNECTS_TO" => ENV["MUTINEER_CONNECTS_TO"],
+      "MUTINEER_ROUTE_LOG" => ENV["MUTINEER_ROUTE_LOG"]
+    }
     ENV["MUTINEER_CONNECTS_TO"] = "writing"
     ENV["MUTINEER_ROUTE_LOG"] = log
     config = config_for(2)
@@ -483,11 +487,9 @@ class DaemonPostgresTest < Minitest::Test
     capture_subprocess_io { Mutineer::Runner.execute(config) }
     expected = [0, 1].map { |slot| Mutineer::RailsWorkerDb.postgres_worker_database(BASE, slot) }
     lines = File.readlines(log, chomp: true)
-    refute_empty lines
-    lines.each { |line| assert_includes expected, line }
+    assert_equal expected.sort, lines.uniq.sort
   ensure
-    ENV.delete("MUTINEER_CONNECTS_TO")
-    ENV.delete("MUTINEER_ROUTE_LOG")
+    prior&.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
     FileUtils.rm_f(log) if log
   end
 

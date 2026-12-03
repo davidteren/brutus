@@ -893,6 +893,8 @@ class CoverageMapTest < Minitest::Test
                               /not the shape a coverage cache saves/],
       "a malformed map" => [->(_root, cache) { edit_cache.(cache) { |c| c["map"] = { "alpha.rb:5" => "alpha_test.rb" } } },
                             /not the shape a coverage cache saves/],
+      "a capture from before one entry per def" => [->(_root, cache) { edit_cache.(cache) { |c| c.delete("def_entry") } },
+                                                    /not the shape a coverage cache saves/],
       "a missing file" => [->(_root, cache) { File.delete(cache) }, /cannot be read/]
     }
     cases.each do |name, (change, error, captured)|
@@ -1745,6 +1747,26 @@ class CoverageMapTest < Minitest::Test
       assert_equal %w[caller_test.rb mail_test.rb price_test.rb], captured_files(events)
       assert_empty partial.failed_test_files
       assert_empty JSON.parse(File.read(path))["failed_test_files"]
+    end
+  end
+
+  # A test recorded only in stale_reach is absent from the line map. A
+  # same-line edit of that source captures it again.
+  def test_partial_recapture_includes_a_stale_reach_test
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      capture_io { partial_map(dir, cache) }
+      path = File.join(cache, "coverage.json")
+      saved = JSON.parse(File.read(path))
+      saved["stale_reach"] = { "test/mail_test.rb" => ["lib/price.rb"] }
+      File.write(path, JSON.generate(saved))
+      src = File.join(dir, "lib/price.rb")
+      File.write(src, File.read(src).sub("n * 2", "n * 2 + 0"))
+      events = with_sentinel(dir) { capture_io { partial_map(dir, cache) } }
+      files = captured_files(events)
+      assert_includes files, "mail_test.rb"
+      refute_includes files, "shelf_test.rb"
     end
   end
 
@@ -3487,25 +3509,27 @@ class CoverageMapTest < Minitest::Test
     missing = Class.new
     Object.const_set(:FullReloadMissingProbe, missing)
     Object.send(:remove_const, :FullReloadMissingProbe)
-    File.write(path = File.join(Dir.tmpdir, "full_reload_autoload_probe.rb"), "class FullReloadAutoloadProbe; end\n")
-    Object.autoload(:FullReloadAutoloadProbe, path)
-    pending = Class.new
-    pending.define_singleton_method(:name) { "FullReloadAutoloadProbe" }
-    nameless = Class.new
-    rows = {
-      live_now: [FullReloadLiveProbe, true],
-      replaced: [replaced, false],
-      missing: [missing, false],
-      orphan: [orphan, false],
-      pending: [pending, false],
-      singleton_live: [FullReloadLiveProbe.singleton_class, true],
-      singleton_old: [replaced.singleton_class, false],
-      nameless: [nameless, true]
-    }
-    rows.each do |name, (owner, expected)|
-      assert_equal expected, map.send(:live_owner?, owner), name
+    Dir.mktmpdir do |probe_dir|
+      File.write(path = File.join(probe_dir, "full_reload_autoload_probe.rb"), "class FullReloadAutoloadProbe; end\n")
+      Object.autoload(:FullReloadAutoloadProbe, path)
+      pending = Class.new
+      pending.define_singleton_method(:name) { "FullReloadAutoloadProbe" }
+      nameless = Class.new
+      rows = {
+        live_now: [FullReloadLiveProbe, true],
+        replaced: [replaced, false],
+        missing: [missing, false],
+        orphan: [orphan, false],
+        pending: [pending, false],
+        singleton_live: [FullReloadLiveProbe.singleton_class, true],
+        singleton_old: [replaced.singleton_class, false],
+        nameless: [nameless, true]
+      }
+      rows.each do |name, (owner, expected)|
+        assert_equal expected, map.send(:live_owner?, owner), name
+      end
+      assert_equal loaded, $LOADED_FEATURES
     end
-    assert_equal loaded, $LOADED_FEATURES
   ensure
     Object.send(:remove_const, :FullReloadLiveProbe) if defined?(FullReloadLiveProbe)
     if Object.autoload?(:FullReloadAutoloadProbe)
@@ -3534,6 +3558,8 @@ class CoverageMapTest < Minitest::Test
     full = Mutineer::CoverageMap.new(**args, strategy: "full_reload")
     assert_equal plain.send(:compute_digest), reload.send(:compute_digest)
     refute_equal plain.send(:compute_digest), full.send(:compute_digest)
+    assert_equal plain.send(:run_inputs_digest), reload.send(:run_inputs_digest)
+    refute_equal plain.send(:run_inputs_digest), full.send(:run_inputs_digest)
   end
 
   def test_a_cache_from_before_the_def_entry_rule_rebuilds_once
@@ -3592,7 +3618,7 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  def test_full_reload_drops_a_source_that_old_code_ran_in
+  def test_full_reload_drops_lines_a_stale_owner_ran
     Dir.mktmpdir do |dir|
       source = File.join(dir, "note.rb")
       test = File.join(dir, "note_test.rb")
@@ -3616,10 +3642,42 @@ class CoverageMapTest < Minitest::Test
       }) do
         payload = map.send(:fork_capture, test, [source], nil)
       end
-      assert_equal({}, payload["coverage"])
+      assert_equal [nil], payload["coverage"][source]
       assert_includes payload["stale_sources"], source
     end
   ensure
     Object.send(:remove_const, :FullReloadStaleNote) if defined?(FullReloadStaleNote)
+  end
+
+  def test_full_reload_keeps_a_live_method_when_old_code_also_ran
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, "note.rb")
+      test = File.join(dir, "note_test.rb")
+      File.write(source, "class Note\n  def stale = true\n  def live = true\nend\n")
+      File.write(test, "class NoteTest < Minitest::Test; def test_ok; assert true; end; end\n")
+      Object.const_set(:FullReloadMixedNote, Class.new)
+      old = FullReloadMixedNote
+      Object.send(:remove_const, :FullReloadMixedNote)
+      Object.const_set(:FullReloadMixedNote, Class.new)
+      live = FullReloadMixedNote
+      map = Mutineer::CoverageMap.new(source_paths: [source], test_paths: [test], project_root: dir,
+                                     strategy: "full_reload", cache_dir: dir)
+      calls = 0
+      payload = nil
+      methods = {
+        [old, :stale, 2, 2, 2, 16] => 5,
+        [live, :live, 3, 2, 3, 14] => 3
+      }
+      Coverage.stub(:result, lambda { |**|
+        calls += 1
+        calls == 1 ? {} : { source => { lines: [0, 1, 1], methods: methods } }
+      }) do
+        payload = map.send(:fork_capture, test, [source], nil)
+      end
+      assert_equal [0, nil, 3], payload["coverage"][source]
+      assert_includes payload["stale_sources"], source
+    end
+  ensure
+    Object.send(:remove_const, :FullReloadMixedNote) if defined?(FullReloadMixedNote)
   end
 end

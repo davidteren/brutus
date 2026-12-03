@@ -1095,6 +1095,13 @@ class ConfigTest < Minitest::Test
     assert_nil Mutineer::Config.new(strategy: "full_reload", daemon: true).check_full_reload!
   end
 
+  def test_check_full_reload_rejects_rspec_on_a_daemon_config
+    config = Mutineer::Config.new(strategy: "full_reload", daemon: true, framework: "rspec")
+    error = assert_raises(Mutineer::ConfigError) { config.check_full_reload! }
+    assert_equal "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)",
+                 error.message
+  end
+
   private
 
   def with_config(yaml)

@@ -196,7 +196,8 @@ class CliDaemonTest < Minitest::Test
   def test_full_reload_with_the_daemon_is_kept
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--strategy", "full_reload")
     refute_includes err, "forcing reload"
-    refute_equal 0, status.exitstatus
+    assert_equal 2, status.exitstatus
+    assert_includes err, "mutineer: no such file: x.rb, t.rb"
   end
 
   def test_full_reload_without_the_daemon_exits_2

@@ -320,6 +320,29 @@ module Mutineer
         methods.any? { |key, count| count.to_i.positive? && !live_owner?(key[0]) }
       end
 
+      # Line counts inside a method a pre-reload class ran. A line that is
+      # also inside a method the reload built is ambiguous, so it is dropped
+      # too. {#lines_with_called_defs} puts the def line of a live method back.
+      #
+      # @api private
+      # @param data [Hash] one file's Coverage result, with `:lines` and `:methods`.
+      # @return [Hash] the same shape, with those lines cleared.
+      def coverage_keeping_live_owners(data)
+        methods = data[:methods]
+        lines = data[:lines]
+        return data unless methods.is_a?(Hash) && lines.is_a?(Array)
+
+        ranges = methods.filter_map do |key, count|
+          next unless count.to_i.positive? && !live_owner?(key[0])
+          next unless key[2].is_a?(Integer) && key[4].is_a?(Integer)
+
+          key[2]..key[4]
+        end
+        kept = lines.dup
+        kept.each_index { |idx| kept[idx] = nil if ranges.any? { |range| range.cover?(idx + 1) } }
+        data.merge(lines: kept)
+      end
+
       # One file's load-time coverage in the shape {#record_load} reads: the line
       # counts, and the `[line, column]` of each method called at least once.
       # {#load_coverage_expression} builds the same shape in a capture child.

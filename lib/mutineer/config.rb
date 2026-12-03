@@ -193,17 +193,21 @@ module Mutineer
       strategy == "full_reload"
     end
 
-    # Refuse `full_reload` outside the daemon. The CLI and {Runner.execute}
-    # both call this: a dry run does not reach the runner, and a library call
-    # does not reach the CLI.
+    # Refuse `full_reload` outside the daemon, and for a framework the daemon
+    # does not run. The CLI and {Runner.execute} both call this: a dry run
+    # does not reach the runner, and a library call does not reach the CLI.
     #
     # @return [void]
-    # @raise [Mutineer::ConfigError] when `full_reload` has no daemon.
+    # @raise [Mutineer::ConfigError] when `full_reload` has no daemon, or the
+    #   framework is not Minitest.
     def check_full_reload!
       return unless full_reload?
-      return if daemon
+      unless daemon
+        raise ConfigError, "--strategy full_reload needs --daemon (it reloads the app in each daemon fork)"
+      end
+      return if framework.nil? || framework == "minitest"
 
-      raise ConfigError, "--strategy full_reload needs --daemon (it reloads the app in each daemon fork)"
+      raise ConfigError, "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)"
     end
 
     # Turn the default daemon on: the `reload` strategy unless the user wrote

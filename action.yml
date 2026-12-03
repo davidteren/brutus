@@ -78,7 +78,7 @@ inputs:
     required: false
     default: ""
   strategy:
-    description: "reload (whole file), redefine (one method) or full_reload (a Rails app with the daemon: reloads the app for each mutant)."
+    description: "reload (whole file), redefine (one method) or full_reload (a Rails app on MRI Ruby 3.2 or later, with the daemon and Minitest: reloads the app for each mutant)."
     required: false
     default: ""
   jobs:

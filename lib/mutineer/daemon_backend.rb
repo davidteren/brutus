@@ -367,7 +367,8 @@ module Mutineer
         empty = CoverageMap.from_data(map: {}, failed_test_files: data["failed_test_files"] || [],
                                       project_root: config.project_root, load_lines: data["load_lines"] || [],
                                       load_methods: data["load_methods"] || [],
-                                      clean_check_seconds: data["clean_check_seconds"])
+                                      clean_check_seconds: data["clean_check_seconds"],
+                                      stale_reach: data["stale_reach"].is_a?(Hash) ? data["stale_reach"] : {})
         # As in process: no coverage and a failed capture stops the run.
         JobPlan.abort_if_unclean!(empty, framework: config.framework, full_reload: full)
         if narrowed
@@ -398,7 +399,8 @@ module Mutineer
       CoverageMap.from_data(map: data["map"], failed_test_files: data["failed_test_files"] || [],
                             project_root: config.project_root, load_lines: data["load_lines"] || [],
                             load_methods: data["load_methods"] || [],
-                            clean_check_seconds: data["clean_check_seconds"])
+                            clean_check_seconds: data["clean_check_seconds"],
+                            stale_reach: data["stale_reach"].is_a?(Hash) ? data["stale_reach"] : {})
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
@@ -455,14 +457,15 @@ module Mutineer
       sources = reach.values.flatten.uniq
       test_noun = tests.size == 1 ? "test file" : "test files"
       source_noun = sources.size == 1 ? "source" : "sources"
-      credit = sources.size == 1 ? "that source" : "those sources"
+      lines = sources.size == 1 ? "the lines that class ran" : "the lines those classes ran"
       whose = sources.size == 1 ? "its" : "their"
       shown = sources.first(3).map { |path| escape_warn(path) }
       text = shown.join(", ")
       text = "#{text} and #{sources.size - shown.size} more" if sources.size > shown.size
       warn "[mutineer] full_reload: #{tests.size} #{test_noun} ran code of #{sources.size} #{source_noun} " \
            "through a class from before the reload (a reference that the app keeps from boot). " \
-           "Those tests get no credit for #{credit}, so #{whose} mutants can score no_coverage. " \
+           "Those tests get no credit for #{lines}, so #{whose} mutants can score no_coverage. " \
+           "A method of the class the reload built still counts. " \
            "Set the reference in config.to_prepare. Sources: #{text}"
       return unless verbose
 

@@ -129,10 +129,11 @@ module Mutineer
                                  .select { |f, _| wanted.include?(f) }
               stale = []
               if @full_reload
-                coverage = coverage.reject do |file, value|
-                  drop = value.is_a?(Hash) && stale_owner_ran?(value[:methods])
-                  stale << file if drop
-                  drop
+                coverage = coverage.to_h do |file, value|
+                  next [file, value] unless value.is_a?(Hash) && stale_owner_ran?(value[:methods])
+
+                  stale << file
+                  [file, coverage_keeping_live_owners(value)]
                 end
               end
               coverage = coverage.transform_values { |v| v.is_a?(Hash) ? lines_with_called_defs(v) : v }

@@ -74,7 +74,10 @@ All notable changes to this project are documented here. The format is based on
   #479 then get the verdict of a fresh process. The sixth, a value a
   validator reads while the class loads, stays `ran_at_load`. A source the
   reloading autoloader does not manage is `unplaceable`. A test that calls
-  a class kept from boot gets no credit for that file, and the run says so.
+  a named class kept from boot gets no credit for the lines that class ran.
+  A method of the class the reload built still counts. A class with no name
+  counts as live, so a test that reaches a source only through one can still
+  get credit. The run says so.
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
   verdict. A def behind a guard the reload does not re-run stays

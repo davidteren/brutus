@@ -1,7 +1,7 @@
 # Rails setup
 
 Use `--rails` to boot Rails once. With Minitest it uses the daemon by default: parallel workers with separate databases; see [More than one database](#more-than-one-database) for an app with several.
-For Ruby older than 3.4, use `--test-command`.
+For Ruby older than 3.4, use `--test-command`. `--strategy full_reload` is the exception: it runs in the app process and needs MRI Ruby 3.2 or later there.
 Start with one model, then follow the [Rails rollout guide](rails.md) to a CI gate.
 
 **Prompt for your coding agent**
@@ -132,7 +132,7 @@ Bootsnap.setup(
 2. The command is `mutineer run app/models --rails --daemon --strategy full_reload`. `--no-daemon`, `--test-command` and RSpec exit 2.
 3. Each daemon boots with class reloading on and loads every class. On Fizzy that adds about 0.5 seconds to each fork, and each coverage capture reloads once.
 4. State set at boot belongs in `config.to_prepare`. A red check stops the run and says: `This run uses --strategy full_reload, so each check reloads the app first. If these tests pass without --strategy full_reload, the app sets state at boot outside config.to_prepare and the reload loses it. Move that setup into config.to_prepare, or run without --strategy full_reload.`
-5. A mutant is `no_coverage` on a file that has tests when those tests called a class kept from boot. The run prints one line that counts those tests and sources and says to set the reference in `config.to_prepare`. A class with no name cannot be checked that way, so a test that reaches a source only through such a class can still get credit ([#668](https://github.com/davidteren/mutineer/issues/668)).
+5. A mutant is `no_coverage` when a test ran its line through a named class kept from boot, including a line that also sits in a method of the class the reload built. A method of the class the reload built still counts when its lines are outside that class. The run prints one line that counts those tests and sources and says to set the reference in `config.to_prepare`. A class with no name cannot be checked that way, so a test that reaches a source only through such a class can still get credit ([#668](https://github.com/davidteren/mutineer/issues/668)).
 6. A source the reloading autoloader does not manage, and a def behind a guard the reload does not run again, are `unplaceable`.
 7. Limits: Minitest and the daemon only ([#671](https://github.com/davidteren/mutineer/issues/671)); the app's Ruby must be MRI 3.2 or later; `ran_at_load` is unchanged ([#669](https://github.com/davidteren/mutineer/issues/669)); a second role such as `reading:` keeps the shared database ([#673](https://github.com/davidteren/mutineer/issues/673)); an older Zeitwerk, with no `cpath_expected_at`, reports `error` instead of `unplaceable`.
 
@@ -373,6 +373,7 @@ Mutineer needs Ruby ≥ 3.4 for stdlib Prism.
 An older Ruby pin, such as `ruby "3.1.6"` in the Gemfile, makes Bundler reject Ruby 3.4.
 
 Use `--test-command` to run tests in the app's runtime while Mutineer runs on Ruby 3.4+.
+That split does not apply to `--strategy full_reload`. The daemon reloads the app in the app's Ruby, which must be MRI 3.2 or later.
 
 ```sh
 RAILS_ENV=test mutineer run app/models/order.rb \

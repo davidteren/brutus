@@ -910,6 +910,15 @@ class RunnerTest < Minitest::Test
     end
   end
 
+  def test_execute_refuses_full_reload_for_rspec
+    config = Mutineer::Config.new(sources: ["x.rb"], tests: ["t.rb"], strategy: "full_reload",
+                                  daemon: true, framework: "rspec", project_root: Dir.pwd, jobs: 1)
+    Mutineer::RailsRunEnv.stub(:pin_process!, -> { flunk("the daemon must not start") }) do
+      error = assert_raises(Mutineer::ConfigError) { Mutineer::Runner.execute(config) }
+      assert_includes error.message, "--framework minitest"
+    end
+  end
+
   def test_a_full_reload_run_checks_no_callback_growth
     Dir.mktmpdir do |dir|
       source = File.join(dir, "order.rb")

@@ -108,10 +108,13 @@ module Mutineer
       #
       # @param source_file [String, nil] the file the mutant replaces.
       # @param mutant_path [String, nil] the file that holds the mutant.
+      # @param autoload_sources [Array<String>, nil] sources the clean capture
+      #   must load when eager load skipped them. The mutant fork loads its
+      #   own file through {#load_skipped_target}.
       # @return [void]
       # @raise [SyntaxError] when the mutant does not compile.
       # @raise [RuntimeError] when the reload never loaded the mutant.
-      def reload!(source_file = nil, mutant_path = nil)
+      def reload!(source_file = nil, mutant_path = nil, autoload_sources: nil)
         self.hits = 0
         self.target = if source_file
                         [File.realpath(source_file),
@@ -124,6 +127,9 @@ module Mutineer
         begin
           Rails.application.reloader.reload!
           Rails.application.eager_load!
+          # No mutant: load the same autoload-only sources the mutant fork
+          # loads before tests. A class body then sees the same state in both.
+          load_autoload_only!(autoload_sources) unless source_file
         ensure
           $VERBOSE = verbose
         end
@@ -164,6 +170,38 @@ module Mutineer
 
         major, minor, = ruby_version.split(".").map(&:to_i)
         major > 3 || (major == 3 && minor >= 2)
+      end
+
+      # Load run sources the eager load skipped and the main autoloader can
+      # name. A file already loaded, or one the autoloader does not expect,
+      # stays as it is. A load error is left for the test: this path has no
+      # mutant to report.
+      #
+      # @param sources [Array<String>, nil] absolute source paths.
+      # @return [void]
+      def load_autoload_only!(sources)
+        return if sources.nil? || sources.empty?
+
+        loader = Rails.autoloaders.main
+        return unless loader.respond_to?(:load_file) && loader.respond_to?(:cpath_expected_at)
+
+        Array(sources).each do |path|
+          real = File.realpath(path)
+          next if loaded_feature?(real)
+          next unless loader.cpath_expected_at(real)
+
+          loader.load_file(real)
+        rescue StandardError
+          nil
+        end
+      end
+
+      # True when Ruby already loaded `real`.
+      #
+      # @param real [String] a real path.
+      # @return [Boolean]
+      def loaded_feature?(real)
+        $LOADED_FEATURES.any? { |feature| same_file?(feature, real) }
       end
 
       # Load a source the eager load skipped. A raise after the mutant loaded
