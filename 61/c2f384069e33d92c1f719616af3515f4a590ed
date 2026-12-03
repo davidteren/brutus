@@ -1,0 +1,34 @@
+.expectation-fit/decisions/pairing-of-sources-and-tests.md
+  h_e8a5bb9272fa34 6
+CHANGELOG.md
+  h_e8a5bb9272fa34 181-187
+README.md
+  h_e8a5bb9272fa34 200-201
+docs/cli.md
+  h_e8a5bb9272fa34 181-182,292-293
+docs/json-schema.md
+  h_e8a5bb9272fa34 365
+docs/plans/2026-11-29-507-467-feat-load-time-code-plan.md
+  h_e8a5bb9272fa34 1-448
+lib/mutineer/coverage_map.rb
+  h_e8a5bb9272fa34 114-120,227-230,236,262-268
+lib/mutineer/coverage_map/recording.rb
+  h_e8a5bb9272fa34 79-86,132-135,146-149,158-161,178-180
+lib/mutineer/runner.rb
+  h_e8a5bb9272fa34 291
+test/cli_test.rb
+  h_e8a5bb9272fa34 4537-4692
+test/coverage_map_test.rb
+  h_e8a5bb9272fa34 1220,1227-1228,1354-1533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "61c2f384069e33d92c1f719616af3515f4a590ed",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
