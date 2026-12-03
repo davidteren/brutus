@@ -1,0 +1,58 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  h_e8a5bb9272fa34 26
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 28
+CHANGELOG.md
+  h_e8a5bb9272fa34 104,117-119,129-133,136-137
+README.md
+  h_e8a5bb9272fa34 279,319,326-327
+STABILITY.md
+  h_e8a5bb9272fa34 121-122
+docs/cli.md
+  h_e8a5bb9272fa34 11,136
+docs/equivalent-skips.html
+  h_e8a5bb9272fa34 174
+docs/equivalent-skips.md
+  h_e8a5bb9272fa34 236
+docs/index.html
+  h_e8a5bb9272fa34 229
+docs/index.md
+  h_e8a5bb9272fa34 120
+docs/rails-setup.md
+  h_e8a5bb9272fa34 351,375-377,380
+docs/rails.html
+  h_e8a5bb9272fa34 165
+docs/rails.md
+  h_e8a5bb9272fa34 195,197,199
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 1631-1634
+lib/mutineer/coverage_map.rb
+  h_e8a5bb9272fa34 234-235
+lib/mutineer/coverage_map/capture_reuse.rb
+  h_e8a5bb9272fa34 87-92,94,98
+lib/mutineer/daemon_backend.rb
+  h_e8a5bb9272fa34 194-195,200,387-388,826-828,830,873-875
+lib/mutineer/job_plan.rb
+  h_e8a5bb9272fa34 33-35,69,71,73
+lib/mutineer/mutator_registry.rb
+  h_e8a5bb9272fa34 103,106
+test/cli_test.rb
+  h_e8a5bb9272fa34 220,227-259,278-279
+test/daemon_backend_contract_test.rb
+  h_e8a5bb9272fa34 2138,2142-2158,2172-2173,2182-2183,2185,2187,2190,2230-2243
+test/mutator_registry_test.rb
+  h_e8a5bb9272fa34 114
+test/rails_macro_full_reload_test.rb
+  h_e8a5bb9272fa34 30-31,45,48,127-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9360644b171bcbcc5617769d33b851fe01a919c1",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
