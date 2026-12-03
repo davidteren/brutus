@@ -239,6 +239,26 @@ class CliDaemonTest < Minitest::Test
     refute_includes err, "--strategy full_reload needs --daemon"
   end
 
+  # A dry run without --test must still detect a conventional *_spec.rb pair and
+  # refuse full_reload the same way a real run does (Devin on #689).
+  def test_a_full_reload_dry_run_detects_convention_rspec
+    Dir.mktmpdir("mutineer-full-reload-dry-rspec") do |dir|
+      FileUtils.mkdir_p(File.join(dir, "app/models"))
+      FileUtils.mkdir_p(File.join(dir, "spec/models"))
+      File.write(File.join(dir, "app/models/order.rb"), "class Order; def n; 1; end; end\n")
+      File.write(File.join(dir, "spec/models/order_spec.rb"),
+                 "RSpec.describe(Order) { it('n') { expect(1).to eq(1) } }\n")
+      _, err, status = Open3.capture3(
+        RbConfig.ruby, "-I#{File.join(ROOT, 'lib')}", BIN,
+        "run", "app/models/order.rb", "--rails", "--strategy", "full_reload", "--dry-run",
+        chdir: dir
+      )
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "--strategy full_reload supports only --framework minitest"
+      refute_includes err, "--strategy full_reload needs --daemon"
+    end
+  end
+
   def test_full_reload_without_the_daemon_and_with_a_macro_operator_gives_the_20_g_message
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--no-daemon", "--strategy", "full_reload",
                               "--operators", "macro_removal")
