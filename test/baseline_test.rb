@@ -33,7 +33,7 @@ class BaselineTest < Minitest::Test
   def agg(*results) = Mutineer::AggregateResult.new(results)
 
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
-  def baseline_doc(ids, score: nil, scoped: nil, id_format: 2, file: FILE, diff: nil)
+  def baseline_doc(ids, score: nil, scoped: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE, diff: nil)
     {
       # Deliberately an older schema: saved full-run 1.x reports remain valid
       # baseline inputs, per docs/json-schema.md.
@@ -374,8 +374,20 @@ class BaselineTest < Minitest::Test
       path = File.join(dir, "base.json")
       File.write(path, JSON.generate(baseline_doc(%w[old1], id_format: nil)))
       err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
-      assert_equal "#{path} has no summary.id_format, so it stores old-format ids, which Mutineer 2.0 " \
-                   "does not match. Generate a new baseline with --format json.", err.message
+      assert_equal "#{path} has no summary.id_format, so Mutineer 1.x wrote it. This version reads only " \
+                   "id_format 3 (#508). Make a new baseline: run this version one time " \
+                   "with no baseline (leave out --baseline, or take the baseline key out of " \
+                   ".mutineer.yml for that run) and with --format json --output <new file>.", err.message
+    end
+  end
+
+  def test_load_rejects_an_id_format_other_than_this_version
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "base.json")
+      File.write(path, JSON.generate(baseline_doc(%w[old1], id_format: 2)))
+      err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+      assert_includes err.message, "#{path} has summary.id_format 2, so Mutineer 1.x wrote it."
+      assert_includes err.message, "id_format 3 (#508)"
     end
   end
 

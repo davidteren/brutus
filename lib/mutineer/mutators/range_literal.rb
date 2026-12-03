@@ -96,11 +96,8 @@ module Mutineer
       # @param node [Prism::RangeNode] range node to inspect.
       # @return [void]
       def visit_range_node(node)
-        if endless?(node) && @slice_args.key?(node)
-          decline
-        else
-          emit(node)
-        end
+        mutation = build(node)
+        endless?(node) && @slice_args.key?(node) ? decline(mutation) : @mutations << mutation
         super # nested ranges ((1..2)...(3..4)) each get their own mutation
       end
 
@@ -186,13 +183,13 @@ module Mutineer
         node.right.nil? || node.right.is_a?(Prism::NilNode)
       end
 
-      # Emits the mutation that swaps the range operator.
+      # Builds the mutation that swaps the range operator.
       #
       # @param node [Prism::RangeNode] range node to mutate.
-      # @return [void]
-      def emit(node)
+      # @return [Mutineer::Mutation] the swap, declined or kept by the caller.
+      def build(node)
         loc = node.operator_loc
-        @mutations << Mutation.new(
+        Mutation.new(
           start_offset: loc.start_offset,
           end_offset: loc.end_offset,
           replacement: SWAPS.fetch(loc.slice),

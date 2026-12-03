@@ -32,14 +32,14 @@ module Mutineer
       # @return [void]
       def emit(node)
         return if node.opening_loc.nil? || node.elements.empty?
-        return decline if heredoc?(node)
 
-        @mutations << Mutation.new(
+        mutation = Mutation.new(
           start_offset: node.location.start_offset,
           end_offset: node.location.end_offset,
           replacement: "[]",
           operator: :array_literal
         )
+        heredoc?(node) ? decline(mutation) : @mutations << mutation
       end
     end
   end

@@ -21,7 +21,7 @@ class MigrateTest < Minitest::Test
       next if mutations.empty?
 
       news = Mutineer::MutantId.for_subject(subject, source, mutations, path: "test/fixtures/calculator.rb")
-      olds = Mutineer::MutantId.legacy_for_subject(subject, source, mutations)
+      olds = Mutineer::MutantId.legacy_for_subject(subject, source, mutations, path: "test/fixtures/calculator.rb")
       news.zip(olds) do |new_id, old_id|
         found += 1
         assert_equal [new_id], old_to_new[old_id]
@@ -92,48 +92,28 @@ class MigrateTest < Minitest::Test
     end
   end
 
-  # The collision fixed in #126: one old id, two files, both new ids.
-  def test_an_old_id_shared_by_two_files_maps_to_both_new_ids
-    Dir.mktmpdir("mutineer-migrate") do |root|
-      %w[a.rb b.rb].each { |file| File.write(File.join(root, file), "class Shared\n  def f(a) = a + 1\nend\n") }
-      sources = %w[a.rb b.rb].map { |file| File.join(root, file) }
-      config = Mutineer::Config.new(sources: sources, project_root: root, operators: ["arithmetic"])
-      current, old_to_new = Mutineer::Migrate.id_maps(config)
-      old_a, new_a = pair(root, "a.rb")
-      old_b, new_b = pair(root, "b.rb")
-
-      assert_equal old_a, old_b
-      refute_equal new_a, new_b
-      assert_equal [new_a, new_b], old_to_new[old_a]
-      assert_includes current, new_a
-      assert_includes current, new_b
-
-      text = "# c\nignore:\n  - #{old_a} # both\nthreshold: 0\n"
-      outcome = Mutineer::Migrate.rewrite(text, current, old_to_new)
-      assert_equal "# c\nignore:\n  - #{new_a} # both\n  - #{new_b}\nthreshold: 0\n", outcome.text
-      assert_equal [old_a], outcome.replacements.map(&:old_id)
-      assert_equal [[new_a, new_b]], outcome.replacements.map(&:new_ids)
-      assert_empty outcome.unmapped
-    end
+  # A bare id is still replaced by every new id its map names. A 1.x id maps
+  # to one mutant, so this map is built by hand.
+  def test_a_bare_old_id_that_maps_to_several_new_ids_writes_each
+    text = "ignore:\n  - 9674cba5e1d5 # both\n"
+    current = Set["578810d327ab", "b62046f8dc02"]
+    old_to_new = { "9674cba5e1d5" => %w[578810d327ab b62046f8dc02] }
+    outcome = Mutineer::Migrate.rewrite(text, current, old_to_new)
+    assert_equal "ignore:\n  - 578810d327ab # both\n  - b62046f8dc02\n", outcome.text
+    assert_equal [["9674cba5e1d5", %w[578810d327ab b62046f8dc02]]], outcome.replacements.map { |r| [r.old_id, r.new_ids] }
   end
 
-  # A mapping holds one id, so an old id there that now matches two mutants
-  # is left in place and reported for a hand split.
-  def test_a_mapping_whose_old_id_now_matches_two_mutants_is_left_for_a_hand_split
-    Dir.mktmpdir("mutineer-migrate") do |root|
-      %w[a.rb b.rb].each { |file| File.write(File.join(root, file), "class Shared\n  def f(a) = a + 1\nend\n") }
-      sources = %w[a.rb b.rb].map { |file| File.join(root, file) }
-      config = Mutineer::Config.new(sources: sources, project_root: root, operators: ["arithmetic"])
-      current, old_to_new = Mutineer::Migrate.id_maps(config)
-      old_a, new_a = pair(root, "a.rb")
-      _, new_b = pair(root, "b.rb")
-
-      text = "ignore:\n  - id: #{old_a}\n    reason: same either way\n"
-      outcome = Mutineer::Migrate.rewrite(text, current, old_to_new)
-      assert_equal text, outcome.text
-      assert_equal [[old_a, [new_a, new_b]]], outcome.split.map { |r| [r.old_id, r.new_ids] }
-      assert_empty outcome.replacements
-    end
+  # A mapping holds one id. The rewrite still reports a hand split when a
+  # map names several new ids for one old id (#679). A 1.x id maps to one
+  # mutant, so two files no longer share one.
+  def test_a_mapping_whose_old_id_maps_to_several_new_ids_is_left_for_a_hand_split
+    text = "ignore:\n  - id: 9674cba5e1d5\n    reason: same either way\n"
+    current = Set["578810d327ab", "b62046f8dc02"]
+    old_to_new = { "9674cba5e1d5" => %w[578810d327ab b62046f8dc02] }
+    outcome = Mutineer::Migrate.rewrite(text, current, old_to_new)
+    assert_equal text, outcome.text
+    assert_equal [["9674cba5e1d5", %w[578810d327ab b62046f8dc02]]], outcome.split.map { |r| [r.old_id, r.new_ids] }
+    assert_empty outcome.replacements
   end
 
   # A method renamed since the id was stored matches nothing. The id stays.
@@ -394,7 +374,7 @@ class MigrateTest < Minitest::Test
     source = File.read(path)
     subject = Mutineer::Project.discover([path]).first
     mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
-    [Mutineer::MutantId.legacy_for(subject, mutation, source),
+    [Mutineer::MutantId.legacy_for(subject, mutation, source, path: file),
      Mutineer::MutantId.for(subject, mutation, source, path: file)]
   end
 end

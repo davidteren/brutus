@@ -3,6 +3,7 @@
 require "json"
 require "set"
 require_relative "config" # for Mutineer::ConfigError
+require_relative "mutant_id"
 require_relative "project_path"
 
 module Mutineer
@@ -67,9 +68,10 @@ module Mutineer
 
     # Load a prior --format json run. Raises ConfigError (NOT exit: a data class
     # must never kill the host) on a missing/unreadable file, unparseable JSON,
-    # a doc that is not a baseline shape, or a report with no
-    # `summary.id_format` (old-format ids, which 2.0 does not match), so the
-    # CLI maps it to exit 2 (usage) like every other bad-path flag.
+    # a doc that is not a baseline shape, or a report whose
+    # `summary.id_format` is not {MutantId::FORMAT} (a 1.x report, which 2.0
+    # does not match), so the CLI maps it to exit 2 (usage) like every other
+    # bad-path flag.
     #
     # @param path [String] baseline JSON file path.
     # @return [Mutineer::Baseline] baseline object.
@@ -88,9 +90,13 @@ module Mutineer
                            "mutants; regenerate the baseline from a full run " \
                            "(use --no-since if .mutineer.yml sets since:)"
       end
-      unless doc.dig("summary", "id_format")
-        raise ConfigError, "#{path} has no summary.id_format, so it stores old-format ids, which " \
-                           "Mutineer 2.0 does not match. Generate a new baseline with --format json."
+      format = doc.dig("summary", "id_format")
+      unless format == MutantId::FORMAT
+        found = format ? "summary.id_format #{format}" : "no summary.id_format"
+        raise ConfigError, "#{path} has #{found}, so Mutineer 1.x wrote it. This version reads only " \
+                           "id_format #{MutantId::FORMAT} (#508). Make a new baseline: run this version one time " \
+                           "with no baseline (leave out --baseline, or take the baseline key out of " \
+                           ".mutineer.yml for that run) and with --format json --output <new file>."
       end
 
       new(doc)

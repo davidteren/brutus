@@ -15,7 +15,15 @@ module Mutineer
   # same-named subjects in its file. Unrelated edits that only shift byte offsets
   # can preserve the id. File moves, renames, project-root changes, and changes to
   # repeated-name or repeated-mutation order can change it.
+  #
+  # Format 3 hashes the format number first, so no id equals an id of another
+  # format. A declined candidate takes an occurrence number, so a later mutant
+  # keeps its id when a decline rule changes (#508).
   module MutantId
+    # The id format this version writes (`summary.id_format`). It is hashed
+    # into every id, so no id of this format equals an id of another (#508).
+    FORMAT = 3
+
     module_function
 
     # Computes the stable id for a single mutant.
@@ -41,7 +49,7 @@ module Mutineer
     # @return [String] a 12-character hex id, stable while its keyed identity and
     #   occurrence order stay unchanged.
     def for(subject, mutation, source, occurrence = 0, path:, subject_ordinal: 0)
-      parts = [path, subject.qualified_name, mutation.operator, normalized_token(mutation, source), occurrence]
+      parts = [FORMAT, path, subject.qualified_name, mutation.operator, normalized_token(mutation, source), occurrence]
       parts << subject_ordinal if subject_ordinal.positive?
       digest(parts)
     end
@@ -56,53 +64,79 @@ module Mutineer
     # @param path [String] the subject's normalized file path (see {.for}).
     # @param subject_ordinal [Integer] the subject's ordinal among same-named
     #   subjects in its file (see {.for}).
+    # @param candidates [Array<Mutineer::Mutation>] the visit order to number,
+    #   declined candidates included. Defaults to `mutations`.
     # @return [Array<String>] one 12-character id per mutation, positionally aligned.
-    def for_subject(subject, source, mutations, path:, subject_ordinal: 0)
-      with_occurrences(mutations, source) do |m, occ|
+    def for_subject(subject, source, mutations, path:, subject_ordinal: 0, candidates: mutations)
+      with_occurrences(mutations, source, candidates: candidates) do |m, occ|
         self.for(subject, m, source, occ, path: path, subject_ordinal: subject_ordinal)
       end
     end
 
-    # The pre-1.3 id: the {.for} formula without the path, so it collides across
-    # files. 2.0 never matches it: it is kept for `mutineer migrate` and for
-    # the warning that names an old-format `ignore:` entry.
+    # The Mutineer 1.x id (format 2): the {.for} formula without {FORMAT}.
+    # Numbered over the mutations only, so a declined candidate takes no
+    # number. 2.0 never matches it. `mutineer migrate` and the old-id warning
+    # are the only readers.
     #
     # @param subject [Mutineer::Subject] the subject (method) the mutant lives in.
     # @param mutation [Mutineer::Mutation] the atomic edit whose operator is hashed.
     # @param source [String] the full, unmutated source the mutation indexes into.
     # @param occurrence [Integer] 0-based ordinal among same-(operator, token) twins.
-    # @return [String] a 12-character hex id in the old format.
-    def legacy_for(subject, mutation, source, occurrence = 0)
-      digest([subject.qualified_name, mutation.operator,
-              normalized_token(mutation, source), occurrence])
+    # @param path [String] the subject's file, as {.for} hashes it.
+    # @param subject_ordinal [Integer] the subject's ordinal among same-named
+    #   subjects in its file (see {.for}).
+    # @return [String] a 12-character hex id in the 1.x format.
+    def legacy_for(subject, mutation, source, occurrence = 0, path:, subject_ordinal: 0)
+      parts = [path, subject.qualified_name, mutation.operator, normalized_token(mutation, source), occurrence]
+      parts << subject_ordinal if subject_ordinal.positive?
+      digest(parts)
     end
 
-    # {.for_subject} for the pre-1.3 id format (see {.legacy_for}).
+    # {.for_subject} for the Mutineer 1.x id (format 2, see {.legacy_for}).
+    # Numbers over the mutations only.
     #
     # @param subject [Mutineer::Subject] the subject the mutations belong to.
     # @param source [String] the full, unmutated source for token normalization.
     # @param mutations [Array<Mutineer::Mutation>] the subject's mutations, in order.
-    # @return [Array<String>] one old-format id per mutation, positionally aligned.
-    def legacy_for_subject(subject, source, mutations)
-      with_occurrences(mutations, source) { |m, occ| legacy_for(subject, m, source, occ) }
+    # @param path [String] the subject's file, as {.for} hashes it.
+    # @param subject_ordinal [Integer] the subject's ordinal among same-named
+    #   subjects in its file (see {.for}).
+    # @return [Array<String>] one 1.x id per mutation, positionally aligned.
+    def legacy_for_subject(subject, source, mutations, path:, subject_ordinal: 0)
+      with_occurrences(mutations, source) do |m, occ|
+        legacy_for(subject, m, source, occ, path: path, subject_ordinal: subject_ordinal)
+      end
     end
 
     # Maps each mutation to the block's result, passing its 0-based occurrence
-    # among earlier mutations with the same (operator, token).
+    # among earlier candidates with the same (operator, token).
     #
-    # @param mutations [Array<Mutineer::Mutation>] the subject's mutations, in order.
+    # Numbers over `candidates` and yields only for `mutations`, matched by
+    # object identity. A declined candidate therefore takes a number and is
+    # not yielded (#508).
+    #
+    # @param mutations [Array<Mutineer::Mutation>] the mutations to yield, in
+    #   any order. Each must be one of `candidates`.
     # @param source [String] the full, unmutated source for token normalization.
+    # @param candidates [Array<Mutineer::Mutation>] the visit order to number.
+    #   Defaults to `mutations`.
     # @yieldparam mutation [Mutineer::Mutation] the current mutation.
     # @yieldparam occurrence [Integer] its ordinal among same-(operator, token) twins.
-    # @return [Array] the block's results, positionally aligned.
-    def with_occurrences(mutations, source)
+    # @return [Array] the block's results, in `candidates` order.
+    # @raise [ArgumentError] when a mutation is missing from its candidates.
+    def with_occurrences(mutations, source, candidates: mutations)
+      live = {}.compare_by_identity
+      mutations.each { |mutation| live[mutation] = true }
       seen = Hash.new(0)
-      mutations.map do |m|
-        key = [m.operator, normalized_token(m, source)]
-        occ = seen[key]
+      results = candidates.each_with_object([]) do |mutation, out|
+        key = [mutation.operator, normalized_token(mutation, source)]
+        occurrence = seen[key]
         seen[key] += 1
-        yield m, occ
+        out << yield(mutation, occurrence) if live.key?(mutation)
       end
+      raise ArgumentError, "a mutation is missing from its candidates" if results.size != mutations.size
+
+      results
     end
 
     # NUL-joins the id parts and returns the first 12 hex chars of their SHA256.

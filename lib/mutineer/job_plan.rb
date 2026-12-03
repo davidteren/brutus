@@ -58,11 +58,11 @@ module Mutineer
     # the parent can reattach it after the run. Shared by the in-process,
     # external, and daemon backends so job selection can never drift.
     #
-    # Only the current id suppresses a mutant (2.0): an old-format ignore entry
-    # matches nothing. Each mutant still gets its old-format id
+    # Only the current id suppresses a mutant (2.0): a 1.x ignore entry
+    # matches nothing. Each mutant still gets its 1.x id
     # ({MutantId.legacy_for}) for `mutineer migrate` and the old-id warning.
     # Prints nothing: the extras hash returns, as data, `id_map` (every
-    # reported mutant's new id => its old-format id), `dropped_id_map` (the same for each dropped repeat of
+    # reported mutant's new id => its 1.x id), `dropped_id_map` (the same for each dropped repeat of
     # an edit: its id is still current for `mutineer migrate`), `copies` (each
     # kept mutant's id => the ids dropped as repeats of that edit, in drop
     # order, #374) and `declined`
@@ -126,6 +126,8 @@ module Mutineer
         source = (source_map[subject.file] ||= Parser.read(subject.file))
         disabled = (disabled_map[subject.file] ||= suppress_map(source, subject.file))
         # A repeated operator name runs once, so its declines count once.
+        # Every candidate, declined ones too: each holds an occurrence number (#508).
+        candidates = []
         mutations = operator_classes.uniq.flat_map do |klass|
           # The one dispatch (#397): a def operator gets def subjects, a macro
           # operator gets macro subjects. A class outside ALL is a def operator.
@@ -133,6 +135,7 @@ module Mutineer
 
           operator = klass.new
           found = operator.mutations_for(subject, source)
+          candidates.concat(operator.candidates)
           declined[MutatorRegistry::ALL.key(klass) || klass.to_s] += operator.declined
           found
         end
@@ -152,8 +155,10 @@ module Mutineer
             unmutated: mutations.empty?
           }
         end
-        ids = MutantId.for_subject(subject, source, mutations, path: id_path, subject_ordinal: ordinal)
-        legacy_ids = MutantId.legacy_for_subject(subject, source, mutations)
+        ids = MutantId.for_subject(subject, source, mutations, path: id_path, subject_ordinal: ordinal,
+                                                               candidates: candidates)
+        legacy_ids = MutantId.legacy_for_subject(subject, source, mutations, path: id_path,
+                                                                             subject_ordinal: ordinal)
         lines = mutations.map { |m| Parser.line_at(source, m.start_offset) }
         keys = result_keys(mutations, source, lines)
         # A repeat of an earlier edit on the same line, from any operator, is

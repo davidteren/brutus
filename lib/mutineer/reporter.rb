@@ -351,10 +351,9 @@ module Mutineer
           # caller did not say.
           backend: @backend,
           strategy: @strategy,
-          # Additive (1.4, #126): ids hash the project-relative file path. A
-          # baseline without this key stores old-format ids; Baseline.load
-          # refuses it (2.0).
-          id_format: 2,
+          # The id format this version writes. It is hashed into every id, so no
+          # id equals a 1.x id. Baseline.load reads only this value (#508).
+          id_format: MutantId::FORMAT,
           # Additive (1.10, #377): ignore ids that matched no mutant in this
           # run's sources and operators. File order, each id once. Under
           # --only, only old-format ids that hit a mutant of the run. The exit
@@ -1191,8 +1190,8 @@ module Mutineer
       doc = {
         schema_version: SCHEMA_VERSION,
         summary: {
-          # Same marker as a completed report: absent means the old id format.
-          id_format: 2,
+          # Same marker as a completed report. Baseline.load reads only this value (#508).
+          id_format: MutantId::FORMAT,
           total: mutants.size,
           skipped_invalid: skipped_invalid,
           ignored: ignored,

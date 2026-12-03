@@ -56,9 +56,10 @@ module Mutineer
       # @return [void]
       def mutate_string(node, quoted:)
         return if node.unescaped.empty?
-        return decline unless quoted
 
         loc = node.location
+        return decline(build(loc, '""')) unless quoted
+
         token = @source.byteslice(loc.start_offset...loc.end_offset)
         emit(loc, '""') unless token == '""' || token == "''"
       end
@@ -69,7 +70,16 @@ module Mutineer
       # @param replacement [String] replacement literal.
       # @return [void]
       def emit(loc, replacement)
-        @mutations << Mutation.new(
+        @mutations << build(loc, replacement)
+      end
+
+      # Builds a literal mutation.
+      #
+      # @param loc [Prism::Location] source location.
+      # @param replacement [String] replacement literal.
+      # @return [Mutineer::Mutation]
+      def build(loc, replacement)
+        Mutation.new(
           start_offset: loc.start_offset,
           end_offset: loc.end_offset,
           replacement: replacement,

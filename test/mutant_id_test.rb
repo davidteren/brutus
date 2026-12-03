@@ -167,14 +167,30 @@ class MutantIdTest < Minitest::Test
     assert_raises(ArgumentError) { ID.for_subject(subject, src, [mutation(src, "+")]) }
   end
 
-  # Pinned from the 1.2.0 formula so the legacy id can never drift: stored
-  # ignore entries and baselines depend on it.
-  def test_legacy_for_reproduces_the_old_format
+  # The 1.x formula (format 2), pinned from this tree before format 3.
+  # `lib/shop.rb` `Shop#pick` line 4, operator `collection_method`, is the
+  # mutant `3e6f2df2f256` named on the last 1.x release after #460 declined
+  # line 3. Checked with this tree's format-2 `MutantId.for` before the change.
+  def test_legacy_for_is_the_1_x_formula
     src = "def total(a, b)\n  a + b\nend\n"
     m = mutation(src, "+")
-    assert_equal "c591d7880fae", ID.legacy_for(subject, m, src)
-    assert_equal "b6cff3d44815", ID.legacy_for(subject, m, src, 1)
-    assert_equal %w[c591d7880fae b6cff3d44815], ID.legacy_for_subject(subject, src, [m, m])
+    assert_equal "e4ac641aa693", ID.legacy_for(subject, m, src, path: PATH)
+    assert_equal "5af122e61d4f", ID.legacy_for(subject, m, src, 1, path: PATH)
+    assert_equal %w[e4ac641aa693 5af122e61d4f], ID.legacy_for_subject(subject, src, [m, m], path: PATH)
+
+    shop = "class Shop\n  def pick(xs, ys)\n    xs.first\n    ys.first\n  end\nend\n"
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "lib"))
+      File.write(File.join(root, "lib/shop.rb"), shop)
+      file = File.join(root, "lib/shop.rb")
+      found = Mutineer::Project.discover([file]).first
+      source = File.read(file)
+      operator = Mutineer::Mutators::CollectionMethod.new
+      live = operator.mutations_for(found, source)
+      line4 = live.find { |mutation| Mutineer::Parser.line_at(source, mutation.start_offset) == 4 }
+      legacy = ID.legacy_for_subject(found, source, live, path: "lib/shop.rb")
+      assert_equal "3e6f2df2f256", legacy[live.index(line4)]
+    end
   end
 
   def test_edit_outside_the_subject_keeps_ids
@@ -211,10 +227,10 @@ class MutantIdTest < Minitest::Test
   def test_subject_ordinal_zero_keeps_the_id
     src = "def total(a, b)\n  a + b\nend\n"
     m = mutation(src, "+")
-    assert_equal "e4ac641aa693", ID.for(subject, m, src, path: PATH)
-    assert_equal "e4ac641aa693", ID.for(subject, m, src, path: PATH, subject_ordinal: 0)
-    assert_equal %w[e4ac641aa693 5af122e61d4f], ID.for_subject(subject, src, [m, m], path: PATH, subject_ordinal: 0)
-    refute_equal "e4ac641aa693", ID.for(subject, m, src, path: PATH, subject_ordinal: 1)
+    assert_equal "76a4e32b8b23", ID.for(subject, m, src, path: PATH)
+    assert_equal "76a4e32b8b23", ID.for(subject, m, src, path: PATH, subject_ordinal: 0)
+    assert_equal %w[76a4e32b8b23 2a6f92249b21], ID.for_subject(subject, src, [m, m], path: PATH, subject_ordinal: 0)
+    refute_equal "76a4e32b8b23", ID.for(subject, m, src, path: PATH, subject_ordinal: 1)
     assert_equal ID.for(subject, m, src, path: PATH, subject_ordinal: 1),
                  ID.for_subject(subject, src, [m], path: PATH, subject_ordinal: 1).first
   end

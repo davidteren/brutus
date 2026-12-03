@@ -6,13 +6,14 @@ require_relative "job_plan"
 require_relative "mutator_registry"
 
 module Mutineer
-  # Rewrites old-format mutant ids in a `.mutineer.yml` `ignore:` list to the
-  # current id format. The map is the inverse of the `id_map` and
-  # `dropped_id_map` from {JobPlan.collect_jobs}: each old id goes to every new
-  # id that still hashes to it, reported ids first, each group in collection
-  # order. A dropped repeat of an edit is not reported, but its id is still
-  # current (#275). The map covers only the configured operators and the
-  # sources on the command line. Ids are static hashes, so this runs no tests.
+  # Rewrites 1.x mutant ids in a `.mutineer.yml` `ignore:` list to the
+  # current id format. Each 1.x id maps to one mutant. The map is the inverse
+  # of the `id_map` and `dropped_id_map` from {JobPlan.collect_jobs}: each 1.x
+  # id goes to the new id that the 1.x formula still names, reported ids
+  # first, each group in collection order. A dropped repeat of an edit is not
+  # reported, but its id is still current (#275). The map covers only the
+  # configured operators and the sources on the command line. Ids are static
+  # hashes, so this runs no tests.
   #
   # The file is edited as text. A YAML load and dump would drop comments and
   # reorder keys. Only a bare id inside `ignore:` is replaced. A flow list may
@@ -33,6 +34,8 @@ module Mutineer
     #
     # `split` holds old ids in a mapping entry that now match several new ids,
     # as {Replacement}s: one mapping holds one id, so the user splits it by hand.
+    # Each 1.x id maps to one mutant, so the command does not fill this list.
+    # Removing the hand-split path is #679.
     Outcome = Data.define(:replacements, :unmapped, :split, :text)
 
     # Builds the id maps for `config`'s sources and operators.

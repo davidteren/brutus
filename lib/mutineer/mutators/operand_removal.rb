@@ -45,14 +45,14 @@ module Mutineer
       def emit(node)
         [[node.left, node.right], [node.right, node.left]].each do |kept, removed|
           next if JUMPS.any? { |type| kept.is_a?(type) }
-          next decline if heredoc?(removed)
 
-          @mutations << Mutation.new(
+          mutation = Mutation.new(
             start_offset: node.location.start_offset,
             end_offset: node.location.end_offset,
             replacement: "(#{kept.slice})",
             operator: :operand_removal
           )
+          heredoc?(removed) ? decline(mutation) : @mutations << mutation
         end
       end
     end

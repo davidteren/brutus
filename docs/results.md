@@ -106,7 +106,7 @@ A mutant id contains 12 hex characters. Its hash uses:
 | --- | --- |
 | File path | Relative to the project root |
 | Method | Qualified name |
-| Mutation | Operator, mutated code, and position among identical mutants in the method |
+| Mutation | Operator, mutated code, and position among identical candidates in the method; a declined candidate keeps its position |
 | Duplicate method | Second and later same-named methods also include their position among same-named methods in the file; the first method's id stays unchanged. |
 
 Duplicate names can occur with two top-level `def index` definitions in separate DSL blocks.
@@ -118,15 +118,15 @@ Duplicate names can occur with two top-level `def index` definitions in separate
 | Rename the method or its class | Ids change |
 | Add an identical mutant earlier in the method | Later identical mutants' ids change |
 | Add a same-named method earlier in the file | Affected methods' ids change |
-| Upgrade to a version where an operator starts or stops declining a swap | Later swaps of the same name in that method can change id (see [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md)) |
+| Upgrade to a version where an operator starts or stops declining a swap | None from 2.0 |
 | Change the run directory | Relative paths can change ids |
 | Use sources outside the project root | Absolute paths make ids differ between machines |
 
 The project root is the run directory, or the Action's `working-directory`. Use the same root for stable ids.
 
-A current-format `ignore:` entry stays in the file when its mutant's id changes. It then usually matches nothing, but after an operator starts or stops declining a swap it can match a different mutant. If the entry has a reason, that reason still reads as if it applied. An old-format entry that equals the old id of a mutant in the run gets the old-id warning instead, which names `mutineer migrate`.
+From 2.0, a declined candidate keeps its position, so a change to a decline rule moves no other id. A current-format `ignore:` entry stays in the file when its mutant's id changes for another reason, and then matches nothing. A 1.x entry matches nothing. If the entry has a reason, that reason still reads as if it applied.
 
-`run` warns once for each such entry and still exits 0:
+`run` still exits 0. Every 1.x id in the run shares one line, which names `mutineer migrate`. Any other unmatched entry keeps its own line:
 
 ```text
 [mutineer] ignore entry 0123456789ab matched no mutant in this run's sources and operators. If those cover its code, the entry is stale: remove it.
@@ -138,20 +138,11 @@ The JSON report lists the ids in `summary.unmatched_ignores`, in file order, eac
 
 `mutineer migrate --dry-run` over every source lists entries that match nothing and exits 1. It writes nothing. A CI job can rely on that exit code in 1.x and after 2.0. Use the same sources and `--operators` as a full `run`. A dropped repeat of an edit still counts as matched, so it is not listed.
 
-**Migrating from ids without the file path.** Before 1.3, ids omitted file paths, allowing collisions between files (issue #126). 1.x matched old ids with warnings. In 2.0 an old id matches nothing: bare or in a mapping, in `ignore:` or in a baseline.
-
-| Setting | Compatibility and action |
-| --- | --- |
-| `ignore:` | An old entry suppresses nothing. The run warns once for each old entry that equals the old id of a mutant in the run, and names `mutineer migrate`. |
-| One match | `mutineer migrate` replaces the old entry with the new id. |
-| Multiple matches | The old entry also hid unintended mutants. Keep only intended ids, including across same-named methods or different files. |
-| Full migration list | Run `migrate` with every source and operator set you use, including Tier-2 (additional operators) `--operators`. |
-| `mutineer migrate` | Writes every matching new id for bare-id entries. A mapping entry that matches several mutants is not rewritten; split it by hand. Delete unintended ids. See [Migrate old ignore ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#migrate-old-ignore-ids). |
-| `--baseline` | A baseline with no `summary.id_format` exits 2. Generate a new one with `--format json`. `migrate` does not rewrite baselines. |
+**Migrating from 1.x ids.** A 1.x id matches nothing in 2.0, in `ignore:` and in a baseline. The steps live in one place: the [Upgrade from 1.x](https://github.com/davidteren/mutineer/blob/main/CHANGELOG.md#upgrade-from-1x) list.
 
 | JSON field | Meaning |
 | --- | --- |
-| `summary.id_format` | `2` identifies the new format |
+| `summary.id_format` | `3` identifies this format. A baseline of another format exits 2 |
 | `summary.unmatched_ignores` | Ids of `ignore:` entries that matched no mutant in this run, old-format ids included. Under `--only`, only old-format ids that hit a mutant of the run, so an empty list does not mean every entry matched |
 
 Mutineer searches parent directories for `.mutineer.yml`. A config above the run directory triggers an ignore-id warning, except in your home directory. The warning names the correct run directory.
@@ -162,14 +153,12 @@ Mutineer searches parent directories for `.mutineer.yml`. A config above the run
 mutineer migrate <source...> [--dry-run] [--operators LIST]
 ```
 
-`migrate` updates old ids under `.mutineer.yml` `ignore:`. It preserves comments and all other lines.
+`migrate` updates 1.x ids under `.mutineer.yml` `ignore:`. It preserves comments and all other lines. Each 1.x id maps to one mutant.
 
 | Case | Result |
 | --- | --- |
-| Bare id matches several mutants | Writes every new id, preserving the 1.x match |
 | Id matches nothing | Keeps the entry; exits 1. `run` warns about the same kind of entry and still exits 0 |
 | `{ id:, reason: }` matches one mutant | Updates the id; preserves the reason |
-| Mapping matches several mutants | Keeps the entry, lists new ids, exits 1; split it manually |
 | Block scalar under `ignore:` | Changes nothing; exits 2 |
 | `--dry-run` | Prints changes and entries that match nothing; writes nothing. Exits 1 when any entry matches nothing. A CI job can use that exit code |
 
