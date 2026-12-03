@@ -1,0 +1,28 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 28
+CHANGELOG.md
+  h_e8a5bb9272fa34 181-183
+docs/json-schema.md
+  h_e8a5bb9272fa34 364,366,404
+docs/rails-setup.md
+  h_e8a5bb9272fa34 72-75,77
+test/fixtures/rails_app/app/models/language_product.rb
+  h_e8a5bb9272fa34 1-11
+test/fixtures/rails_app/app/models/language_record.rb
+  h_e8a5bb9272fa34 1-25
+test/fixtures/rails_app/test/models/language_product_test.rb
+  h_e8a5bb9272fa34 1-22
+test/rails_full_reload_daemon_test.rb
+  h_e8a5bb9272fa34 244-307,311,313-314,320
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60b5813979366ab8f056713dfa1aba120df3296e",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
