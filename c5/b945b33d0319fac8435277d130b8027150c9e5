@@ -1,0 +1,26 @@
+Rakefile
+  h_e8a5bb9272fa34 31
+test/fixtures/rails_app/app/models/concerns/stamped.rb
+  h_e8a5bb9272fa34 1-18
+test/fixtures/rails_app/app/models/crate.rb
+  h_e8a5bb9272fa34 4
+test/fixtures/rails_app/test/models/crate_count_test.rb
+  h_e8a5bb9272fa34 1-11
+test/fixtures/rails_app/test/models/crate_item_cascade_test.rb
+  h_e8a5bb9272fa34 1-14
+test/fixtures/rails_app/test/models/crate_strong_test.rb
+  h_e8a5bb9272fa34 18-23
+test/rails_macro_full_reload_test.rb
+  h_e8a5bb9272fa34 1-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5b945b33d0319fac8435277d130b8027150c9e5",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
