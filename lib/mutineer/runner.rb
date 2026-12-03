@@ -288,6 +288,7 @@ module Mutineer
           extra_load_paths: config.extra_load_paths, # cache key only (#536, #539, #544)
           require_paths: config.require_paths, verbose: config.verbose,
           own_paths: JobPlan.own_paths(config), work_tree: work_tree,
+          tests_by_source: config.tests_by_source,
           capture_timeout: config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT
         ).build_or_load
       end

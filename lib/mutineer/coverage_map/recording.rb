@@ -76,11 +76,14 @@ module Mutineer
       # Standalone capture preloads every source in every test's process, so
       # those lines would otherwise put every `--test` file on the map and a
       # cache hit would check them all. The lines stay in {#load_lines} either
-      # way. They stay on the map for a paired test in this run: under
-      # `--strategy reload` that test can kill a mutant on the line by checking
-      # a value the load built (#348, `Catalog.price`). When the run has no
-      # paired test, every test keeps the lines, so that kill is not dropped.
-      # A line the test also ran after load is already on the map.
+      # way. They stay on the map for a test that keeps load-only lines: the
+      # conventionally paired tests in this run, plus the tests a `tests:`
+      # map entry adds for that source when a convention test is in the run
+      # (#467). Under `--strategy reload` such a test can kill a mutant on the
+      # line by checking a value the load built (#348, `Catalog.price`). When
+      # the run has no conventionally paired test, every test keeps the lines,
+      # so that kill is not dropped. A line the test also ran after load is
+      # already on the map.
       #
       # @api private
       # @param load_coverage [Hash, nil] the load snapshot from the child.
@@ -126,8 +129,10 @@ module Mutineer
       end
 
       # Whether `rel_test` keeps lines of `rel_source` that ran only at load.
-      # A paired test in the run does. When none of the run's tests pair with
-      # the source, every test does.
+      # A test that keeps those lines does: a conventionally paired test in
+      # the run, or a test a `tests:` map entry adds when a convention test
+      # is in the run (#467). When no convention test is in the run, every
+      # test does.
       #
       # @api private
       # @param rel_source [String] project-relative source path.
@@ -138,7 +143,10 @@ module Mutineer
         paired.empty? || paired.include?(rel_test)
       end
 
-      # Conventional tests for `rel_source` that this run actually captures.
+      # Tests that keep the load-only lines of `rel_source` in this run.
+      # Conventionally paired tests ({Pairing.infer_tests}) come first. A
+      # `tests:` map entry adds its tests when that list is not empty, and
+      # never when it is (#467).
       #
       # @api private
       # @param rel_source [String] project-relative source path.
@@ -147,8 +155,10 @@ module Mutineer
         @paired_in_run ||= {}
         @paired_in_run[rel_source] ||= begin
           run = @test_paths.to_set { |path| relativize(path) }
-          Pairing.infer_tests(rel_source, project_root: @project_root, prefer: @framework || "minitest")
-                 .select { |path| run.include?(path) }
+          convention = Pairing.infer_tests(rel_source, project_root: @project_root, prefer: @framework || "minitest")
+                              .select { |path| run.include?(path) }
+          mapped = convention.empty? ? [] : Array(@tests_by_source&.[](rel_source)).select { |path| run.include?(path) }
+          (convention + mapped).uniq
         end
       end
 
@@ -165,8 +175,9 @@ module Mutineer
         cached[NARROW_LOAD_LINES] == true && load_line_pairs_match?(cached)
       end
 
-      # The tests in this run that {#credit_load_only_line?} treats as paired,
-      # per source. An empty list means every test keeps the load-only lines.
+      # The tests in this run that keep each source's load-only lines.
+      # Conventionally paired tests, plus map tests when a convention test is
+      # in the run (#467). An empty list means every test keeps the lines.
       #
       # @api private
       # @return [Hash{String => Array<String>}] project-relative source to sorted test paths.
