@@ -15,4 +15,10 @@ class CrateStrongTest < ActiveSupport::TestCase
     crate.destroy!
     assert_equal 0, CrateItem.count
   end
+
+  def test_a_crate_is_stamped_before_validation
+    crate = Crate.new(label: "box")
+    crate.valid?
+    assert_predicate crate, :stamped?
+  end
 end
