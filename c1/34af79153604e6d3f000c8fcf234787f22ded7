@@ -1,0 +1,20 @@
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 608-612,1167-1189
+lib/mutineer/rails_worker_db.rb
+  h_e8a5bb9272fa34 1931-1933,1942-1943,1945
+test/cli_daemon_test.rb
+  h_e8a5bb9272fa34 242-261
+test/rails_worker_db_test.rb
+  h_e8a5bb9272fa34 423,425,428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c134af79153604e6d3f000c8fcf234787f22ded7",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
