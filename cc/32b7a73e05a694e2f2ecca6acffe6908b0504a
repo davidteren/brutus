@@ -1,0 +1,36 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  h_e8a5bb9272fa34 26
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 28
+CHANGELOG.md
+  h_e8a5bb9272fa34 103-105,126-136
+README.md
+  h_e8a5bb9272fa34 279,298,302,308-309,319-329
+STABILITY.md
+  h_e8a5bb9272fa34 121
+docs/cli.md
+  h_e8a5bb9272fa34 11,136
+docs/equivalent-skips.html
+  h_e8a5bb9272fa34 174
+docs/equivalent-skips.md
+  h_e8a5bb9272fa34 236
+docs/index.md
+  h_e8a5bb9272fa34 120
+docs/rails-setup.md
+  h_e8a5bb9272fa34 351-352,354-380
+docs/rails.html
+  h_e8a5bb9272fa34 165
+docs/rails.md
+  h_e8a5bb9272fa34 195-196,199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc32b7a73e05a694e2f2ecca6acffe6908b0504a",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
