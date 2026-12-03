@@ -238,9 +238,16 @@ All notable changes to this project are documented here. The format is based on
   test database, uses the `reload` strategy, and runs one worker per
   processor (`--jobs N` sets the count; `--jobs 1` is a serial daemon run).
   `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`,
-  `--coverage-from`, a written `--strategy redefine` and `--dry-run` stay
-  in-process: `redefine` unless a strategy is written, and one worker. A
-  written `--jobs N` on such a run prints one warning. When the default
+  `--coverage-from`, a written `--strategy redefine` with no written daemon,
+  and `--dry-run` stay in-process: `redefine` unless a strategy is written,
+  and one worker. A Rails dry-run with `--strategy full_reload` keeps the
+  default daemon path so the preview matches a real run. A written
+  `--daemon` or `daemon: true` wins for a Minitest run: it keeps the daemon,
+  forces `reload` when the strategy was `redefine`, and preserves the
+  requested `jobs` value (effective workers may still be one under database
+  constraints or `--fail-fast`). `--matrix --daemon` exits 2. RSpec with a
+  written `--daemon` exits 2. A
+  written `--jobs N` on an in-process run prints one warning. When the default
   daemon cannot set up worker databases because Mutineer refuses them (SQLite
   in memory, a SQLite pool or config class the workers cannot copy, an
   adapter or MySQL
@@ -395,9 +402,9 @@ All notable changes to this project are documented here. The format is based on
   `baseline.fixed_survivors` no longer includes a survivor whose current
   result is undecided. Consumers that require schema `1.x` must support the
   new major and read `baseline.unverified_survivors` for those entries.
-  Existing full-run `1.x` reports with `summary.id_format` remain valid baseline inputs; `--since`
-  reports remain invalid baselines (exit 2). Mutant ids and the gem version
-  do not change.
+  A 1.x baseline is not valid in 2.0: `--baseline` exits 2 unless
+  `summary.id_format` is `3` (see the id-format entry above). `--since`
+  reports remain invalid baselines (exit 2).
 - **Breaking (Action): the Action rejects a JSON baseline report without a
   boolean `baseline.incomplete` (#283).** A gem selected through `version` or
   `use-bundler` that omits this field now gives exit 2 with an upgrade

@@ -3932,7 +3932,8 @@ class CliTest < Minitest::Test
     flat = out.gsub(/\s+/, " ")
     assert_includes flat, "--rails Boot config/environment. With Minitest tests: the daemon, reload, and one " \
                           "worker per processor. --no-daemon, RSpec tests, --matrix, --coverage-from and a written " \
-                          "--strategy redefine stay in-process: redefine by default, one worker"
+                          "--strategy redefine (with no written daemon) stay in-process: redefine by default, one " \
+                          "worker. A written --daemon wins over redefine for Minitest; RSpec and --matrix with --daemon exit 2."
     assert_includes flat, "--test-command, --fail-fast, or an in-process --rails run forces 1"
     assert_includes flat, "Minitest --rails turns it on."
     assert_includes flat, "full_reload (an app on MRI Ruby 3.2 or later, with Rails, Minitest, " \

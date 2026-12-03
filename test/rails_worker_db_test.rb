@@ -420,8 +420,12 @@ class RailsWorkerDbTest < Minitest::Test
     my = db.stub(:current_config_hash, { adapter: "mysql2", username: "app_ci" }) do
       db.provision_failure("app_test", "app_test-mutineer-0", "Access denied for user 'app_ci'@'%' to database 'app_test-mutineer-0'")
     end
-    assert_includes my, "GRANT ALL PRIVILEGES ON `app_test-mutineer-%`.* TO 'app_ci'@'%';"
+    assert_includes my, "GRANT ALL PRIVILEGES ON `app_test-mutineer-%`.* TO `app_ci`@`%`;"
     refute_includes db.provision_failure("a", "a-mutineer-0", "disk full"), "GRANT"
+    quoted = db.stub(:current_config_hash, { adapter: "mysql2", username: "ops\\'ci" }) do
+      db.provision_failure("db`x", "db`x-mutineer-0", "Access denied for user")
+    end
+    assert_includes quoted, "GRANT ALL PRIVILEGES ON `db``x-mutineer-%`.* TO `ops\\'ci`@`%`;"
   end
 
   # A held lock is re-raised by its class, whatever its text says, so the

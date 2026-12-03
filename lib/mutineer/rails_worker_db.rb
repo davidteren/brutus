@@ -1918,7 +1918,9 @@ module Mutineer
     end
 
     # The one-line grant that lets the app's test role create the worker
-    # databases, for the provision failure text.
+    # databases, for the provision failure text. MySQL uses backtick-quoted
+    # account names so a role with `\` or `'` stays pasteable under default
+    # SQL mode.
     #
     # @param base [String] the test database name.
     # @return [String]
@@ -1926,8 +1928,11 @@ module Mutineer
       hash = current_config_hash
       role = hash[:username] || hash[:user] || ENV["PGUSER"] || ENV["USER"] || "<role>"
       if mysql_adapter?(hash[:adapter].to_s)
+        db = quote_mysql_ident("#{base}#{WORKER_NAME_MARK}%")
+        user = quote_mysql_ident(role.to_s)
+        host = quote_mysql_ident("%")
         "To give each worker its own copy, grant #{role} CREATE and DROP on the worker databases: " \
-          "GRANT ALL PRIVILEGES ON `#{base}#{WORKER_NAME_MARK}%`.* TO '#{role}'@'%';"
+          "GRANT ALL PRIVILEGES ON #{db}.* TO #{user}@#{host};"
       else
         "To give each worker its own copy of #{base}, let the role create databases: ALTER ROLE #{quote_ident(role)} CREATEDB;"
       end

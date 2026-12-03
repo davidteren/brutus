@@ -131,8 +131,11 @@ module Mutineer
         --rails              Boot config/environment. With Minitest tests: the
                              daemon, reload, and one worker per processor.
                              --no-daemon, RSpec tests, --matrix, --coverage-from
-                             and a written --strategy redefine stay in-process:
-                             redefine by default, one worker
+                             and a written --strategy redefine (with no written
+                             daemon) stay in-process: redefine by default, one
+                             worker. A written --daemon wins over redefine
+                             for Minitest; RSpec and --matrix with --daemon
+                             exit 2.
         --test-command CMD   Run the target suite in the app's own runtime as a
                              subprocess (for apps on Ruby < 3.4). CMD must contain
                              %{files}. Scrubs Mutineer Ruby PATH pins; set RAILS_ENV
@@ -604,6 +607,11 @@ module Mutineer
       # When --test is omitted, infer each source's test by convention. Autopair
       # also re-detects framework from inferred tests when --framework was not set.
       autopair!(config) unless config.dry_run
+      # A dry run skips autopair, so detect the framework from convention pairs
+      # before the --rails path when full_reload needs a Minitest daemon. Without
+      # this, a spec-only selection would preview as valid and exit 0 while the
+      # real run exits 2.
+      detect_framework_for_full_reload_dry_run!(config)
       # Pairing and --test expansion can change the framework, so the --rails
       # path is decided again, and the jobs warning prints once, for the final path.
       # Only for a written --rails: a config built in code (Config.new) writes
@@ -1156,6 +1164,29 @@ module Mutineer
 
       warn "mutineer: no test files found by convention; pass --test or add tests"
       exit 2
+    end
+
+    # On a dry run with `--strategy full_reload` and no written `--framework` /
+    # `--test`, detect the framework from convention (and config-map) pairs so
+    # {Config.apply_rails_defaults!} and {Config#check_full_reload!} match a
+    # real run. Leaves `config.sources` and `config.tests` unchanged.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.detect_framework_for_full_reload_dry_run!(config)
+      return unless config.dry_run && config.full_reload?
+      return if config.explicit?(:framework) || !config.tests.empty?
+
+      resolved = @resolved_test_map
+      if resolved.nil? && !config.test_map.empty? && !config.explicit?(:tests)
+        resolved = Pairing.resolve_test_map(config.test_map, project_root: config.project_root)
+      end
+      paired, = convention_pairs(config, resolved: resolved)
+      tests = paired.flat_map(&:last)
+      return if tests.empty?
+
+      config.framework = Config.detect_framework(tests)
     end
 
     # A missing/unreadable/unparseable baseline is a usage error (exit 2),
