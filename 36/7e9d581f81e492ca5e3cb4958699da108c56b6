@@ -1,0 +1,16 @@
+README.md
+  h_e8a5bb9272fa34 240
+docs/cli.md
+  h_e8a5bb9272fa34 85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "367e9d581f81e492ca5e3cb4958699da108c56b6",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
