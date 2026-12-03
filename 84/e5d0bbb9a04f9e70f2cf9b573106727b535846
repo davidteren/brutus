@@ -1,0 +1,18 @@
+CHANGELOG.md
+  h_e8a5bb9272fa34 241-250
+docs/cli.md
+  h_e8a5bb9272fa34 22
+docs/index.md
+  h_e8a5bb9272fa34 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84e5d0bbb9a04f9e70f2cf9b573106727b535846",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
