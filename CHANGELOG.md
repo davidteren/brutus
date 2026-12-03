@@ -182,7 +182,7 @@ All notable changes to this project are documented here. The format is based on
   A daemon run with that strategy builds the calling class again, so the mutant gets a verdict.
   A mutant on a line that runs only at load stays `ran_at_load` (#669).
 - **Score change: a `tests:` map entry keeps a source's load-only lines in a standalone run (#467).**
-  A mapped test now runs the mutants on those lines, so a `ran_at_load` mutant can become `killed`.
+  A mapped test now runs the mutants on those lines when a conventionally paired test is in the run, so a `ran_at_load` mutant can become `killed`.
   No score can fall. A cache of a run that holds a mapped test beside a convention test is captured again once.
   These mutants now run the mapped tests too, so such a run can take longer. A mutant that times out or
   errors in a mapped test is `timeout` or `error` and counts in `no_verdict`. A red mapped test now stops
