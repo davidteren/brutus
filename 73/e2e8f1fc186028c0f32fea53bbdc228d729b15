@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_96eaab81b95a36::t_8914febfc4a966 77-79,114
+lib/mutineer/baseline.rb
+  s_96eaab81b95a36::t_3612f4328a16eb 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73e2e8f1fc186028c0f32fea53bbdc228d729b15",
+  "prompts": {},
+  "sessions": {
+    "s_96eaab81b95a36": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3028cc74-a68d-4b49-b79c-2f4428341c66",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
