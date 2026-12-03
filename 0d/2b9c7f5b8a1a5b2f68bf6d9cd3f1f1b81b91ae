@@ -1,0 +1,32 @@
+CHANGELOG.md
+  h_e8a5bb9272fa34 398-400
+STABILITY.md
+  h_e8a5bb9272fa34 208-209
+docs/rails-setup.md
+  h_e8a5bb9272fa34 146-148
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 134-136
+lib/mutineer/config.rb
+  h_e8a5bb9272fa34 205-208,210,212,417-422,432-434
+lib/mutineer/rails_worker_db.rb
+  h_e8a5bb9272fa34 1901-1920,1949-1950,1952
+test/cli_daemon_test.rb
+  h_e8a5bb9272fa34 223-241
+test/cli_test.rb
+  h_e8a5bb9272fa34 3935-3936
+test/config_test.rb
+  h_e8a5bb9272fa34 1126-1134
+test/rails_worker_db_test.rb
+  h_e8a5bb9272fa34 425-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d2b9c7f5b8a1a5b2f68bf6d9cd3f1f1b81b91ae",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
