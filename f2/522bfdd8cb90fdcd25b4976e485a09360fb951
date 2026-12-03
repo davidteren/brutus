@@ -1,0 +1,68 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  h_e8a5bb9272fa34 25
+CHANGELOG.md
+  h_e8a5bb9272fa34 77-80
+STABILITY.md
+  h_e8a5bb9272fa34 186
+action.yml
+  h_e8a5bb9272fa34 81
+docs/cli.md
+  h_e8a5bb9272fa34 22
+docs/json-schema.md
+  h_e8a5bb9272fa34 82,84
+docs/rails-setup.md
+  h_e8a5bb9272fa34 4,135,376
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 105
+lib/mutineer/config.rb
+  h_e8a5bb9272fa34 196-198,201-202,205-208,210
+lib/mutineer/coverage_map.rb
+  h_e8a5bb9272fa34 141-142,188,194,206,217-218
+lib/mutineer/coverage_map/cache.rb
+  h_e8a5bb9272fa34 147-150,284-301,445-447
+lib/mutineer/coverage_map/capture.rb
+  h_e8a5bb9272fa34 132-136
+lib/mutineer/coverage_map/capture_reuse.rb
+  h_e8a5bb9272fa34 246
+lib/mutineer/coverage_map/recording.rb
+  h_e8a5bb9272fa34 323-345
+lib/mutineer/daemon_backend.rb
+  h_e8a5bb9272fa34 370-371,402-403,460,467-468
+lib/mutineer/daemon_server.rb
+  h_e8a5bb9272fa34 494,499-500
+lib/mutineer/full_reload.rb
+  h_e8a5bb9272fa34 111-113,117,130-132,175-206
+lib/mutineer/rails_worker_db.rb
+  h_e8a5bb9272fa34 488-490,524-526,533,782-783,800-802,805-808
+test/cli_daemon_test.rb
+  h_e8a5bb9272fa34 199-200
+test/config_test.rb
+  h_e8a5bb9272fa34 1098-1104
+test/coverage_map_test.rb
+  h_e8a5bb9272fa34 896-897,1753-1772,3512-3531,3561-3562,3621,3645,3651-3682
+test/daemon_mysql_test.rb
+  h_e8a5bb9272fa34 404-435
+test/daemon_postgres_test.rb
+  h_e8a5bb9272fa34 478-481,490,492
+test/fixtures/rails_app/test/models/route_probe_test.rb
+  h_e8a5bb9272fa34 6-7,10-13
+test/full_reload_test.rb
+  h_e8a5bb9272fa34 211,221-239,352-353,355
+test/rails_full_reload_daemon_test.rb
+  h_e8a5bb9272fa34 5,82-83,209,298-315
+test/rails_worker_db_test.rb
+  h_e8a5bb9272fa34 34-41,55-56,59-64,76,82,84-85,91-93,1046-1096
+test/runner_test.rb
+  h_e8a5bb9272fa34 913-921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2522bfdd8cb90fdcd25b4976e485a09360fb951",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
