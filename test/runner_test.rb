@@ -2067,6 +2067,7 @@ class RunnerTest < Minitest::Test
                 )
                 error = assert_raises(Mutineer::ConfigError, extra.inspect) { Mutineer::Runner.execute(config) }
                 assert_includes error.message, "--test-command"
+                assert_includes error.message, "--strategy full_reload"
                 assert_equal "4", ENV["PARALLEL_WORKERS"]
               end
             end

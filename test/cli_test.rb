@@ -186,6 +186,7 @@ class CliTest < Minitest::Test
       assert_equal 2, status.exitstatus, err
       err.each_line { |line| assert_match(/\Amutineer:/, line, line) }
       assert_includes err, "--test-command"
+      assert_includes err, "--strategy full_reload"
       assert_includes err, "remove both names from --operators."
       refute Dir.exist?(File.join(dir, ".mutineer")), "nothing ran"
     end
@@ -227,8 +228,8 @@ class CliTest < Minitest::Test
   def test_list_operators_marks_macro_operators
     out, _, status = mutineer("--list-operators")
     assert_equal 0, status.exitstatus
-    assert_match(/macro_removal\s+tier 3\s+disabled.*needs --test-command/, out)
-    assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command/, out)
+    assert_match(/macro_removal\s+tier 3\s+disabled.*needs --test-command, or --daemon --strategy full_reload/, out)
+    assert_match(/macro_option_removal\s+tier 3\s+disabled.*needs --test-command, or --daemon --strategy full_reload/, out)
   end
 
   # An --only that names a macro matches nothing without a macro operator, so

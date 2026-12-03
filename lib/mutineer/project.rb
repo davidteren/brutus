@@ -1400,7 +1400,10 @@ module Mutineer
       # Builds one macro subject from a call in the current namespace.
       #
       # `singleton` is true: a macro is a call on the class, so its name uses
-      # `.`. `hook_block` stays false: this is not a def inside the hook. `owner_unknown` is copied so a concern hook keeps it.
+      # `.`. `hook_block` stays false: this is not a def inside the hook.
+      # `owner_unknown` is copied so a concern hook keeps it. `not_reloaded`
+      # is copied as {#visit_def_node} copies it, so a macro inside a guard
+      # the reload skips stays unplaceable under `full_reload` (#397).
       #
       # @param node [Prism::CallNode] macro call.
       # @return [Mutineer::Subject]
@@ -1417,7 +1420,8 @@ module Mutineer
           singleton: true,
           def_node: nil,
           macro_node: node,
-          enclosing_subject: nil
+          enclosing_subject: nil,
+          not_reloaded: @not_reloaded
         )
       end
 

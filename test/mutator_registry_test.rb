@@ -110,7 +110,8 @@ class MutatorRegistryTest < Minitest::Test
       assert_equal 3, registry.tier(name)
       assert registry.macro?(name)
       refute registry.default?(name)
-      assert_includes registry::DESCRIPTIONS.fetch(name), "needs --test-command"
+      assert_includes registry::DESCRIPTIONS.fetch(name),
+                      "needs --test-command, or --daemon --strategy full_reload"
     end
     refute registry.macro?("arithmetic")
     refute registry.macro?(nil)

@@ -2078,6 +2078,22 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  def test_discover_marks_a_macro_in_a_guarded_class_not_reloaded
+    source = <<~RUBY
+      unless defined?(Card)
+        class Card
+          validates :name, presence: true
+        end
+      end
+    RUBY
+    with_source(source) do |path|
+      macros = Mutineer::Project.discover([path], macros: true).select(&:macro?)
+      assert_equal ["Card.validates(:name)"], macros.map(&:qualified_name)
+      assert macros.first.not_reloaded
+      assert macros.first.unplaceable?("full_reload")
+    end
+  end
+
   def test_discover_finds_macros_in_a_concern_included_block
     source = <<~RUBY
       module Card::Closeable

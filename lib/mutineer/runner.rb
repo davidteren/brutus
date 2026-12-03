@@ -84,7 +84,7 @@ module Mutineer
     #   worker databases because RailsWorkerDb refused, under a written --daemon.
     # @raise [Mutineer::RunLockHeld] when another run holds the database lock.
     # @raise [Mutineer::ConfigError] when `operators` names a class-body macro
-    #   operator and `test_command` is not set (#397).
+    #   operator and the backend cannot place a class-body edit (#397).
     # @raise [ArgumentError] when a `test_command` run has a `load_path` entry
     #   the command cannot use (#645).
     def self.execute(config)

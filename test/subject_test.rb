@@ -72,6 +72,17 @@ class SubjectTest < Minitest::Test
     refute subject.unplaceable?("full_reload")
   end
 
+  def test_a_macro_subject_is_placeable_under_full_reload_unless_not_reloaded
+    call = Mutineer::Parser.parse_string("validates :name, presence: true\n").value.statements.body.first
+    build = lambda do |**flags|
+      Mutineer::Subject.new(file: "f.rb", namespace: ["Card"], name: "validates(:name)",
+                            singleton: true, def_node: nil, macro_node: call, **flags)
+    end
+    assert build.call.unplaceable?("reload")
+    refute build.call.unplaceable?("full_reload")
+    assert build.call(not_reloaded: true).unplaceable?("full_reload")
+  end
+
   def test_full_reload_places_each_reload_cause_but_not_reloaded
     build = lambda do |**flags|
       Mutineer::Subject.new(file: "f.rb", namespace: ["Billing"], name: :tag, singleton: false,

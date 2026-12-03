@@ -333,13 +333,34 @@ class ConfigTest < Minitest::Test
     assert_equal "--daemon", cfg.origin(:daemon)
   end
 
-  # KTD8 (#397): the macro operators need --test-command.
+  # KTD8 (#397): the macro operators need --test-command or the full-reload daemon.
   def test_check_macro_operators_raises_without_test_command
     error = assert_raises(Mutineer::ConfigError) do
       Config.new(operators: %w[arithmetic macro_removal]).check_macro_operators!
     end
-    assert_includes error.message, "need --test-command"
+    assert_includes error.message, "need --test-command, or --daemon with --strategy full_reload"
     refute error.message.start_with?("mutineer:"), "CLI.run adds the prefix"
+  end
+
+  def test_check_macro_operators_passes_on_the_full_reload_daemon
+    assert_nil Config.new(operators: %w[macro_removal], daemon: true, strategy: "full_reload").check_macro_operators!
+    assert_nil Config.new(operators: %w[macro_option_removal], strategy: "full_reload").check_macro_operators!
+  end
+
+  # The message names both backends that can place a class-body edit. RSpec on
+  # the daemon is refused later, by the daemon check, when the strategy is
+  # full_reload (see cli_daemon_test).
+  def test_check_macro_operators_names_both_backends_for_each_refused_run
+    [{ strategy: "reload" },
+     { strategy: "redefine" },
+     { daemon: true, strategy: "reload" },
+     { daemon: true, framework: "rspec", strategy: "reload" }].each do |extra|
+      error = assert_raises(Mutineer::ConfigError, extra.inspect) do
+        Config.new(operators: %w[macro_removal macro_option_removal], **extra).check_macro_operators!
+      end
+      assert_includes error.message, "--strategy full_reload", extra.inspect
+      assert_includes error.message, "--test-command", extra.inspect
+    end
   end
 
   def test_check_macro_operators_passes_with_test_command_or_without_macro_names
