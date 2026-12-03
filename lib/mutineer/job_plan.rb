@@ -24,18 +24,21 @@ module Mutineer
   # (score parity), and the require graph has no cycles (#75). Never require
   # runner.rb, daemon_backend.rb or cli.rb from here: each requires this file.
   module JobPlan
-    # The stderr line for a --test-command run with macro mutants (#397, R22).
-    # Only the run's test files judge a macro mutant, so a test elsewhere that
-    # checks the macro never runs against it.
+    # The stderr line for a run with macro mutants (#397). Only the run's test
+    # files judge a macro mutant, so a test elsewhere that checks the macro
+    # never runs against it.
     #
-    # A --test-command run keeps a --test directory as typed, so the count
-    # expands each directory to its test files.
+    # A --test-command run (`cost` false) keeps a --test directory as typed, so
+    # the count expands each directory to its test files. The daemon (`cost`
+    # true) says each mutant runs every one of those files, and what that
+    # costs. A dry run with no --test leaves the file count out.
     #
     # @param macro_jobs [Array<Array>] the run's jobs whose operator is a macro operator.
     # @param test_paths [Array<String>] the --test paths of the run: files or directories.
     # @param project_root [String] repository root.
+    # @param cost [Boolean] true for the daemon line, false for --test-command.
     # @return [String, nil] the line, or nil when there is no macro job.
-    def self.macro_notice(macro_jobs, test_paths, project_root:)
+    def self.macro_notice(macro_jobs, test_paths, project_root:, cost: false)
       return nil if macro_jobs.empty?
 
       test_files = test_paths.flat_map do |path|
@@ -44,9 +47,86 @@ module Mutineer
 
       names = MutatorRegistry::MACRO_NAMES & macro_jobs.map { |_subject, mutation, _id| mutation.operator.to_s }
       mutants = macro_jobs.size == 1 ? "1 macro mutant" : "#{macro_jobs.size} macro mutants"
+      return macro_cost_line(mutants, names, test_files.size, macro_jobs.size) if cost
+
       judges = test_files.size == 1 ? "the 1 test file of the run judges" : "the #{test_files.size} test files of the run judge"
       "[mutineer] #{mutants} (#{names.join(', ')}): only #{judges} #{macro_jobs.size == 1 ? 'it' : 'them'}. " \
         "A test file that is not in the run cannot kill a macro mutant, so keep --test wide."
+    end
+
+    # The daemon form of {macro_notice} (#397).
+    #
+    # @param mutants [String] "1 macro mutant" or "N macro mutants".
+    # @param names [Array<String>] the macro operator names in registry order.
+    # @param file_count [Integer] test files of the run, after expanding directories.
+    # @param job_count [Integer] macro jobs.
+    # @return [String]
+    def self.macro_cost_line(mutants, names, file_count, job_count)
+      verb = job_count == 1 ? "it runs" : "each runs"
+      scope =
+        if file_count.zero?
+          "every test file of the run"
+        elsif file_count == 1
+          "the one test file of the run"
+        else
+          "every test file of the run, #{file_count} here"
+        end
+      "[mutineer] #{mutants} (#{names.join(', ')}): #{verb} #{scope}, because no line coverage can choose " \
+        "tests for a class body. A survivor takes about as long as the whole test set. " \
+        "A test file that is not in the run cannot kill a macro mutant, so keep --test wide. " \
+        "Use --only or --since to run fewer mutants."
+    end
+    private_class_method :macro_cost_line
+
+    # Which tests judge one macro mutant on the daemon (#397). A class-body
+    # line runs at load, so coverage cannot choose. The files are every test
+    # of the run whose capture worked, except a test that ran this source
+    # through a class from before the reload, in {CoverageMap#order_tests}
+    # order. No map, or a fallback map, runs `abs_tests` as given.
+    #
+    # @param subject [Mutineer::Subject] the macro subject.
+    # @param abs_tests [Array<String>] absolute test paths of the run.
+    # @param coverage_map [Mutineer::CoverageMap, nil]
+    # @param project_root [String]
+    # @return [Array(Symbol, Array<String>), Array(Symbol, Mutineer::Result)]
+    #   `[:run, files]` or `[:verdict, result]`.
+    def self.macro_selection(subject, abs_tests, coverage_map, project_root:)
+      return [:run, abs_tests] if coverage_map.nil? || coverage_map.fallback?
+
+      relative = abs_tests.to_h { |path| [path, ProjectPath.relative(path, project_root)] }
+      failed = Array(coverage_map.failed_test_files)
+      source_rel = ProjectPath.relative(subject.file, project_root)
+      stale = coverage_map.stale_reach.each_key.select do |test|
+        Array(coverage_map.stale_reach[test]).include?(source_rel)
+      end
+      kept = abs_tests.reject { |path| failed.include?(relative[path]) || stale.include?(relative[path]) }
+      if kept.empty?
+        return [:verdict, failed.empty? ? Result.no_coverage : Result.uncapturable]
+      end
+
+      ordered_rel = coverage_map.order_tests(subject.file, kept.map { |path| relative[path] })
+      by_rel = kept.to_h { |path| [relative[path], path] }
+      [:run, ordered_rel.filter_map { |rel| by_rel[rel] }]
+    end
+
+    # The request deadline for a macro mutant on the daemon (#397). An explicit
+    # `daemon_timeout` wins. Otherwise the larger of
+    # {DaemonBackend::DEFAULT_TIMEOUT} and three times the summed capture
+    # seconds of `files`, the same factor as `--test-command`. A file with no
+    # timing adds nothing. `files` may be absolute. `timings` keys are
+    # project-relative, and they stay off {CoverageMap#order_tests} so a method
+    # mutant's request does not change.
+    #
+    # @param config [Mutineer::Config]
+    # @param files [Array<String>] the test files this mutant runs.
+    # @param timings [Hash{String => Numeric}] capture seconds by project-relative path.
+    # @return [Integer] seconds.
+    def self.macro_timeout(config, files, timings)
+      return config.daemon_timeout if config.daemon_timeout
+
+      timings ||= {}
+      sum = files.sum { |file| timings[ProjectPath.relative(file, config.project_root)].to_f }
+      [DaemonBackend::DEFAULT_TIMEOUT, (sum * 3).ceil].max
     end
 
     # Collect every (subject, mutation, id) up front so a backend can run them.

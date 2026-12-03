@@ -8,6 +8,7 @@ require "tmpdir"
 require "open3"
 require "json"
 require "stringio"
+require "fileutils"
 require "mutineer/config"
 require "mutineer/daemon_backend"
 
@@ -538,9 +539,9 @@ class DaemonBackendContractTest < Minitest::Test
             boots << boot
             raise stop
           }) do
-            Mutineer::DaemonBackend.stub(:prepare_run, lambda { |*args, narrowed: false|
+            Mutineer::DaemonBackend.stub(:prepare_run, lambda { |*args, narrowed: false, **kwargs|
               narrowed_flags << narrowed
-              real_prepare.call(*args, narrowed: narrowed)
+              real_prepare.call(*args, narrowed: narrowed, **kwargs)
             }) do
               assert_raises(stop) { Mutineer::DaemonBackend.execute(config, [Mutineer::Mutators::Arithmetic]) }
             end
@@ -950,6 +951,7 @@ class DaemonBackendContractTest < Minitest::Test
     def cmap.load_lines = []
     def cmap.load_methods = []
     def cmap.stale_reach = {}
+    def cmap.timings = {}
     reply = Coverage.stub(:running?, false) do
       Mutineer::CoverageMap.stub(:new, ->(**) { cmap }) { server.send(:build_coverage_map) }
     end
@@ -1946,5 +1948,299 @@ class DaemonBackendContractTest < Minitest::Test
     yield
   ensure
     interrupter&.kill
+  end
+
+  # #397: a macro mutant runs every captured test, covering files first.
+  def test_macro_selection_is_every_captured_test_file_in_order_tests_order
+    with_macro_app do |root, subject, _config, _source|
+      models = File.join(root, "test/models")
+      names = %w[card_test.rb other_cover_test.rb a_extra_test.rb z_extra_test.rb]
+      files = names.map { |name| File.join(models, name) }
+      files.each { |path| File.write(path, "class T; end\n") }
+      rel = files.to_h { |path| [path, Mutineer::ProjectPath.relative(path, root)] }
+      source_rel = Mutineer::ProjectPath.relative(subject.file, root)
+      map = Mutineer::CoverageMap.from_data(
+        map: { "#{source_rel}:2" => [rel[files[0]], rel[files[1]]] },
+        failed_test_files: [], project_root: root
+      )
+      mode, chosen = Mutineer::JobPlan.macro_selection(subject, files.reverse, map, project_root: root)
+      assert_equal :run, mode
+      # card_test is paired with card.rb, so it is first. The other files stay
+      # in path order. A file that ran a line is not pulled ahead of them.
+      assert_equal [files[0], files[2], files[1], files[3]], chosen
+    end
+  end
+
+  def test_macro_selection_leaves_out_a_failed_capture_and_a_stale_reach_test
+    with_macro_app do |root, subject, _config, _source|
+      models = File.join(root, "test/models")
+      keep, failed, stale, other = %w[keep_test.rb failed_test.rb stale_test.rb other_stale_test.rb].map do |name|
+        path = File.join(models, name)
+        File.write(path, "class T; end\n")
+        path
+      end
+      rel = ->(path) { Mutineer::ProjectPath.relative(path, root) }
+      source_rel = rel.call(subject.file)
+      map = Mutineer::CoverageMap.from_data(
+        map: { "#{source_rel}:2" => [rel.call(keep)] },
+        failed_test_files: [rel.call(failed)], project_root: root,
+        stale_reach: { rel.call(stale) => [source_rel], rel.call(other) => ["app/other.rb"] }
+      )
+      mode, chosen = Mutineer::JobPlan.macro_selection(subject, [keep, failed, stale, other], map, project_root: root)
+      assert_equal :run, mode
+      assert_equal [keep, other].map { |path| rel.call(path) }.sort, chosen.map { |path| rel.call(path) }.sort
+      refute_includes chosen, failed
+      refute_includes chosen, stale
+
+      mode, result = Mutineer::JobPlan.macro_selection(subject, [failed], map, project_root: root)
+      assert_equal [:verdict, :uncapturable], [mode, result.status]
+
+      stale_only = Mutineer::CoverageMap.from_data(
+        map: {}, failed_test_files: [], project_root: root,
+        stale_reach: { rel.call(stale) => [source_rel] }
+      )
+      mode, result = Mutineer::JobPlan.macro_selection(subject, [stale], stale_only, project_root: root)
+      assert_equal [:verdict, :no_coverage], [mode, result.status]
+
+      assert_equal [:run, [keep, failed]], Mutineer::JobPlan.macro_selection(subject, [keep, failed], nil, project_root: root)
+      fallback = Mutineer::CoverageMap.from_data(
+        map: {}, failed_test_files: [rel.call(failed)], project_root: root, fallback: true
+      )
+      assert_equal [:run, [keep, failed]],
+                   Mutineer::JobPlan.macro_selection(subject, [keep, failed], fallback, project_root: root)
+    end
+  end
+
+  def test_a_macro_mutant_request_carries_every_test_and_no_probe
+    with_macro_job do |job, config, source_map, tests|
+      sent = []
+      client = Object.new
+      client.define_singleton_method(:request) do |payload:, tests:, **|
+        sent << [payload, tests]
+        "killed"
+      end
+      client.define_singleton_method(:last_cause) { nil }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      result = Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, nil, tests, source_map)
+      assert_predicate result, :killed?
+      payload, ran = sent.first
+      assert_equal tests, ran
+      assert_equal job[1].apply(source_map[job[0].file]), payload["code"]
+      refute_includes payload["code"], "MUTINEER_REACH"
+      refute payload.key?("reach_path")
+      refute payload.key?("hook_def")
+    end
+  end
+
+  def test_a_macro_survivor_is_survived_not_ran_at_load
+    with_macro_job do |job, config, source_map, tests|
+      source_rel = Mutineer::ProjectPath.relative(job[0].file, config.project_root)
+      map = Mutineer::CoverageMap.from_data(
+        map: {}, failed_test_files: [], project_root: config.project_root,
+        load_lines: ["#{source_rel}:2"]
+      )
+      client = Object.new
+      client.define_singleton_method(:request) { |**| "survived" }
+      client.define_singleton_method(:last_cause) { nil }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      boom = ->(*) { flunk "a macro mutant does not use the def-body verdict" }
+      result = Mutineer::JobPlan.stub(:load_verdict, boom) do
+        Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, map, tests, source_map)
+      end
+      assert_predicate result, :survived?
+    end
+  end
+
+  def test_a_macro_mutant_never_calls_the_def_selection
+    with_macro_job do |job, config, source_map, tests|
+      client = Object.new
+      client.define_singleton_method(:request) { |**| "killed" }
+      client.define_singleton_method(:last_cause) { nil }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      boom = ->(*) { flunk "a macro mutant does not use def selection" }
+      result = Mutineer::JobPlan.stub(:coverage_selection, boom) do
+        Mutineer::JobPlan.stub(:stored_block_candidate?, boom) do
+          Mutineer::JobPlan.stub(:load_verdict, boom) do
+            Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, nil, tests, source_map)
+          end
+        end
+      end
+      assert_predicate result, :killed?
+    end
+  end
+
+  def test_macro_timeout_reads_the_timings_of_the_coverage_reply
+    with_macro_job do |job, config, source_map, tests|
+      rels = tests.map { |path| Mutineer::ProjectPath.relative(path, config.project_root) }
+      reply = { "map" => { "app/models/card.rb:2" => rels }, "failed_test_files" => [],
+                "timings" => { rels[0] => 15, rels[1] => 25 } }
+      client = Object.new
+      client.define_singleton_method(:coverage) { reply }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      map = nil
+      capture_io do
+        map = Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config)
+      end
+      assert_empty map.timings, "method-mutant order must not see these timings"
+      assert_in_delta 40, map.capture_timings.values.sum
+      seen = nil
+      client.define_singleton_method(:request) do |timeout:, **|
+        seen = timeout
+        "killed"
+      end
+      client.define_singleton_method(:last_cause) { nil }
+      Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, map, tests, source_map)
+      assert_equal 120, seen
+    end
+  end
+
+  def test_macro_timeout_table
+    with_macro_job do |_job, config, _source_map, tests|
+      rels = tests.map { |path| Mutineer::ProjectPath.relative(path, config.project_root) }
+      rows = [
+        [{ rels[0] => 4, rels[1] => 6 }, nil, 60],
+        [{ rels[0] => 20, rels[1] => 20 }, nil, 120],
+        [{ rels[0] => 40, rels[1] => 40 }, 30, 30],
+        [{ rels[0] => 10 }, nil, 60]
+      ]
+      rows.each do |timings, explicit, want|
+        config.daemon_timeout = explicit
+        assert_equal want, Mutineer::JobPlan.macro_timeout(config, tests, timings), timings.inspect
+      end
+      config.daemon_timeout = nil
+      assert_equal 120, Mutineer::JobPlan.macro_timeout(config, tests, { rels[0] => 20, rels[1] => 20 })
+    end
+  end
+
+  def test_an_unmanaged_source_makes_a_macro_mutant_unplaceable_without_a_request
+    with_macro_job do |job, config, source_map, tests|
+      config.strategy = "full_reload"
+      client = Object.new
+      client.define_singleton_method(:request) { |**| flunk "an unmanaged macro must not run" }
+      client.define_singleton_method(:unmanaged_sources) { [File.realpath(job[0].file)] }
+      result = Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, nil, tests, source_map)
+      assert_predicate result, :unplaceable?
+    end
+  end
+
+  def test_a_not_reloaded_macro_is_unplaceable_without_a_request
+    with_macro_job do |job, config, source_map, tests|
+      config.strategy = "full_reload"
+      job[0].not_reloaded = true
+      client = Object.new
+      client.define_singleton_method(:request) { |**| flunk "a guarded macro must not run" }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      result = Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, nil, tests, source_map)
+      assert_predicate result, :unplaceable?
+    end
+  end
+
+  def test_boot_config_asks_for_every_test_only_with_a_macro_operator
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+    refute Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
+    config.operators = %w[arithmetic]
+    refute Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
+    config.operators = %w[arithmetic macro_removal]
+    assert Mutineer::DaemonBackend.boot_config(config, [])[:check_every_test]
+  end
+
+  def test_the_empty_map_line_of_a_macro_run_does_not_say_every_mutant
+    with_macro_job do |_job, config, _source_map, _tests|
+      config.strategy = "full_reload"
+      reply = { "map" => {}, "failed_test_files" => [] }
+      client = Object.new
+      client.define_singleton_method(:coverage) { reply }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      _out, err = capture_io do
+        Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {}, macros: true)
+      end
+      assert_includes err, "every method mutant that did not run at load scores no_coverage"
+      assert_includes err, "Macro mutants still run every test file."
+      refute_includes err, "every mutant that did not run at load"
+    end
+  end
+
+  def test_the_macro_cost_line_prints_once_with_both_counts
+    jobs = Array.new(37) { macro_job("macro_removal") } + [macro_job("macro_option_removal")]
+    files = Array.new(108) { |i| "test/models/m#{i}_test.rb" }
+    line = Mutineer::JobPlan.macro_notice(jobs, files, project_root: Dir.pwd, cost: true)
+    assert_includes line, "38 macro mutants (macro_removal, macro_option_removal): each runs every test file of the run, 108 here"
+    one = Mutineer::JobPlan.macro_notice([macro_job("macro_removal")], files, project_root: Dir.pwd, cost: true)
+    assert_includes one, "1 macro mutant (macro_removal): it runs every test file of the run, 108 here"
+    single = Mutineer::JobPlan.macro_notice(jobs, ["test/models/m0_test.rb"], project_root: Dir.pwd, cost: true)
+    assert_includes single, "each runs the one test file of the run, because"
+    refute_includes single, "1 here"
+    dry = Mutineer::JobPlan.macro_notice(jobs, [], project_root: Dir.pwd, cost: true)
+    assert_includes dry, "each runs every test file of the run, because"
+    refute_includes dry, "0"
+
+    with_macro_app do |root, _subject, config, _source|
+      config.daemon = true
+      config.strategy = "full_reload"
+      config.tests = [File.join(root, "test/models/card_test.rb")]
+      File.write(config.tests.first, "class CardTest; end\n")
+      _out, err = capture_io do
+        Mutineer::DaemonBackend.stub(:prepare_run, [nil, 1, nil, nil]) do
+          Mutineer::DaemonBackend.stub(:run_serial, []) do
+            Mutineer::DaemonBackend.execute(config, Mutineer::MutatorRegistry.resolve(config.operators))
+          end
+        end
+      end
+      assert_equal 1, err.lines.grep(/\A\[mutineer\] \d+ macro mutant/).size, err
+      assert_includes err, "the one test file of the run"
+    end
+  end
+
+  def test_a_run_without_macro_operators_sends_the_same_payload_and_boot_config_as_before
+    with_jobs do |jobs, config, source_map|
+      boot = Mutineer::DaemonBackend.boot_config(config, [])
+      assert_equal false, boot[:check_every_test]
+      refute boot.key?(:timings)
+      sent = []
+      seen = nil
+      client = payload_client(sent)
+      client.define_singleton_method(:request) do |payload:, timeout:, **|
+        sent << payload
+        seen = timeout
+        "killed"
+      end
+      result = Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, client, 0, config, nil, [], source_map)
+      assert_predicate result, :killed?
+      assert_equal [nil, nil], [sent.first["reach_path"], sent.first["hook_def"]]
+      assert_equal Mutineer::DaemonBackend::DEFAULT_TIMEOUT, seen
+    end
+  end
+
+  def with_macro_app
+    Dir.mktmpdir("mutineer-macro-daemon") do |root|
+      FileUtils.mkdir_p(File.join(root, "app/models"))
+      FileUtils.mkdir_p(File.join(root, "test/models"))
+      path = File.join(root, "app/models/card.rb")
+      source = "class Card\n  validates :name, presence: true\n  has_many :parts, dependent: :destroy\nend\n"
+      File.write(path, source)
+      config = Mutineer::Config.new(sources: [path], tests: [], project_root: root,
+                                    operators: %w[macro_removal macro_option_removal],
+                                    strategy: "full_reload", daemon: true, framework: "minitest")
+      subject = Mutineer::Project.discover([path], macros: true).find(&:macro?)
+      yield root, subject, config, source
+    end
+  end
+
+  def with_macro_job
+    with_macro_app do |root, subject, config, source|
+      jobs, = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(%w[macro_removal]))
+      job = jobs.find { |found, _mutation, _id| found.qualified_name == subject.qualified_name }
+      tests = %w[a_test.rb b_test.rb].map do |name|
+        path = File.join(root, "test/models", name)
+        File.write(path, "class T; end\n")
+        path
+      end
+      yield job, config, { subject.file => source }, tests
+    end
+  end
+
+  def macro_job(operator)
+    mutation = Mutineer::Mutation.new(start_offset: 0, end_offset: 1, replacement: "nil", operator: operator)
+    [nil, mutation, "id"]
   end
 end

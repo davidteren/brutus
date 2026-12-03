@@ -210,6 +210,20 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_daemon_dry_run_with_no_test_omits_the_macro_file_count
+    Dir.mktmpdir("mutineer-macro-dry-daemon") do |dir|
+      File.write(File.join(dir, "card.rb"), "class Card\n  validates :name, presence: true\nend\n")
+      File.write(File.join(dir, "boot.rb"), "\n")
+      _out, err, status = mutineer("run", "card.rb", "--dry-run", "--daemon", "--boot", "boot.rb",
+                                   "--strategy", "full_reload", "--operators", "macro_removal", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "1 macro mutant (macro_removal): it runs every test file of the run, because"
+      refute_includes err, "0 here"
+      refute_includes err, ", 0"
+      assert_equal 1, err.lines.grep(/\A\[mutineer\] \d+ macro mutant/).size, err
+    end
+  end
+
   def test_runs_without_macro_operators_are_unchanged
     Dir.mktmpdir("mutineer-macro-default") do |dir|
       File.write(File.join(dir, "plain.rb"), "class Card\n  def total(a, b)\n    a + b\n  end\nend\n")

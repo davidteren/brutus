@@ -85,7 +85,8 @@ module Mutineer
       end
 
       # The tests the clean check runs: the tests that cover a line of this run's
-      # sources (#398). A mutant runs only tests from the map
+      # sources (#398). With `check_every_test`, every test file of the run,
+      # because a macro mutant runs each of them (#397). A mutant runs only tests from the map
       # ({JobPlan.coverage_selection}), so a test outside this set never runs
       # with a mutant and cannot change a verdict. Mutants exist only in the
       # sources, so only source keys count: standalone capture also maps the
@@ -97,6 +98,8 @@ module Mutineer
       # @api private
       # @return [Array<String>] the `--test` paths in this set, in their order.
       def clean_check_test_paths
+        return @test_paths if @check_every_test
+
         @source_rels ||= @source_paths.to_set { |p| relativize(absolute(p)) }
         covering = @map.each_with_object(Set.new) do |(key, tests), set|
           set.merge(tests) if @source_rels.include?(key_source(key))

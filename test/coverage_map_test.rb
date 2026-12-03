@@ -3682,4 +3682,27 @@ class CoverageMapTest < Minitest::Test
   ensure
     Object.send(:remove_const, :FullReloadMixedNote) if defined?(FullReloadMixedNote)
   end
+
+  def test_check_every_test_makes_each_clean_check_cover_each_test_file
+    ran = []
+    [false, true].each do |every|
+      map = Mutineer::CoverageMap.new(source_paths: %w[price.rb], test_paths: %w[price_test.rb mail_test.rb],
+                                     project_root: Dir.pwd, check_every_test: every)
+      map.instance_variable_set(:@map, { "price.rb:3" => %w[price_test.rb] })
+      map.instance_variable_set(:@failed_test_files, [])
+      checked = map.send(:clean_check_test_paths)
+      if every
+        assert_equal %w[price_test.rb mail_test.rb], checked
+      else
+        assert_equal %w[price_test.rb], checked
+      end
+      map.define_singleton_method(:timed_clean) { |&block| [block.call, nil, false] }
+      map.define_singleton_method(:subprocess_clean_pass?) do |files|
+        ran << files
+        true
+      end
+      map.send(:verify_cached_clean, test_paths: checked)
+    end
+    assert_equal [%w[price_test.rb], %w[price_test.rb], %w[mail_test.rb]], ran
+  end
 end

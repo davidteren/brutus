@@ -442,6 +442,7 @@ module Mutineer
           own_paths: Array(@cfg["own_paths"]), work_tree: @work_tree, # #595
           boot_path: @cfg["boot"], require_paths: Array(@cfg["require_paths"]),
           strategy: @cfg["strategy"],
+          check_every_test: @cfg["check_every_test"] == true,
           framework: @framework, cache_dir: @cfg["cache_dir"] || File.join(root, ".mutineer"),
           capture_timeout: @cfg["capture_timeout"] || CoverageMap::DEFAULT_CAPTURE_TIMEOUT,
           verbose: @cfg["verbose"] == true # the capture warning shows the real error (#517)
@@ -457,7 +458,9 @@ module Mutineer
           "clean_check_seconds" => cmap.clean_check_seconds,
           "load_lines" => cmap.load_lines.to_a,
           "load_methods" => cmap.load_methods.to_a,
-          "stale_reach" => cmap.stale_reach }
+          "stale_reach" => cmap.stale_reach,
+          # Beside the map. The tool does not give these to CoverageMap.from_data (#397).
+          "timings" => cmap.timings }
       rescue Exception => e # rubocop:disable Lint/RescueException
         error = describe_error(e)
         @errio.puts("[daemon] coverage build failed: #{error}")

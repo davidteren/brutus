@@ -70,6 +70,9 @@ module Mutineer
       extras[:tests_narrowed] = narrowed
       config = narrowed_config
       abs_tests = config.tests.map { |t| File.expand_path(t, config.project_root) }
+      macro_jobs = jobs.select { |_subject, mutation, _id| MutatorRegistry.macro?(mutation.operator.to_s) }
+      notice = JobPlan.macro_notice(macro_jobs, abs_tests, project_root: config.project_root, cost: true)
+      warn notice if notice
 
       # Worker count = resolved --jobs, capped at the job count (no idle daemons).
       # >1 → N concurrent daemon handles, each on its OWN worker DB (N-handles, the
@@ -94,7 +97,7 @@ module Mutineer
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
       begin
         coverage_map, worker_count, prepare_client, db_role = prepare_run(config, abs_tests, worker_count, timing,
-                                                                          narrowed: narrowed)
+                                                                          narrowed: narrowed, macros: !macro_jobs.empty?)
 
         results =
           if worker_count > 1
@@ -188,7 +191,8 @@ module Mutineer
     #   after the one-worker fallback ({use_base_database}), else nil.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
-    def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false)
+    # @param macros [Boolean] the run has a macro job, so an empty map says so (#397).
+    def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false, macros: false)
       client = nil
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
@@ -222,7 +226,7 @@ module Mutineer
         end
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed)
+        coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed, macros: macros)
         # The daemon runs the clean checks inside its map build; report them apart.
         timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
         [coverage_map, worker_count, client, db_role]
@@ -338,8 +342,9 @@ module Mutineer
     # @param narrowed [Boolean] true when `since_paired_tests` narrowed the
     #   test list. An empty map from a capture that worked is then a real map
     #   (its mutants are no_coverage, as in the full run), not a fallback (#496).
+    # @param macros [Boolean] the run has a macro job (#397).
     # @return [Mutineer::CoverageMap, nil]
-    def self.coverage_map_from_client(client, config, timing = {}, narrowed: false)
+    def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, macros: false)
       data = client.coverage
       full = config.respond_to?(:full_reload?) && config.full_reload?
       warn_full_reload(client, config, data) if full
@@ -376,11 +381,16 @@ module Mutineer
                "that did not run at load scores no_coverage. Run without --since-paired-tests to check."
         end
         if full
-          warn "[mutineer] full_reload: no test ran a line of the sources after the reload, so every mutant " \
-               "that did not run at load scores no_coverage. Read the line above about classes from before the " \
-               "reload, or run without --strategy full_reload to compare."
+          warn(if macros
+                  "[mutineer] full_reload: no test ran a line of the sources after the reload, so every method " \
+                    "mutant that did not run at load scores no_coverage. Macro mutants still run every test file."
+                else
+                  "[mutineer] full_reload: no test ran a line of the sources after the reload, so every mutant " \
+                    "that did not run at load scores no_coverage. Read the line above about classes from before the " \
+                    "reload, or run without --strategy full_reload to compare."
+                end)
         end
-        return empty
+        return remember_capture_timings(empty, data)
       end
 
       unless data && !(data["map"] || {}).empty?
@@ -392,15 +402,21 @@ module Mutineer
         load_methods = data.is_a?(Hash) ? Array(data["load_methods"]) : []
         return nil if load_lines.empty? && load_methods.empty?
 
-        return CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
-                                     load_lines: load_lines, load_methods: load_methods, fallback: true)
+        return remember_capture_timings(
+          CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
+                                load_lines: load_lines, load_methods: load_methods, fallback: true),
+          data
+        )
       end
 
-      CoverageMap.from_data(map: data["map"], failed_test_files: data["failed_test_files"] || [],
-                            project_root: config.project_root, load_lines: data["load_lines"] || [],
-                            load_methods: data["load_methods"] || [],
-                            clean_check_seconds: data["clean_check_seconds"],
-                            stale_reach: data["stale_reach"].is_a?(Hash) ? data["stale_reach"] : {})
+      remember_capture_timings(
+        CoverageMap.from_data(map: data["map"], failed_test_files: data["failed_test_files"] || [],
+                              project_root: config.project_root, load_lines: data["load_lines"] || [],
+                              load_methods: data["load_methods"] || [],
+                              clean_check_seconds: data["clean_check_seconds"],
+                              stale_reach: data["stale_reach"].is_a?(Hash) ? data["stale_reach"] : {}),
+        data
+      )
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
@@ -518,6 +534,21 @@ module Mutineer
            "mutant against #{tests} (score not comparable to an in-process run)."
     end
     private_class_method :warn_coverage_fallback
+
+    # Keep the reply's capture seconds beside the map. They are not an argument
+    # of {CoverageMap.from_data}: {CoverageMap#order_tests} would then sort a
+    # method mutant by cost on the daemon (#397).
+    #
+    # @api private
+    # @param map [Mutineer::CoverageMap]
+    # @param data [Hash]
+    # @return [Mutineer::CoverageMap]
+    def self.remember_capture_timings(map, data)
+      timings = data.is_a?(Hash) && data["timings"].is_a?(Hash) ? data["timings"] : {}
+      map.capture_timings = timings
+      map
+    end
+    private_class_method :remember_capture_timings
 
     # Serial path: one worker daemon (worker 0), one mutant at a time. Honors
     # --fail-fast (stop at the first survivor). In a Rails run the prepare
@@ -681,13 +712,19 @@ module Mutineer
       mutated = mutation.apply(source)
       # Skip an invalid mutant tool-side: never ship a payload that would fail to
       # load and read as a false `killed`.
-      # Narrow to covering tests (shared with the in-process path via
+      # A macro mutant runs every captured test file of the run (#397). A method
+      # mutant narrows to covering tests (shared with the in-process path via
       # JobPlan.coverage_selection, so scores match). :verdict = no_coverage/uncapturable,
       # no fork. No map, or the fallback map of a failed build (boot lines only)
       # → run every test the run kept, not narrowed by coverage. A narrowed
       # run's empty map from a capture that worked is a real map (#496).
-      sel = coverage_map && (!coverage_map.map.empty? || !coverage_map.fallback?) &&
-            JobPlan.coverage_selection(subject.file, mutation, subject, source, coverage_map)
+      macro = subject.macro?
+      sel = if macro
+              JobPlan.macro_selection(subject, abs_tests, coverage_map, project_root: config.project_root)
+            else
+              coverage_map && (!coverage_map.map.empty? || !coverage_map.fallback?) &&
+                JobPlan.coverage_selection(subject.file, mutation, subject, source, coverage_map)
+            end
       seconds = nil # #495: set only when a request ran the mutant
       r =
         if Parser.invalid?(mutated)
@@ -698,6 +735,20 @@ module Mutineer
               unmanaged_source?(client, subject, config)
           # A :maybe mutant that cannot be placed stays no_coverage, as in-process.
           sel && sel[0] == :maybe ? Result.no_coverage : Result.unplaceable
+        elsif macro
+          # The fork loaded the class body with the mutant. A pass is survived.
+          # No reach probe, and no load verdict: the macro line ran at load (#397).
+          tests = sel[1]
+          payload = { "code" => mutated, "source_file" => File.expand_path(subject.file, config.project_root) }
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          verdict = client.request(
+            id: req_id, worker: worker,
+            timeout: JobPlan.macro_timeout(config, tests, coverage_map&.capture_timings || {}),
+            payload: payload, tests: tests
+          )
+          seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+          details = client.last_cause if verdict == "error"
+          result_for(verdict, details)
         else
           # Same probe as in-process (#345, #493): the daemon child loads this text.
           candidate = JobPlan.stored_block_candidate?(sel && sel[0], subject.file, mutation, subject, source,
@@ -813,7 +864,9 @@ module Mutineer
         # error, as in-process (#517). Not part of the coverage digest.
         verbose: config.verbose,
         sources: config.sources.map { |s| File.expand_path(s, config.project_root) },
-        tests: abs_tests
+        tests: abs_tests,
+        # A macro mutant runs every test file, so each clean check does too (#397).
+        check_every_test: (config.operators || MutatorRegistry::DEFAULT_NAMES).any? { |name| MutatorRegistry.macro?(name) }
       }
     end
 
