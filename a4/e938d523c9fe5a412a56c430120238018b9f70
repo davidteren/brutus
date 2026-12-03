@@ -1,0 +1,98 @@
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  h_e8a5bb9272fa34 11
+.expectation-fit/decisions/json-schema-and-baseline.md
+  h_e8a5bb9272fa34 5,8
+.expectation-fit/decisions/mutators-and-equivalent-skips.md
+  h_e8a5bb9272fa34 3
+AGENTS.md
+  h_e8a5bb9272fa34 464-465
+CHANGELOG.md
+  h_e8a5bb9272fa34 16-33,165-172
+README.md
+  h_e8a5bb9272fa34 240,267
+STABILITY.md
+  h_e8a5bb9272fa34 17,26,32-33,45,151,153,157-162
+docs/agentic-coding.html
+  h_e8a5bb9272fa34 170
+docs/agentic-coding.md
+  h_e8a5bb9272fa34 221
+docs/cli.md
+  h_e8a5bb9272fa34 85
+docs/fragments/contract.yml
+  h_e8a5bb9272fa34 33
+docs/index.md
+  h_e8a5bb9272fa34 105
+docs/json-schema.md
+  h_e8a5bb9272fa34 31-34,39,103,572,595,628,643
+docs/results.md
+  h_e8a5bb9272fa34 109,121,127,129,141,145,156
+lib/mutineer/baseline.rb
+  h_e8a5bb9272fa34 6,71-74,93-99
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 59,407-412,1539-1541,1578-1583,1586,1589-1599,1601-1604
+lib/mutineer/job_plan.rb
+  h_e8a5bb9272fa34 61-62,65,129-130,138,158-161
+lib/mutineer/migrate.rb
+  h_e8a5bb9272fa34 9-16,37-38
+lib/mutineer/mutant_id.rb
+  h_e8a5bb9272fa34 18-21,23-26,52,67-68,70-71,76-79,85-92,95-96,101-108,112,114-119,121-122,125-129,131-133,135,137-139
+lib/mutineer/mutators/array_literal.rb
+  h_e8a5bb9272fa34 36,42
+lib/mutineer/mutators/base.rb
+  h_e8a5bb9272fa34 20-24,32-49,78-79,83,88-107,109-113,117,126,129-130
+lib/mutineer/mutators/call_to_receiver.rb
+  h_e8a5bb9272fa34 130,136
+lib/mutineer/mutators/chain_link.rb
+  h_e8a5bb9272fa34 103,108,113-115
+lib/mutineer/mutators/collection_method.rb
+  h_e8a5bb9272fa34 118-124
+lib/mutineer/mutators/condition_forcing.rb
+  h_e8a5bb9272fa34 67,73
+lib/mutineer/mutators/literal_mutation.rb
+  h_e8a5bb9272fa34 61-62,73-82
+lib/mutineer/mutators/macro_base.rb
+  h_e8a5bb9272fa34 10-11,13-15,17-20
+lib/mutineer/mutators/macro_option_removal.rb
+  h_e8a5bb9272fa34 57,63
+lib/mutineer/mutators/macro_removal.rb
+  h_e8a5bb9272fa34 21,27
+lib/mutineer/mutators/operand_removal.rb
+  h_e8a5bb9272fa34 49,55
+lib/mutineer/mutators/range_literal.rb
+  h_e8a5bb9272fa34 99-100,186,189-190,192
+lib/mutineer/mutators/rescue_body.rb
+  h_e8a5bb9272fa34 91,97
+lib/mutineer/mutators/return_nil.rb
+  h_e8a5bb9272fa34 28-38
+lib/mutineer/reporter.rb
+  h_e8a5bb9272fa34 354-356,1193-1194
+skills/mutineer/SKILL.md
+  h_e8a5bb9272fa34 88
+test/baseline_test.rb
+  h_e8a5bb9272fa34 36,377-390
+test/cli_test.rb
+  h_e8a5bb9272fa34 26-35,89,101,950,1138,2204,2214-2288,2443,3443,3461,3998-3999,4004-4041,4115,4643
+test/equivalent_mutant_test.rb
+  h_e8a5bb9272fa34 221-222,304-307,318-320,454-455
+test/json_reporter_test.rb
+  h_e8a5bb9272fa34 659
+test/migrate_test.rb
+  h_e8a5bb9272fa34 24,95-103,106-116,377
+test/mutant_id_occurrence_test.rb
+  h_e8a5bb9272fa34 1-137
+test/mutant_id_test.rb
+  h_e8a5bb9272fa34 170-174,177-193,230-233
+test/mutators/base_test.rb
+  h_e8a5bb9272fa34 34-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a4e938d523c9fe5a412a56c430120238018b9f70",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
