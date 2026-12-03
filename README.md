@@ -197,7 +197,8 @@ This gap is common in rushed tests and tests written by AI agents.
    test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
    alone and together, because a mutant runs only those tests. In a standalone run, a line that runs only
    while the source loads does not count as coverage of every test. The conventionally paired test still
-   covers that line. A `tests:` map entry does not count. With no conventionally paired test in the run,
+   covers that line. A test that a `tests:` map entry adds for that source covers the line too, when a
+   conventionally paired test is in the run. With no conventionally paired test in the run,
    every test still covers it.
 4. **Run each mutant in a fork.** The parent loads code once, including the app with `--rails`.
    A source that needs other files loaded first can use `--boot` or `boot:`, or be listed after the file that loads them.

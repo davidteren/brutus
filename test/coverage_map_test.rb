@@ -1217,14 +1217,15 @@ class CoverageMapTest < Minitest::Test
     RUBY
   end
 
-  def standalone_price_map(dir, cache, framework: "minitest", tests: nil)
+  def standalone_price_map(dir, cache, framework: "minitest", tests: nil, tests_by_source: {})
     tests ||= if framework == "rspec"
                 %w[spec/caller_spec.rb spec/price_spec.rb spec/mail_spec.rb]
               else
                 %w[test/caller_test.rb test/price_test.rb test/mail_test.rb]
               end
     Mutineer::CoverageMap.new(source_paths: ["lib/price.rb"], test_paths: tests, cache_dir: cache,
-                              project_root: dir, framework: framework).build_or_load
+                              project_root: dir, framework: framework,
+                              tests_by_source: tests_by_source).build_or_load
   end
 
   def price_line(snippet)
@@ -1347,6 +1348,186 @@ class CoverageMapTest < Minitest::Test
       assert map.ran_at_load?(src, price_line("n + 9"))
       hits = sentinel_processes(dir) { capture_io { standalone_price_map(dir, cache, framework: "rspec") } }
       assert_equal [%w[caller_spec.rb], %w[caller_spec.rb price_spec.rb], %w[price_spec.rb]], hits
+    end
+  end
+
+  # #467: a tests: entry adds its test to the convention pair. It does not
+  # replace the rule that every test keeps the lines when no convention test
+  # is in the run. The four rows are the convention test in or out of the
+  # run, and the map test in or out of the run.
+  def test_load_line_credit_follows_the_convention_pair_then_the_map
+    Dir.mktmpdir do |dir|
+      write_standalone_price(dir)
+      rows = [
+        [true, true, { "test/price_test.rb" => true, "test/caller_test.rb" => true, "test/mail_test.rb" => false },
+         %w[test/caller_test.rb test/price_test.rb]],
+        [true, false, { "test/price_test.rb" => true, "test/caller_test.rb" => false, "test/mail_test.rb" => false },
+         %w[test/price_test.rb]],
+        [false, true, { "test/price_test.rb" => true, "test/caller_test.rb" => true, "test/mail_test.rb" => true },
+         []],
+        [false, false, { "test/price_test.rb" => true, "test/caller_test.rb" => true, "test/mail_test.rb" => true },
+         []]
+      ]
+      rows.each do |convention, mapped, credit, pairs|
+        run = ["test/mail_test.rb"]
+        run << "test/price_test.rb" if convention
+        run << "test/caller_test.rb" if mapped
+        map = Mutineer::CoverageMap.new(
+          source_paths: ["lib/price.rb"], test_paths: run, cache_dir: File.join(dir, "cache"),
+          project_root: dir, tests_by_source: { "lib/price.rb" => ["test/caller_test.rb"] }
+        )
+        credit.each do |test, kept|
+          assert_equal kept, map.send(:credit_load_only_line?, "lib/price.rb", test),
+                       "convention=#{convention} mapped=#{mapped} #{test}"
+        end
+        assert_equal({ "lib/price.rb" => pairs }, map.send(:load_line_pairs),
+                     "convention=#{convention} mapped=#{mapped}")
+      end
+    end
+  end
+
+  # AE1 at map level. The caller test is mapped, so it keeps the load-only
+  # line beside the convention pair. The mail test does not. A `./` key
+  # resolves to the same source.
+  def test_a_mapped_test_keeps_the_load_only_line
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_standalone_price(dir)
+      src = File.join(dir, "lib/price.rb")
+      line = price_line("n + 9")
+      [{ "lib/price.rb" => %w[test/price_test.rb test/caller_test.rb] },
+       { "./lib/price.rb" => %w[./test/price_test.rb ./test/caller_test.rb] }].each do |rows|
+        map = nil
+        capture_io { map = standalone_price_map(dir, cache, tests_by_source: rows) }
+        assert_equal %w[test/caller_test.rb test/price_test.rb], map.tests_for(src, line).sort
+        FileUtils.rm_rf(cache)
+      end
+    end
+  end
+
+  # The same credit for an RSpec map entry.
+  def test_a_mapped_spec_keeps_the_load_only_line
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE)
+      FileUtils.mkdir_p(File.join(dir, "spec"))
+      File.write(File.join(dir, "spec/price_spec.rb"), <<~RUBY)
+        require_relative "../lib/price"
+        RSpec.describe StandalonePrice do
+          it("calls") { expect(StandalonePrice.called(2)).to eq(4) }
+        end
+      RUBY
+      File.write(File.join(dir, "spec/caller_spec.rb"), <<~RUBY)
+        require_relative "../lib/price"
+        RSpec.describe "caller" do
+          it("passes") { expect(1).to eq(1) }
+        end
+      RUBY
+      File.write(File.join(dir, "spec/mail_spec.rb"), <<~RUBY)
+        RSpec.describe "mail" do
+          it("passes") { expect(1).to eq(1) }
+        end
+      RUBY
+      map = nil
+      capture_io do
+        map = standalone_price_map(dir, File.join(dir, "cache"), framework: "rspec", tests_by_source: {
+                                     "lib/price.rb" => %w[spec/price_spec.rb spec/caller_spec.rb]
+                                   })
+      end
+      assert_empty map.failed_test_files
+      assert_equal %w[spec/caller_spec.rb spec/price_spec.rb],
+                   map.tests_for(File.join(dir, "lib/price.rb"), price_line("n + 9")).sort
+    end
+  end
+
+  # AE4: adding or removing a map entry changes who keeps the load-only
+  # lines, so the saved map is captured again. A run with no map stays a hit.
+  def test_a_map_entry_recaptures_when_load_line_pairs_change
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_standalone_price(dir)
+      src = File.join(dir, "lib/price.rb")
+      line = price_line("n + 9")
+      rows = { "lib/price.rb" => %w[test/caller_test.rb test/price_test.rb] }
+      first = nil
+      capture_io { first = standalone_price_map(dir, cache) }
+      assert first.phase_a_ran
+      assert_equal %w[test/price_test.rb], first.tests_for(src, line)
+      hit = nil
+      capture_io { hit = standalone_price_map(dir, cache) }
+      refute hit.phase_a_ran, "a cache with no map entry stays a hit"
+
+      added = nil
+      capture_io { added = standalone_price_map(dir, cache, tests_by_source: rows) }
+      assert added.phase_a_ran, "adding the map entry captures again"
+      assert_equal %w[test/caller_test.rb test/price_test.rb], added.tests_for(src, line).sort
+      saved = JSON.parse(File.read(File.join(cache, "coverage.json")))
+      assert_equal %w[test/caller_test.rb test/price_test.rb], saved["load_line_pairs"]["lib/price.rb"].sort
+      again = nil
+      capture_io { again = standalone_price_map(dir, cache, tests_by_source: rows) }
+      refute again.phase_a_ran
+
+      removed = nil
+      capture_io { removed = standalone_price_map(dir, cache) }
+      assert removed.phase_a_ran, "removing the map entry captures again"
+      assert_equal %w[test/price_test.rb], removed.tests_for(src, line)
+    end
+  end
+
+  # A method-body edit recaptures the mapped test, and that test still keeps
+  # the load-only line. The map matches a full capture.
+  def test_a_partial_recapture_keeps_the_mapped_test_on_the_load_only_line
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      rows = { "lib/price.rb" => ["test/mail_test.rb"] }
+      src = File.join(dir, "lib/price.rb")
+      capture_io { partial_map(dir, cache, tests_by_source: rows) }
+      File.write(src, File.read(src).sub("n * 2", "n * 2 + 0"))
+      partial = nil
+      events = with_sentinel(dir) { capture_io { partial = partial_map(dir, cache, tests_by_source: rows) } }
+      assert_includes captured_files(events), "mail_test.rb"
+      full = nil
+      capture_io { full = partial_map(dir, File.join(dir, "fresh"), tests_by_source: rows) }
+      assert_same_map(partial, full)
+      assert_equal %w[test/mail_test.rb test/price_test.rb], partial.tests_for(src, price_line("n + 9")).sort
+    end
+  end
+
+  # AE5: a boot map does not credit a load-only line, with or without the rows.
+  # A fresh process: forking this test process has already loaded Minitest.
+  def test_a_boot_map_ignores_tests_by_source
+    require "open3"
+    Dir.mktmpdir do |dir|
+      write_standalone_price(dir)
+      File.write(File.join(dir, "boot.rb"), "require_relative \"lib/price\"\n")
+      script = <<~RUBY
+        require "coverage"
+        require "json"
+        require "mutineer"
+        dir = ARGV.fetch(0)
+        Coverage.start(lines: true, methods: true)
+        require File.join(dir, "boot.rb")
+        tests = %w[test/caller_test.rb test/price_test.rb test/mail_test.rb]
+        rows = { "lib/price.rb" => %w[test/caller_test.rb test/price_test.rb] }
+        build = lambda do |cache, mapped|
+          Mutineer::CoverageMap.new(source_paths: ["lib/price.rb"], test_paths: tests,
+                                    cache_dir: cache, project_root: dir, boot_path: "boot.rb",
+                                    tests_by_source: mapped).build_via_fork
+        end
+        plain = build.call(File.join(dir, "plain"), {})
+        mapped = build.call(File.join(dir, "mapped"), rows)
+        puts JSON.generate("plain_failed" => plain.failed_test_files,
+                           "mapped_failed" => mapped.failed_test_files,
+                           "equal" => plain.map == mapped.map)
+      RUBY
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I#{File.join(ROOT, "lib")}", "-e", script, dir)
+      flunk("#{status.exitstatus}: #{stderr}") unless status.success?
+
+      doc = JSON.parse(stdout.lines.grep(/\A\{/).last)
+      assert_empty doc["plain_failed"], stderr
+      assert_empty doc["mapped_failed"], stderr
+      assert doc["equal"], "a boot map with tests_by_source differs"
     end
   end
 

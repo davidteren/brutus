@@ -178,6 +178,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Score change: a `tests:` map entry keeps a source's load-only lines in a standalone run (#467).**
+  A mapped test now runs the mutants on those lines, so a `ran_at_load` mutant can become `killed`.
+  No score can fall. A cache of a run that holds a mapped test beside a convention test is captured again once.
+  These mutants now run the mapped tests too, so such a run can take longer. A mutant that times out or
+  errors in a mapped test is `timeout` or `error` and counts in `no_verdict`. A red mapped test now stops
+  a run on a cache hit too, because the clean check runs it. A test that is neither paired nor mapped
+  still does not judge the line, and a run with `--test` still ignores the map.
 - **Breaking: every mutant id changes (id format 3), and a declined swap keeps its number (#508).**
   The id hash starts with the format number, so no 2.0 id equals a 1.x id.
   A declined candidate keeps its occurrence, so a later mutant keeps its id

@@ -111,11 +111,13 @@ module Mutineer
     # used to look like two methods on the line, so the line was skipped.
     DEF_ENTRY = "def_entry"
 
-    # Key for the paired tests that kept load-only lines when the map was
-    # saved. {Pairing.infer_tests} reads files that are not in this run. An
-    # exact spec replaces split tests, and the content digest does not see a
-    # file the run did not select. A standalone hit rebuilds when this list
-    # no longer matches.
+    # Key for the tests that kept load-only lines when the map was saved.
+    # That list is the conventionally paired tests ({Pairing.infer_tests})
+    # in this run, plus the tests a `tests:` map entry adds for that source
+    # when a convention test is in the run (#467). {Pairing.infer_tests}
+    # reads files that are not in this run. An exact spec replaces split
+    # tests, and the content digest does not see a file the run did not
+    # select. A standalone hit rebuilds when this list no longer matches.
     LOAD_LINE_PAIRS = "load_line_pairs"
 
     attr_reader :project_root, :failed_test_files, :failed_clean_tests, :failed_clean_details,
@@ -222,12 +224,16 @@ module Mutineer
       instance
     end
 
+    # @param tests_by_source [Hash{String => Array<String>}] the paired tests of
+    #   each source, used by a standalone map only (#467). A map with
+    #   `boot_path:` ignores it. With no convention test in the run, every
+    #   test keeps the load-only lines, whatever the row holds.
     def initialize(source_paths:, test_paths:, cache_dir: ".mutineer",
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
                    extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false,
-                   strategy: nil, check_every_test: false)
+                   strategy: nil, check_every_test: false, tests_by_source: {})
       # True for a full_reload capture: only a class the reload built counts,
       # and a test that called a class from before the reload loses that file.
       @full_reload = strategy == "full_reload"
@@ -253,6 +259,13 @@ module Mutineer
       # The user's load_path directories (#491), in order; part of the cache key.
       @extra_load_paths = Array(extra_load_paths).map { |path| FsPath.read(path) }
       @project_root = FsPath.read(project_root)
+      # The paired tests of each source, for a standalone map only (#467).
+      # A map built with `boot_path:` never credits a load-only line, so the
+      # value does not change that map. With no convention test in the run,
+      # every test keeps the lines, whatever the row holds.
+      @tests_by_source = tests_by_source.to_h do |source, tests|
+        [relativize(absolute(source)), Array(tests).map { |test| relativize(absolute(test)) }]
+      end
       @capture_timeout = capture_timeout
       @boot_path    = boot_path
       @framework    = framework || "minitest"

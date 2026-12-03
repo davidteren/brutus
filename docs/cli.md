@@ -178,6 +178,8 @@ A file the glob matches stays unfiltered. `--test` globs still drop directories,
 and the run warns, names up to three directories it drops and counts the rest (#648).
 Coverage picks the tests for each mutant.
 A mapped test can thus also kill a mutant of another source in that run.
+In a standalone run (no `--boot`, no `--rails`, no `--daemon`), a mapped test also runs the mutants on the lines of its source that run only while the source loads.
+Under `--strategy redefine` it runs them and cannot kill them ([#467](https://github.com/davidteren/mutineer/issues/467)).
 A `--baseline` gate therefore needs the sources of the run that wrote the baseline, as [CI](ci.md#baseline) already says.
 Mutineer captures coverage for each test file in the run and checks it clean, also on a cache hit (#398).
 A run of one mapped source loads every test of its entries.
@@ -287,8 +289,8 @@ Before the mutants run, Mutineer checks that the unchanged tests pass:
   did not check. A test file whose last capture failed is captured again, which also runs it. When no test
   covers any source line, every test file runs. In a standalone run, a line that ran only while the sources
   loaded does not put every test file in this set (#426). The conventionally paired test for that source
-  still covers the line. A `tests:` map entry does not count as that pair. When none of the run's tests are
-  conventionally paired with the source, every test file stays in the set (#467). A line a test
+  still covers the line. A test that a `tests:` map entry adds for that source covers the line too, when a conventionally paired test is in the run. `--test` turns the map off. When none of the run's tests are
+  conventionally paired with the source, every test file stays in the set (#467). If a `ran_at_load` mutant has `tested: true` and a test outside that pair checks the value that the load built, add a `tests:` entry for that test. In a run with `--test`, the map is off: leave `--test` out, or confirm with `--test-command`. A line a test
   runs after the sources load covers that test, as on a boot or daemon run.
 - **`--coverage-from`** (in-process `--rails` or `--boot` runs only; other runs ignore it). As on a cache hit: only the test files that cover a source line run, alone and then
   together, so a red test outside them does not stop the run. Mutineer prints how many files it did not check.

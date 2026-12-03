@@ -4534,6 +4534,162 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #467: a convention pair that does not check the value built at load, a
+  # mapped test that does, and a test that loads nothing.
+  def write_mapped_load_project(dir, map: true, price_test: true)
+    FileUtils.mkdir_p(File.join(dir, "lib"))
+    File.write(File.join(dir, "lib/price.rb"), <<~RUBY)
+      class Price
+        def self.build(base)
+          base * 2
+        end
+
+        ALL = [build(3)].freeze
+      end
+    RUBY
+    FileUtils.mkdir_p(File.join(dir, "test"))
+    if price_test
+      File.write(File.join(dir, "test/price_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "../lib/price"
+        class PriceTest < Minitest::Test
+          def test_present
+            assert Price
+          end
+        end
+      RUBY
+    end
+    File.write(File.join(dir, "test/report_test.rb"), <<~RUBY)
+      require "minitest/autorun"
+      require_relative "../lib/price"
+      class ReportTest < Minitest::Test
+        def test_all
+          assert_equal [6], Price::ALL
+        end
+      end
+    RUBY
+    File.write(File.join(dir, "test/mail_test.rb"), <<~RUBY)
+      require "minitest/autorun"
+      class MailTest < Minitest::Test
+        def test_ok
+          assert_equal 1, 1
+        end
+      end
+    RUBY
+    yaml = +"threshold: 0\n"
+    if map
+      yaml << <<~YAML
+        tests:
+          - sources: lib/price.rb
+            tests: test/report_test.rb
+      YAML
+    end
+    File.write(File.join(dir, ".mutineer.yml"), yaml)
+  end
+
+  def load_line_summary(dir, *args)
+    out, err, status = mutineer("run", *args, "--operators", "arithmetic", "--format", "json", chdir: dir)
+    [status, err, (JSON.parse(out) rescue nil)]
+  end
+
+  def assert_load_line_killed(dir, *args)
+    status, err, doc = load_line_summary(dir, *args)
+    assert_equal 0, status.exitstatus, err
+    assert doc, err
+    assert_equal 0, doc["summary"]["ran_at_load"], doc["summary"].inspect
+    assert_operator doc["summary"]["killed"], :>, 0
+    doc
+  end
+
+  def assert_load_line_ran_at_load(dir, *args)
+    status, err, doc = load_line_summary(dir, *args)
+    assert_equal 0, status.exitstatus, err
+    assert_equal 1, doc["summary"]["ran_at_load"], doc["summary"].inspect
+    assert_equal 1, doc["summary"]["ran_at_load_tested"]
+    assert_equal true, doc["ran_at_load"].first["tested"]
+    assert_equal 0, doc["summary"]["killed"]
+  end
+
+  # AE1: the mapped test is in the run and kills the load-only mutant.
+  # `./lib/price.rb` is the same run. --matrix names the mapped test.
+  def test_a_mapped_test_kills_a_load_only_mutant
+    Dir.mktmpdir("mutineer-mapped-load") do |dir|
+      write_mapped_load_project(dir)
+      assert_load_line_killed(dir, "lib/price.rb")
+      assert_load_line_killed(dir, "./lib/price.rb")
+      status, err, doc = load_line_summary(dir, "lib/price.rb", "--matrix")
+      assert_equal 0, status.exitstatus, err
+      files = doc["matrix"]["tests"].map { |test| test["file"] }
+      report = files.index { |file| file.end_with?("test/report_test.rb") }
+      refute_nil report, files.inspect
+      killed_by = doc["matrix"]["mutants"].flat_map { |row| row["killed_by"] }
+      assert_includes killed_by, report
+    end
+  end
+
+  # AE2: no convention file, the map still kills. No map and an explicit
+  # test list that holds the checking test also kills. No pair and no map
+  # exits 2.
+  def test_a_load_only_mutant_stays_killed_without_a_convention_pair
+    Dir.mktmpdir("mutineer-mapped-load") do |dir|
+      write_mapped_load_project(dir, price_test: false)
+      assert_load_line_killed(dir, "lib/price.rb")
+    end
+    Dir.mktmpdir("mutineer-mapped-load") do |dir|
+      write_mapped_load_project(dir, map: false)
+      assert_load_line_killed(dir, "lib/price.rb", "--test", "test/report_test.rb", "--test", "test/mail_test.rb")
+    end
+    Dir.mktmpdir("mutineer-mapped-load") do |dir|
+      write_mapped_load_project(dir, map: false, price_test: false)
+      _out, err, status = mutineer("run", "lib/price.rb", chdir: dir)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "no test files found by convention"
+    end
+  end
+
+  # AE3: --test turns the map off, so the checking test does not judge the line.
+  def test_test_flag_ignores_the_map_for_a_load_only_line
+    Dir.mktmpdir("mutineer-mapped-load") do |dir|
+      write_mapped_load_project(dir)
+      assert_load_line_ran_at_load(dir, "lib/price.rb", "--test", "test/price_test.rb", "--test", "test/report_test.rb")
+    end
+  end
+
+  # AE6: redefine runs the mapped test and cannot kill the mutant.
+  def test_redefine_keeps_a_mapped_load_only_mutant_at_ran_at_load
+    Dir.mktmpdir("mutineer-mapped-load") do |dir|
+      write_mapped_load_project(dir)
+      assert_load_line_ran_at_load(dir, "lib/price.rb", "--strategy", "redefine")
+    end
+  end
+
+  # R5: a Minitest file and an RSpec file for one source, with no tests: entry.
+  # The rows CLI stores are the convention tests, so load_line_pairs matches
+  # a map that does not receive them.
+  def test_both_frameworks_for_one_source_keep_the_base_load_line_pairs
+    %w[minitest rspec].each do |framework|
+      Dir.mktmpdir("mutineer-both-frameworks") do |dir|
+        FileUtils.mkdir_p(File.join(dir, "lib"))
+        File.write(File.join(dir, "lib/price.rb"), "class Price\n  N = 1\nend\n")
+        FileUtils.mkdir_p(File.join(dir, "test"))
+        File.write(File.join(dir, "test/price_test.rb"), "class PriceTest < Minitest::Test; end\n")
+        FileUtils.mkdir_p(File.join(dir, "spec"))
+        File.write(File.join(dir, "spec/price_spec.rb"), "RSpec.describe(Price)\n")
+        File.write(File.join(dir, ".mutineer.yml"), "threshold: 0\n")
+        config = config_resolved_by_cli(dir, "run", "lib/price.rb", "--framework", framework)
+        Mutineer::CLI.prepare_test_map!(config)
+        Mutineer::CLI.autopair!(config)
+        refute_empty config.tests, framework
+        args = { source_paths: config.sources, test_paths: config.tests, cache_dir: File.join(dir, "cache"),
+                 project_root: dir, framework: framework }
+        base = Mutineer::CoverageMap.new(**args)
+        with_rows = Mutineer::CoverageMap.new(**args, tests_by_source: config.tests_by_source)
+        assert_equal base.send(:load_line_pairs), with_rows.send(:load_line_pairs), framework
+        refute_empty with_rows.send(:load_line_pairs).values.flatten, framework
+      end
+    end
+  end
+
   # The autopair fixture in a git repository, with one changed arithmetic
   # line in lib/calc.rb and none in lib/greeter.rb.
   def with_since_autopair_project(yaml: "threshold: 0\n")
