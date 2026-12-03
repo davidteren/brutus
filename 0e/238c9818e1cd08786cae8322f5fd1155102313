@@ -1,0 +1,24 @@
+STABILITY.md
+  h_e8a5bb9272fa34 208-209
+docs/rails-setup.md
+  h_e8a5bb9272fa34 147-150
+lib/mutineer/cli.rb
+  h_e8a5bb9272fa34 136-138
+test/cli_daemon_test.rb
+  h_e8a5bb9272fa34 227-230
+test/cli_test.rb
+  h_e8a5bb9272fa34 3936
+test/config_test.rb
+  h_e8a5bb9272fa34 1126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e238c9818e1cd08786cae8322f5fd1155102313",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
