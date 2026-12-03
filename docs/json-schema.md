@@ -29,21 +29,24 @@ Schema `2.0` narrows `baseline.fixed_survivors`: a survivor without a verdict
 is now listed in `baseline.unverified_survivors` instead. Consumers that accept
 only schema `1.x` must support this new major before reading a current report.
 Other existing keys keep their meaning. A saved 1.x report is not a valid
-baseline: its ids have format 2. A baseline whose `summary.id_format` is not
-`3` exits 2. Reports written with `--since` remain invalid baselines and exit 2.
-Id format 3 changes every mutant id (#508).
+baseline. From 1.3.0 its ids are format 2. A report from before 1.3.0 has no
+`summary.id_format` and uses the pre-path id. Run `mutineer migrate` on the
+last 1.x release for those ids before 2.0. The steps are the Upgrade from 1.x
+list in the CHANGELOG. A baseline with no `summary.id_format`, or with a value
+other than `3`, exits 2. Reports written with `--since` remain invalid
+baselines and exit 2. Id format 3 changes every mutant id (#508).
 `baseline.unverified_survivors[].status` adds the value `foreign_path`.
 `baseline.score_dropped` now compares the exact scores from the counts of
 both reports, so it can differ from a comparison of the rounded scores.
 Schema `2.0` also adds `summary.ran_at_load_tested` and `ran_at_load[].tested` (#286).
-`summary.legacy_id_matches` is removed. A baseline whose `summary.id_format` is not `3` exits 2 (#508).
+`summary.legacy_id_matches` is removed. A baseline with no `summary.id_format`, or with a value other than `3`, exits 2 (#508).
 
 Compare `schema_version` as two integers, major then minor, so `1.10` follows `1.9`.
 
 Mutant `id` values are opaque identifiers. How an id is derived is versioned by
 `summary.id_format`, not by `schema_version`: when `id_format` changes, every id
 value can change while the key keeps its type and meaning. Compare ids only
-between reports with the same `id_format` (a missing key is the old format).
+between reports with the same `id_format`. A missing key is the pre-path format, from before 1.3.0.
 
 The stability contract lists every versioned surface.
 This schema is one of them.
@@ -100,7 +103,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `tests_narrowed` | bool | `true` when `since_paired_tests` gave this run fewer test files than pairing found (see "Tests of the changed sources" in `cli.md`). A mutant that only a dropped test reaches shows as `survived` or `no_coverage`, so do not compare the score with a full run's. From 2.0 this is the default for a `--since` run with no gate. It marks only this cut of the test file list: an explicit `--test` list, a `--test-command` run, and the choice of covering tests for each mutant leave it `false`. It is `true` only in a run where `scoped` is also `true`. Absent in older reports: treat absent as unknown, because 1.10.0 (schema `1.11`) could narrow a run without this key. Additive key (schema `1.12`, #552). |
 | `backend` | string \| null | The path that made the verdicts: `daemon`, `in_process` or `test_command`. A default-daemon run that took the one-worker fallback still says `daemon`. `null` when the caller did not say. A dry run has no such key. Additive key (schema `2.0`). |
 | `strategy` | string \| null | The strategy of that path: `reload`, `redefine` or `full_reload`, and `null` for `test_command`, which uses neither. Some verdicts differ between strategies, so compare a baseline only with a run of the same strategy (the run warns when they differ). `null` when the caller did not say. Additive key (schema `2.0`). |
-| `id_format` | int | The mutant id format. `3` means the hash starts with the format number, and a declined candidate keeps its occurrence, so no id equals a 1.x id (#508). **Read this key, not `schema_version`, to learn the id format.** A baseline whose `summary.id_format` is not `3` exits 2. Absent in older reports: treat absent as a 1.x format. Additive key (schema `1.4`). |
+| `id_format` | int | The mutant id format. `3` means the hash starts with the format number, and a declined candidate keeps its occurrence, so no id equals a 1.x id (#508). **Read this key, not `schema_version`, to learn the id format.** A baseline with no `summary.id_format`, or with a value other than `3`, exits 2. From 1.3.0 the key is `2`. A report from before 1.3.0 omits it and uses the pre-path id. Additive key (schema `1.4`). |
 | `unmatched_ignores` | array of string | `ignore:` ids that matched no mutant in this run's sources and operators, in file order, each id once. A dropped repeat of an edit counts as matched. An old-format id matches nothing in 2.0, so it is listed (stderr names `mutineer migrate` for it). Empty when every loaded entry matched, or when `ignore:` is empty. Under `--only` the list holds only old-format ids that hit a mutant of the run: `--only` narrows methods before matching, so an empty list there does not mean every entry matched. `--since` does not add ids: matching happens before the diff narrows the run. A run of some files lists entries those files and operators do not match. A source that was passed and then skipped for lack of a paired test still counts, so `run` and `run --dry-run` agree. stderr says the list covers only that run. The exit code stays 0. `mutineer migrate --dry-run` over every source lists the same kind of entry and exits 1. Additive key (schema `1.10`, #377). |
 | `unpaired_sources` | int | How many sources had no paired test. `--only` and `--since` can leave a source at 0. The source stays in this count. Additive key (schema `1.10`, #381). |
 | `unpaired_mutants` | int | Non-ignored scheduled mutants in those sources. A failed count is left out of the sum. These mutants are excluded from the mutation score and are not in `no_verdict`, so they cannot fail `--threshold`. The human share is this count over `total - ignored + unpaired_mutants`. `--fail-fast` omits that percentage. `0` can mean no mutant, or no changed line under `--since`. Additive key (schema `1.10`, #381). |

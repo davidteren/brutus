@@ -104,9 +104,10 @@ A mutant id contains 12 hex characters. Its hash uses:
 
 | Input | Detail |
 | --- | --- |
+| Format number | Hashed first, before the rows below. Format `3` is this version, so no id equals an id of another format |
 | File path | Relative to the project root |
 | Method | Qualified name |
-| Mutation | Operator, mutated code, and position among identical candidates in the method; a declined candidate keeps its position |
+| Mutation | Operator, mutated code, and position among identical candidates in the method. A declined candidate keeps its position |
 | Duplicate method | Second and later same-named methods also include their position among same-named methods in the file; the first method's id stays unchanged. |
 
 Duplicate names can occur with two top-level `def index` definitions in separate DSL blocks.
@@ -142,7 +143,7 @@ The JSON report lists the ids in `summary.unmatched_ignores`, in file order, eac
 
 | JSON field | Meaning |
 | --- | --- |
-| `summary.id_format` | `3` identifies this format. A baseline of another format exits 2 |
+| `summary.id_format` | `3` identifies this format. A baseline with no `summary.id_format`, or with another value, exits 2. Generate a new baseline with `--format json`, and do not pass the old file |
 | `summary.unmatched_ignores` | Ids of `ignore:` entries that matched no mutant in this run, old-format ids included. Under `--only`, only old-format ids that hit a mutant of the run, so an empty list does not mean every entry matched |
 
 Mutineer searches parent directories for `.mutineer.yml`. A config above the run directory triggers an ignore-id warning, except in your home directory. The warning names the correct run directory.
@@ -153,7 +154,7 @@ Mutineer searches parent directories for `.mutineer.yml`. A config above the run
 mutineer migrate <source...> [--dry-run] [--operators LIST]
 ```
 
-`migrate` updates 1.x ids under `.mutineer.yml` `ignore:`. It preserves comments and all other lines. Each 1.x id maps to one mutant.
+`migrate` updates format-2 ids (Mutineer 1.3.0 through 1.x) under `.mutineer.yml` `ignore:`. It preserves comments and all other lines. Each such id maps to one mutant. For an id written before 1.3.0, run `mutineer migrate` on the last 1.x release first. The steps are the [Upgrade from 1.x](https://github.com/davidteren/mutineer/blob/main/CHANGELOG.md#upgrade-from-1x) list.
 
 | Case | Result |
 | --- | --- |

@@ -54,26 +54,32 @@ module Mutineer
       digest(parts)
     end
 
-    # Computes ids for a subject's full mutation list, in input order, assigning
-    # each its 0-based occurrence among twins sharing the same (operator, token).
-    # This is what disambiguates `a + b + c`'s two `+` mutants without an offset.
+    # Computes one id per mutation, in `mutations` order. Each occurrence is
+    # the 0-based count of earlier `candidates` with the same (operator, token),
+    # declined candidates included. This disambiguates `a + b + c`'s two `+`
+    # mutants without an offset.
     #
     # @param subject [Mutineer::Subject] the subject the mutations belong to.
     # @param source [String] the full, unmutated source for token normalization.
-    # @param mutations [Array<Mutineer::Mutation>] the subject's mutations, in order.
+    # @param mutations [Array<Mutineer::Mutation>] the subject's mutations, in
+    #   the order the returned ids follow.
     # @param path [String] the subject's normalized file path (see {.for}).
     # @param subject_ordinal [Integer] the subject's ordinal among same-named
     #   subjects in its file (see {.for}).
     # @param candidates [Array<Mutineer::Mutation>] the visit order to number,
     #   declined candidates included. Defaults to `mutations`.
-    # @return [Array<String>] one 12-character id per mutation, positionally aligned.
+    # @return [Array<String>] one 12-character id per mutation, in `mutations` order.
     def for_subject(subject, source, mutations, path:, subject_ordinal: 0, candidates: mutations)
-      with_occurrences(mutations, source, candidates: candidates) do |m, occ|
-        self.for(subject, m, source, occ, path: path, subject_ordinal: subject_ordinal)
+      by_mutation = {}.compare_by_identity
+      with_occurrences(mutations, source, candidates: candidates) do |mutation, occurrence|
+        (by_mutation[mutation] ||= []) << self.for(subject, mutation, source, occurrence,
+                                                   path: path, subject_ordinal: subject_ordinal)
       end
+      mutations.map { |mutation| by_mutation.fetch(mutation).shift }
     end
 
-    # The Mutineer 1.x id (format 2): the {.for} formula without {FORMAT}.
+    # The format-2 id, from Mutineer 1.3.0 through 1.x: the {.for} formula
+    # without {FORMAT}. Ids written before 1.3.0 use another formula.
     # Numbered over the mutations only, so a declined candidate takes no
     # number. 2.0 never matches it. `mutineer migrate` and the old-id warning
     # are the only readers.
@@ -92,7 +98,7 @@ module Mutineer
       digest(parts)
     end
 
-    # {.for_subject} for the Mutineer 1.x id (format 2, see {.legacy_for}).
+    # {.for_subject} for the format-2 id (see {.legacy_for}).
     # Numbers over the mutations only.
     #
     # @param subject [Mutineer::Subject] the subject the mutations belong to.

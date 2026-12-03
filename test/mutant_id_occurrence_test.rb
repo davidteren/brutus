@@ -53,6 +53,29 @@ class MutantIdOccurrenceTest < Minitest::Test
     end
   end
 
+  # The returned array follows `mutations`. Occurrence numbers still follow
+  # `candidates`, including a declined candidate the caller left out of the
+  # live list.
+  def test_for_subject_returns_ids_in_mutations_order
+    source = "a + b + c"
+    subject = Mutineer::Subject.new(file: "x.rb", namespace: ["Pricing"], name: :total,
+                                    singleton: false, def_node: nil)
+    first_at = source.index("+")
+    second_at = source.index("+", first_at + 1)
+    first = Mutineer::Mutation.new(start_offset: first_at, end_offset: first_at + 1,
+                                   replacement: "-", operator: :arithmetic)
+    second = Mutineer::Mutation.new(start_offset: second_at, end_offset: second_at + 1,
+                                    replacement: "-", operator: :arithmetic)
+    declined = Mutineer::Mutation.new(start_offset: first_at, end_offset: first_at + 1,
+                                      replacement: "-", operator: :arithmetic)
+    mutations = [second, first]
+
+    assert_equal [ID.for(subject, second, source, 2, path: "lib/x.rb"),
+                  ID.for(subject, first, source, 0, path: "lib/x.rb")],
+                 ID.for_subject(subject, source, mutations, path: "lib/x.rb",
+                                candidates: [first, declined, second])
+  end
+
   def test_with_occurrences_raises_for_a_mutation_outside_its_candidates
     source = "def total(a, b)\n  a + b\nend\n"
     subject = Mutineer::Subject.new(file: "x.rb", namespace: [], name: :total, singleton: false,

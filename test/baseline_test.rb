@@ -35,8 +35,9 @@ class BaselineTest < Minitest::Test
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
   def baseline_doc(ids, score: nil, scoped: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE, diff: nil)
     {
-      # Deliberately an older schema: saved full-run 1.x reports remain valid
-      # baseline inputs, per docs/json-schema.md.
+      # An older schema version with the current id format, so Baseline.load
+      # accepts the document. A saved 1.x report is not a valid baseline
+      # (docs/json-schema.md).
       "schema_version" => "1.1",
       "summary" => { "score" => score, "scoped" => scoped, "id_format" => id_format }.compact,
       "survivors" => ids.map do |id|
@@ -388,6 +389,20 @@ class BaselineTest < Minitest::Test
       err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
       assert_includes err.message, "#{path} has summary.id_format 2, so Mutineer 1.x wrote it."
       assert_includes err.message, "id_format 3 (#508)"
+    end
+  end
+
+  # A future format, or a value 1.x never wrote, is not described as a 1.x report.
+  def test_load_does_not_call_another_id_format_a_1_x_report
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "base.json")
+      [4, "2"].each do |format|
+        File.write(path, JSON.generate(baseline_doc(%w[old1], id_format: format)))
+        err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+        refute_includes err.message, "Mutineer 1.x wrote it"
+        assert_includes err.message, "#{path} has summary.id_format #{format.inspect}."
+        assert_includes err.message, "id_format 3 (#508)"
+      end
     end
   end
 
