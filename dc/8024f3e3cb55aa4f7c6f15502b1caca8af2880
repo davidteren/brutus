@@ -1,0 +1,22 @@
+CHANGELOG.md
+  h_e8a5bb9272fa34 189-191
+docs/json-schema.md
+  h_e8a5bb9272fa34 365-367
+docs/plans/2026-11-29-507-467-feat-load-time-code-plan.md
+  h_e8a5bb9272fa34 112
+lib/mutineer/coverage_map.rb
+  h_e8a5bb9272fa34 230-232,267-272
+test/coverage_map_test.rb
+  h_e8a5bb9272fa34 1408-1452
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc8024f3e3cb55aa4f7c6f15502b1caca8af2880",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
